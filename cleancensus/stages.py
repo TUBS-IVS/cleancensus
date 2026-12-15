@@ -14,6 +14,7 @@ from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
     downscale_topic,
+    downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
@@ -219,18 +220,26 @@ def run_stage_b(cfg) -> None:
         verbose=True,
     )
     adj_total_cols = [s.child_row_total_col for s in specs]
-    for col in adj_total_cols:
-        df100_min.loc[df100_ok.index, col] = df100_ok[col].astype(np.float32).values
+    # Single concat instead of one insert per topic (avoids DataFrame fragmentation).
+    # reindex leaves orphan rows NaN, same as the per-column .loc assignment did;
+    # the orphan raw-fill below overwrites every one of them.
+    adj_batch = pd.DataFrame(
+        {col: df100_ok[col].astype(np.float32).values for col in adj_total_cols},
+        index=df100_ok.index,
+    ).reindex(df100_min.index)
+    df100_min = pd.concat([df100_min, adj_batch], axis=1)
 
-    for spec in progress_iter(specs, "stage_b/topics-100m", total=len(specs)):
-        res = downscale_topic(
-            parent_df=df1_ok,
-            child_df=df100_ok,
-            parent_id_col="GITTER_ID_1km",
-            child_parent_id_col="GITTER_ID_1km",
-            spec=spec,
-            **DOWNSCALE_KW,
-        )
+    log.info(f"downscaling {len(specs)} topics (parallel workers) ...")
+    results = downscale_topics_parallel(
+        parent_df=df1_ok,
+        child_df=df100_ok,
+        parent_id_col="GITTER_ID_1km",
+        child_parent_id_col="GITTER_ID_1km",
+        specs=specs,
+        **DOWNSCALE_KW,
+    )
+    for spec in specs:
+        res = results[spec.name]
         for c in spec.child_cat_cols:
             df100_min.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
 

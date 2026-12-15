@@ -150,6 +150,6 @@ def test_stage_order_vacancy_after_tenure_before_sanity():
 def test_registry_includes_vacancy():
     from cleancensus.pipeline import STAGE_NAMES
     assert STAGE_NAMES == (
-        "merge", "totals", "ages", "gemeinde", "gender", "topics8",
-        "aggs", "regiostar", "extend", "tenure", "vacancy", "sanity",
+        "merge", "totals", "ages", "gemeinde", "topics8_1km", "gender",
+        "topics8_100m", "aggs", "regiostar", "extend", "tenure", "vacancy", "sanity",
     )

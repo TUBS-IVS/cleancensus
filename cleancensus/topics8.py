@@ -24,6 +24,7 @@ from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
     downscale_topic,
+    downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
 from cleancensus import names
@@ -195,16 +196,19 @@ def run_topics8_100m(
         if col in df100_ok.columns:
             df100_min.loc[df100_ok.index, col] = df100_ok[col].astype(np.float32).values
 
-    # Downscale each topic
-    for spec in progress_iter(topics_100m, "topics8/100m", total=len(topics_100m)):
-        res = downscale_topic(
-            parent_df=df1_ok,
-            child_df=df100_ok,
-            parent_id_col="GITTER_ID_1km",
-            child_parent_id_col="GITTER_ID_1km",
-            spec=spec,
-            **DOWNSCALE_KW,
-        )
+    # Downscale each topic (parallel worker processes; results identical to
+    # the sequential loop — topics are independent, disjoint column sets)
+    log.info(f"downscaling {len(topics_100m)} topics (parallel workers) ...")
+    results = downscale_topics_parallel(
+        parent_df=df1_ok,
+        child_df=df100_ok,
+        parent_id_col="GITTER_ID_1km",
+        child_parent_id_col="GITTER_ID_1km",
+        specs=topics_100m,
+        **DOWNSCALE_KW,
+    )
+    for spec in topics_100m:
+        res = results[spec.name]
         for c in spec.child_cat_cols:
             df100_min.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
 
@@ -301,39 +305,27 @@ def run_topics8_100m(
 # Config-driven orchestration wrapper
 # ---------------------------------------------------------------------------
 
-def run_topics8(cfg) -> None:
-    """Run the full topics8 stage: 10km->1km then 1km->100m.
+def run_topics8_1km_stage(cfg) -> None:
+    """Pipeline entry point for the topics8 1km pass (10km -> 1km)."""
+    work_dir = cfg.work_dir
+    work_dir.mkdir(parents=True, exist_ok=True)
+    df10_path = names.resolve(work_dir, names.work("ages", "10km"))
+    df1_path = names.resolve(work_dir, names.work("ages", "1km"))
+    out_1 = work_dir / names.work("topics8", "1km")
+    log.info("running 1km pass ...")
+    run_topics8_1km(df10_path, df1_path, out_1)
 
-    Resolves paths from cfg.work_dir canonical names.
-    Honors cfg.mode=='subset' via cleancensus.stages.build_subset_parents.
-    """
+
+def run_topics8_100m_stage(cfg) -> None:
+    """Pipeline entry point for the topics8 100m pass (1km -> 100m)."""
     from cleancensus.stages import build_subset_parents
 
     work_dir = cfg.work_dir
     work_dir.mkdir(parents=True, exist_ok=True)
-
-    # the ages stage writes parquet; legacy gate runs used T:-era pickles —
-    # names.resolve picks the new name, then any legacy alias (incl. .pickle)
-    df10_path = names.resolve(work_dir, names.work("ages", "10km"))
-    df1_pickle = names.resolve(work_dir, names.work("ages", "1km"))
-    path_100 = names.resolve(work_dir, names.work("gender", "100m"))
     out_1 = work_dir / names.work("topics8", "1km")
+    path_100 = names.resolve(work_dir, names.work("gender", "100m"))
     out_100 = work_dir / names.work("topics8", "100m")
-
-    log.info(f"work_dir={work_dir}")
-
-    # NOTE: no internal skip-if-exists here. The pipeline runner already gates this
-    # stage via is_complete()/--force; an internal `if not out.exists()` guard would
-    # silently IGNORE --force and reuse stale outputs (it did, masking a regression on
-    # 2026-06-13). When the pipeline decides to run topics8, always rebuild both passes.
-
-    # 1km pass
-    log.info("running 1km pass ...")
-    run_topics8_1km(df10_path, df1_pickle, out_1)
-
-    # 100m pass
     parents = build_subset_parents(cfg) if cfg.mode == "subset" else None
-
     if parents is not None:
         subset_out = out_100.with_name(out_100.stem + "_SUBSET.parquet")
         log.info(f"running 100m subset pass -> {subset_out}")
@@ -342,4 +334,12 @@ def run_topics8(cfg) -> None:
         log.info("running 100m national pass ...")
         run_topics8_100m(out_1, path_100, out_100, parents=None)
 
-    log.info("done.")
+
+def run_topics8(cfg) -> None:
+    """Run the full topics8 stage: 10km->1km then 1km->100m.
+
+    Kept for backward compatibility; the pipeline now calls the two sub-stages
+    separately (topics8_1km and topics8_100m) to allow parallel scheduling.
+    """
+    run_topics8_1km_stage(cfg)
+    run_topics8_100m_stage(cfg)

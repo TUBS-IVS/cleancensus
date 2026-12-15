@@ -369,22 +369,32 @@ def download_z22(
     list of Path
         Paths of all downloaded (or already-cached) parquet files.
     """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     from cleancensus.progress import progress_iter
 
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    paths = []
-    for feat, cat in progress_iter(features, f"z22/download-{level}", total=len(features)):
+    all_paths = []
+    to_download: list[tuple[str, Path]] = []
+    for feat, cat in features:
         fname = f"{feat}_{cat}.parquet"
         dest_path = dest_dir / fname
-        if dest_path.exists() and not force:
-            paths.append(dest_path)
-            continue
-        url = f"{base_url}/z22_data_{level}/{fname}"
-        _download_file(url, dest_path)
-        paths.append(dest_path)
-    return paths
+        all_paths.append(dest_path)
+        if not (dest_path.exists() and not force):
+            url = f"{base_url}/z22_data_{level}/{fname}"
+            to_download.append((url, dest_path))
+
+    if to_download:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futs = {pool.submit(_download_file, url, dest): dest
+                    for url, dest in to_download}
+            for f in progress_iter(as_completed(futs), f"z22/download-{level}",
+                                   total=len(futs)):
+                f.result()
+
+    return all_paths
 
 
 def _download_file(url: str, dest: Path, retries: int = 3) -> None:

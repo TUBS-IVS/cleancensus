@@ -358,11 +358,13 @@ def add_gender_split(
 
     # Clean ARS keys in cells; convert AGE_* to float32
     cells[ARS_COL] = cells[ARS_COL].astype(str).str.strip()
-    for c in AGE_COLS:
-        cells[c] = pd.to_numeric(cells[c], errors="coerce").fillna(0.0).astype(np.float32)
+    cells[AGE_COLS] = (
+        cells[AGE_COLS].apply(pd.to_numeric, errors="coerce").fillna(0.0).astype(np.float32)
+    )
 
     cells[ARS_COL] = cells[ARS_COL].astype("category")
 
+    new_cols = {}
     for a in progress_iter(range(AGE_TOP + 1), "gender/age-split", total=AGE_TOP + 1):
         age_col = f"AGE_{a}"
         m_col   = f"M_AGE_{a}"
@@ -378,8 +380,13 @@ def add_gender_split(
 
         age_arr = cells[age_col].to_numpy(np.float32, copy=False)
         m_arr   = age_arr * s_arr
-        cells[m_col] = m_arr
-        cells[f_col] = age_arr - m_arr
+        new_cols[m_col] = m_arr
+        new_cols[f_col] = age_arr - m_arr
+
+    # Single concat instead of 202 inserts (avoids DataFrame fragmentation).
+    # Ascending-age insertion order matters: the reconstruction check below zips
+    # filter(like=...) columns positionally against AGE_COLS.
+    cells = pd.concat([cells, pd.DataFrame(new_cols, index=cells.index)], axis=1)
 
     # Cheap reconstruction check
     mf_sum = (

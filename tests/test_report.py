@@ -20,8 +20,8 @@ def _cfg():
 
 
 def _steps():
-    names = ["merge", "totals", "ages", "gemeinde", "gender", "topics8",
-             "aggs", "regiostar", "extend", "tenure", "vacancy", "sanity"]
+    names = ["merge", "totals", "ages", "gemeinde", "topics8_1km", "gender",
+             "topics8_100m", "aggs", "regiostar", "extend", "tenure", "vacancy", "sanity"]
     return [{"name": n, "action": "run"} for n in names]
 
 
@@ -31,7 +31,7 @@ def test_banner_plain_contains_key_facts():
     assert "config_e2e.toml" in out
     assert "national" in out
     assert "version_tag = e2e" in out
-    assert "(12)" in out
+    assert "(13)" in out
     assert "\x1b[" not in out  # no ANSI when color off
 
 
@@ -56,8 +56,8 @@ def test_summary_color_adds_ansi():
 
 
 def test_stage_frame():
-    f = report.stage_frame(6, 12, "topics8", last="~0:00", color=False)
-    assert "stage 6/12" in f and "topics8" in f
+    f = report.stage_frame(6, 13, "topics8_1km", last="~0:00", color=False)
+    assert "stage 6/13" in f and "topics8_1km" in f
 
 
 def test_stage_frame_colours_name_by_phase():
