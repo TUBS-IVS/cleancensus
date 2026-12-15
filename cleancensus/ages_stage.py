@@ -14,7 +14,8 @@ No random numbers are used anywhere in this stage.  Results are deterministic.
 
 Inputs (work_dir):
     totals_{level}.parquet for level in {10km, 1km, 100m}
-    (plus the national age vector CSV at cfg.national_age_csv_path)
+    (plus the national age vector: data/raw/national_age_vector.csv if present,
+    otherwise the "Deutschland" column of the GENESIS 1000A-2027 CSV)
 
 Outputs (work_dir):
     df10_with_single_years.parquet
@@ -781,9 +782,34 @@ def _load_nat(cfg) -> pd.Series:
         if pp.exists():
             log.info("loading national age vector from %s", pp)
             return load_national_single_years(pp)
-    raise FileNotFoundError(
-        f"national_age_vector.csv not found. Searched: {candidates}"
+
+    # Fallback: derive the vector from the GENESIS 1000A-2027 table that the
+    # gender stage already requires — its "Deutschland" column IS the national
+    # single-year distribution, so no separate national_age_vector.csv is needed.
+    from cleancensus.gender_stage import _resolve_1000a_csv, load_age_csv_to_matrices
+
+    csv_1000a = _resolve_1000a_csv(cfg)
+    log.warning(
+        "national_age_vector.csv not found (searched: %s) — falling back to the "
+        "'Deutschland' column of %s. Ctrl-C and rerun with '--from ages' if "
+        "you would rather supply the CSV.",
+        [str(c) for c in candidates], csv_1000a,
     )
+    total_df, _, _ = load_age_csv_to_matrices(csv_1000a, keep_de=True)
+    if "DE" not in total_df.columns:
+        raise ValueError(f"no Deutschland ('DE') column in {csv_1000a}")
+
+    top_age = 100
+    nat = pd.to_numeric(
+        total_df["DE"].drop(index=["Insgesamt"], errors="ignore"), errors="coerce"
+    ).fillna(0.0)
+    nat.index = pd.to_numeric(nat.index, errors="coerce")
+    nat = nat.reindex(range(0, top_age + 1), fill_value=0.0).astype(float)
+    nat.index = pd.RangeIndex(0, top_age + 1)  # fit_single_years_10km asserts this
+    if nat.sum() <= 0:
+        raise ValueError(f"National total is zero — check {csv_1000a}")
+    log.warning("derived national age vector: ages 0-%d, total=%.0f", top_age, nat.sum())
+    return nat
 
 
 def run_ages(cfg) -> None:  # cfg: Config

@@ -2,6 +2,39 @@
 
 ---
 
+## Automated raw-data download (`tools/download_raw_data.sh`)
+
+```bash
+bash tools/download_raw_data.sh      # skips existing files; pass --force to download again
+python tools/verify_raw_data.py      # validates all raw inputs (standard library only)
+```
+
+`tools/download_raw_data.sh` downloads every raw input with a stable anonymous URL into
+`data/raw/`:
+
+| Source | Files | Saved as |
+|---|---|---|
+| Destatis Zensus 2022 grid ZIPs, `https://www.destatis.de/static/DE/zensus/gitterdaten/<name>.zip` | 22 | `data/raw/destatis/<name>.zip` (keep zipped; do not rename) |
+| BKG VG250, Gebietsstand 01.01.2022, UTM32s | 1 | `data/raw/vg250/DE_VG250.gpkg` (extracted from the archive) |
+| BBSR Referenz Gebietsstand 31.12.2022 | 1 | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` |
+
+### Inputs not downloaded by this script
+
+- **z22data Parquet files (480):** the `merge` stage downloads these files automatically
+  into `data/raw/z22/{level}/` using 8 parallel requests.
+- **GENESIS 1000A-2027 (Gemeinde level):** the Zensus database API rejects anonymous
+  requests (HTTP 401). Export this table manually in a browser:
+  1. Open <https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027>.
+  2. Select *Anpassen* and set the regional level to *Gemeinden*.
+  3. Download the CSV and save it as
+     `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv`.
+  The default export uses Bundesland level and fails in the `gender` stage.
+- **National age vector:** optional. If `data/raw/national_age_vector.csv` is absent, the
+  `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. See
+  `README.md` (*Getting the data*, #6) for manual CSV format requirements and label rules.
+
+---
+
 ## Recommended: z22data mirror (default merge stage)
 
 The `merge` stage now ingests directly from the **z22data GitHub mirror** by Jonas Lieth —
@@ -54,7 +87,7 @@ no third-party packages are required.
 | **Human portal** | [www.zensus2022.de → Ergebnisse → Gitterzellenbasierte Ergebnisse](https://www.zensus2022.de/DE/Ergebnisse-des-Zensus/gitterzellen.html) |
 | **Destatis redirect** | <https://www.destatis.de/zensus2022> |
 | **GENESIS database** | <https://ergebnisse.zensus2022.de/datenbank/online/> |
-| **Confirmed download base path** | `https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Zensus2022/Publikationen/Downloads-Publikationen/Gitterdaten/` |
+| **Download base path** | `https://www.destatis.de/static/DE/zensus/gitterdaten/` (the older `.../Publikationen/Downloads-Publikationen/Gitterdaten/` path hosts only `datensatzbeschreibung_*.xlsx` metadata and returns HTTP 404 for ZIP archives) |
 
 Asset URLs follow the pattern:
 ```

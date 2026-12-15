@@ -136,47 +136,33 @@ a national run with the 2 default topics + tenure takes approximately 2–4 h on
 
 ### (b) Full mode — raw→final (all 12 stages)
 
-Enable all producer stages to run from the raw z22data Parquet files (downloaded
-automatically by the merge stage):
+Runs all 12 stages from raw census data. `config_full.toml` enables every producer stage,
+all 14 catalog topics, `tenure`, and `vacancy` (`version_tag = "v3_full"`):
 
-```toml
-# config_full.toml
-[data]
-inputs_dir  = "data/inputs"
-outputs_dir = "data/outputs"
-version_tag = "v2"
-
-[harmonize]
-topics         = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"]
-derived_tenure = true
-
-[scope]
-mode = "national"
-
-[run]
-sanity        = "fail"
-write_manifest = true
-
-[stages]
-merge     = true   # download z22data parquets + build wide tables
-totals    = true   # collapse POP_TOTAL + cross-level adjustment
-ages      = true   # AGE_0..100 via trust-mixed IPF
-gemeinde  = true   # VG250 spatial join (requires BKG GeoPackage)
-gender    = true   # M/F split (requires GENESIS 1000A-2027 CSV)
-topics8   = true   # 8 original categorical topics 10 km → 1 km → 100 m
-aggs      = true   # decade-binned gendered age aggregates
-regiostar = true   # BBSR RegioStaR 2022 join (requires referenzdatei.xlsx)
-extend    = true   # additional harmonized topics from catalog
+```bash
+bash tools/download_raw_data.sh       # Destatis ZIPs, BKG VG250, BBSR RegioStaR (once)
+# + GENESIS 1000A-2027 Gemeinde CSV: manual browser export (see "Getting the data", #5)
+python tools/verify_raw_data.py       # verify all raw inputs before starting a full run
+uv run cleancensus --config config_full.toml --dry-run
+uv run cleancensus --config config_full.toml
 ```
 
-Two external files are required for the `gemeinde` and `gender` stages:
+The `merge` stage downloads the 480 z22data Parquet files automatically. See
+[**Getting the data**](#getting-the-data) for all source details, including the manual
+GENESIS export. To run a smaller scope, copy `config_full.toml` and restrict `[harmonize]`
+(for example, `tiers = [1, 2]` as in `config_tier1_2.toml`) or disable stages in `[stages]`.
 
-| File | Where to get it | Config key |
-|---|---|---|
-| GENESIS `1000A-2027_de.csv` (population by age and sex at Gemeinde level) | [ergebnisse.zensus2022.de → table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027) → Anpassen → Gemeinden → CSV | `gemeinde_age_csv_path` |
-| BKG VG250 GeoPackage `DE_VG250.gpkg` (ref date 2022-01-01, EPSG:25832) | [gdz.bkg.bund.de](https://gdz.bkg.bund.de/index.php/default/open-data/verwaltungsgebiete-1-250-000-mit-einwohnerzahlen-stand-31-12-vg250-ew-31-12.html) | `vg250_gpkg_path` |
+**Workers.** Parallel stages use available CPU cores minus 2, respecting CPU affinity and
+cgroup CPU quotas. Set `CLEANCENSUS_MAX_WORKERS=N` to limit worker processes on a shared
+machine. Output does not depend on the worker count.
 
-> **Per-stage E2E status:** all 12 stage gates passed (see [Validated reference results](#validated-reference-results)). A full-chain national run is currently in final validation.
+**Runtime.** Measured on 2026-12-15 on an Intel i9-14900K (32 threads, 30 workers, 188 GB
+RAM) with `config_full.toml`: a full national run completes in 14.7 min (mean of 3 runs,
+13.9–15.2 min) with 45.5 GB mean peak RAM (max 47.1 GB), down from 8 h 24 min before the
+parallel speedup. One-time raw-data downloads add approximately 31 s for
+`download_raw_data.sh` and 13 s for the 480 z22data files on a fast connection.
+
+> **Per-stage E2E status:** all 12 stage gates passed (see [Validated reference results](#-validated-reference-results)). Full-chain national runs with `config_full.toml` (all 12 stages, `sanity = "fail"`) completed on 2026-12-15 before and after the parallel speedup with byte-identical work and output files.
 
 ### Logging & CLI output
 
@@ -271,14 +257,14 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 | 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
 | 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
 
-**Scheduling.** Each pipeline stage declares the stages whose outputs it reads, and the
-runner starts every stage as soon as those are done. `ages`, `topics8` and `extend` are
-split into a 1 km and a 100 m stage, so the 1 km work (`topics8_1km`, `extend_1km`) runs
-while `ages_100m` and the 100 m chain are still going. Stages that run at the same time
-run in separate processes (log lines interleave; progress is printed as plain lines). The
-config keys stay `ages`, `topics8` and `extend`, and `--from ages|topics8|extend` starts
-at the first sub-stage. Scripts that call `run_pipeline` directly need the usual
-`if __name__ == "__main__":` guard, since stage processes are started with `forkserver`.
+**Scheduling.** Each stage declares its input dependencies, and the runner starts a stage
+as soon as those dependencies complete. `ages`, `topics8`, and `extend` split into 1 km
+and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrently with
+`ages_100m` and the 100 m chain. Concurrent stages run in separate `forkserver` processes;
+log lines interleave and progress prints as plain lines. Config keys remain `ages`,
+`topics8`, and `extend`, and `--from ages|topics8|extend` starts at the first sub-stage.
+Scripts that call `run_pipeline` directly must place the call inside an
+`if __name__ == "__main__":` block.
 
 </details>
 
@@ -332,6 +318,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[run]` | `sanity` | `"fail"` / `"warn"` / `"skip"` | `"fail"` | Invariant-check behaviour: fail aborts (exit 1), warn prints, skip omits |
 | `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
 | `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
+| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes for parallel stages |
 
 ### CLI flags
 
@@ -421,22 +408,32 @@ Credit: Jonas Lieth / z22data.
 | # | What | Where from | Save as (exact path) | Needed for |
 |---|---|---|---|---|
 | 1 | **z22data parquets** | Automatic — merge stage downloads from [github.com/JsLth/z22data](https://github.com/JsLth/z22data) | `data/raw/z22/{level}/` | `stages.merge = true` |
-| 2 | **Destatis supplement ZIPs** (7 files, one-time manual) | [www.zensus2022.de → Ergebnisse → Gitterzellenbasierte Ergebnisse](https://www.zensus2022.de/DE/Ergebnisse-des-Zensus/gitterzellen.html) | `data/raw/destatis/<filename>.zip` (unchanged) | `stages.merge = true` |
-| 3 | **BBSR RegioStaR reference** | BBSR Referenztabellen → "Referenz Gebietsstand 31.12.2022" workbook ([bbsr.bund.de](https://www.bbsr.bund.de/BBSR/DE/forschung/raumbeobachtung/Raumabgrenzungen/deutschland/gemeinden/Raumtypen2022/raumtypen2022.html)) | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | `stages.regiostar = true` |
-| 4 | **BKG VG250 GeoPackage** (full mode only) | [gdz.bkg.bund.de](https://gdz.bkg.bund.de/index.php/default/open-data/verwaltungsgebiete-1-250-000-mit-einwohnerzahlen-stand-31-12-vg250-ew-31-12.html) — VG250 GeoPackage, Gebietsstand 01.01.2022, EPSG:25832, dl-de/by-2-0 | `data/raw/vg250/DE_VG250.gpkg` | `stages.gemeinde = true` |
-| 5 | **GENESIS 1000A-2027** (full mode only) | [ergebnisse.zensus2022.de](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027) → alle Gemeinden → CSV download | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` | `stages.gender = true` |
+| 2 | **Destatis grid ZIPs** (22 files) | Automatic — `tools/download_raw_data.sh`, from `https://www.destatis.de/static/DE/zensus/gitterdaten/` | `data/raw/destatis/<filename>.zip` (unchanged, not unzipped) | `stages.merge = true` |
+| 3 | **BBSR RegioStaR reference** | Automatic — `tools/download_raw_data.sh`; BBSR Referenztabellen → "Referenz Gebietsstand 31.12.2022" workbook ([bbsr.bund.de](https://www.bbsr.bund.de/BBSR/DE/forschung/raumbeobachtung/Raumabgrenzungen/downloads/raumgliederungen-referenzen-2022.xlsx?__blob=publicationFile&v=2)) | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | `stages.regiostar = true` |
+| 4 | **BKG VG250 GeoPackage** (full mode only) | Automatic — `tools/download_raw_data.sh`; plain VG250 (not VG250-EW), Gebietsstand 01.01.2022, UTM32s / EPSG:25832, dl-de/by-2-0 ([daten.gdz.bkg.bund.de](https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_0101/2022/vg250_01-01.utm32s.gpkg.ebenen.zip)) | `data/raw/vg250/DE_VG250.gpkg` | `stages.gemeinde = true` |
+| 5 | **GENESIS 1000A-2027** (full mode only) | **Manual** (the API rejects anonymous requests): [ergebnisse.zensus2022.de → table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027) → Anpassen → regional level *Gemeinden* → CSV download. The default export is Bundesland level and does not work. | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` | `stages.gender = true`, `stages.ages = true` |
+| 6 | **National age vector** (optional) | Derived automatically from #5 when absent (see below) | `data/raw/national_age_vector.csv` | `stages.ages = true` |
 
-**Destatis supplement ZIP filenames** (step 2 — save exactly as listed below into `data/raw/destatis/`):
+`bash tools/download_raw_data.sh` downloads sources #2–#4 (about 620 MB on disk) and prints
+instructions for #5. The script skips existing files; pass `--force` to download again.
+Keep the original Destatis ZIP filenames unchanged. The `merge` stage looks up archives by
+exact filename and logs only a warning when a ZIP is missing, which causes `extend` to fail
+later. Run `python tools/verify_raw_data.py` (standard library only) before a full run to
+check filenames, ZIP members, the VG250 layer, the RegioStaR sheet, and the GENESIS
+regional level.
 
-```
-Seniorenstatus_eines_privaten_Haushalts.zip
-Typ_des_privaren_Haushalts_Lebensform.zip
-Typ_des_privaten_Haushalts_Familien.zip
-Religion.zip
-Zahl_der_Staatsangehoerigkeiten.zip
-Groesse_der_Kernfamilie.zip
-Typ_der_Kernfamilie_nach_Kindern.zip
-```
+**National age vector (#6).** The `ages` stage requires the national population by single
+year of age. If `data/raw/national_age_vector.csv` exists, the stage uses it unchanged.
+Otherwise, the stage derives the vector from the "Deutschland" column of GENESIS table
+1000A-2027 (#5) and logs a warning. The derived vector is bitwise identical to a correctly
+formatted CSV of the same values, and all 101 single-year values match table
+[1000A-1008](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-1008) (verified
+2026-12-15).
+
+To supply `national_age_vector.csv` manually, create a `;`-separated CSV with columns
+`Alter` and `Zahl` and age labels `0 Jahre` through `100 Jahre`. **Caution:** do not keep
+the raw GENESIS labels `Unter 1 Jahr` or `100 Jahre und älter`. The parser does not match
+those labels and sets ages 0 and 100+ to 0 (760 912 persons omitted in Zensus 2022).
 
 See [`docs/RAW_DOWNLOAD.md`](docs/RAW_DOWNLOAD.md) for detailed download instructions.
 
