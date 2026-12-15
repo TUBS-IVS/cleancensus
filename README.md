@@ -36,6 +36,8 @@ flowchart LR
         SAN["sanity<br/>0 failures<br/>5 invariants"]
     end
     M --> T --> A --> G4 --> G5 --> T8 --> AG --> RS --> EX
+    A -.->|1 km part runs in parallel<br/>with the 100 m chain| T8
+    T8 -.->|1 km| EX
     EX --> TEN --> VAC --> SAN
     SAN --> O1["zensus2022_grid_1km_de_v2.parquet<br/>212 758 cells"]
     SAN --> O100["zensus2022_grid_100m_de_v2.parquet<br/>3 148 482 cells"]
@@ -258,16 +260,25 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 |---|---|---|
 | 1 | **merge** | Downloads z22data Parquet files (Jonas Lieth's GitHub mirror, 160 files) and assembles wide per-level tables at 10 km, 1 km, and 100 m; all 36 feature families mapped (160 FEATURE_MAP entries); ingests Destatis-CSV supplement (7 tables). |
 | 2 | **totals** | Consensus-collapses population total columns and proportionally adjusts child sums to match parent totals across 10 km → 1 km → 100 m. |
-| 3 | **ages** | Fits single-year age columns AGE_0..AGE_100 via trust-mixed multiplicative IPF on the 10 km grid (trust_local = 0.99, outer_iters = 10, inner_passes = 30), then hierarchically downscales to 1 km and 100 m. |
+| 3 | **ages** (`ages_1km`, `ages_100m`) | Fits single-year age columns AGE_0..AGE_100 via trust-mixed multiplicative IPF on the 10 km grid (trust_local = 0.99, outer_iters = 10, inner_passes = 30), then hierarchically downscales to 1 km (`ages_1km`) and 100 m (`ages_100m`). |
 | 4 | **gemeinde** | Spatial join of BKG VG250 Gemeinde polygons (EPSG:25832 → 3035) onto 100 m cell centroids; attaches ARS-derived sub-fields (Land, Kreis, Gemeinde). |
 | 5 | **gender** | Male/female age split at 100 m using GENESIS 1000A-2027 per-Gemeinde shares; orphan-cell backfill for 36 cells with population but no age breakdown. |
-| 6 | **topics8** | Trust-blended IPF downscaling of the 8 original categorical topics (Familienstand, Energietraeger, Heizungsart, HH-Groesse, Lebensform, Raeume, Wohnflaeche, Geburtsland) from 10 km → 1 km → 100 m; orphan pass inline. |
+| 6 | **topics8** (`topics8_1km`, `topics8_100m`) | Trust-blended IPF downscaling of the 8 original categorical topics (Familienstand, Energietraeger, Heizungsart, HH-Groesse, Lebensform, Raeume, Wohnflaeche, Geburtsland) from 10 km → 1 km → 100 m; orphan pass inline. |
 | 7 | **aggs** | Decade-binned gendered age aggregates (M_AGE_0_9_agg … F_AGE_80_plus_agg) and undifferentiated AGE_*_agg columns. |
 | 8 | **regiostar** | Joins 7 BBSR RegioStaR 2022 classification columns onto 100 m cells via 8-digit AGS derived from the ARS key. Uses BBSR Gebietsstand 31.12.2022 (10 990 Gemeinden). |
-| 9 | **extend** | Harmonizes additional topics from the catalog (see Topic catalog below) at 10 km → 1 km (stage_a) and 1 km → 100 m streamed (stage_b); controlled by `[harmonize].topics`. |
+| 9 | **extend** (`extend_1km`, `extend_100m`) | Harmonizes additional topics from the catalog (see Topic catalog below) at 10 km → 1 km (stage_a, `extend_1km`) and 1 km → 100 m streamed (stage_b, `extend_100m`); controlled by `[harmonize].topics`. |
 | 10 | **tenure** *(optional)* | Derives owner/renter household counts from `Eigentuemerquote`, anchored to the harmonized household total chain; fills from 10 km group mean or national mean for cells without a local signal. |
 | 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
 | 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
+
+**Scheduling.** Each pipeline stage declares the stages whose outputs it reads, and the
+runner starts every stage as soon as those are done. `ages`, `topics8` and `extend` are
+split into a 1 km and a 100 m stage, so the 1 km work (`topics8_1km`, `extend_1km`) runs
+while `ages_100m` and the 100 m chain are still going. Stages that run at the same time
+run in separate processes (log lines interleave; progress is printed as plain lines). The
+config keys stay `ages`, `topics8` and `extend`, and `--from ages|topics8|extend` starts
+at the first sub-stage. Scripts that call `run_pipeline` directly need the usual
+`if __name__ == "__main__":` guard, since stage processes are started with `forkserver`.
 
 </details>
 

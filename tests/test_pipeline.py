@@ -14,16 +14,18 @@ def _cfg(tmp_path, body=""):
 
 def test_registry_order_and_completeness():
     assert STAGE_NAMES == (
-        "merge", "totals", "ages", "gemeinde", "topics8_1km", "gender",
-        "topics8_100m", "aggs", "regiostar", "extend", "tenure", "vacancy", "sanity",
+        "merge", "totals", "ages_1km", "ages_100m", "gemeinde", "topics8_1km", "gender",
+        "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m", "tenure", "vacancy",
+        "sanity",
     )
     impl = {s.name: s.implemented for s in REGISTRY}
     assert impl["merge"]    # R3: z22data ingest path
     assert impl["totals"]   # R3: population totals collapse + adjust
-    assert impl["ages"]     # R4: single-year age decomposition
+    assert impl["ages_1km"] and impl["ages_100m"]  # R4: single-year age decomposition
     assert impl["gemeinde"] # R5: Gemeinde/ARS join
     assert impl["gender"]   # R5: male/female split + orphan backfill
-    assert impl["extend"] and impl["tenure"] and impl["vacancy"] and impl["sanity"]
+    assert impl["extend_1km"] and impl["extend_100m"]
+    assert impl["tenure"] and impl["vacancy"] and impl["sanity"]
     assert impl["topics8_1km"] and impl["topics8_100m"] and impl["aggs"] and impl["regiostar"]
 
 
@@ -35,7 +37,8 @@ def test_default_plan_only_extend_runs(tmp_path):
         outputs_dir = "out"
     """)
     actions = {s["name"]: s["action"] for s in plan(cfg)}
-    assert actions["extend"] == "run"
+    assert actions["extend_1km"] == "run"
+    assert actions["extend_100m"] == "run"
     assert actions["tenure"] == "skip-disabled"
     assert actions["vacancy"] == "skip-disabled"
     assert actions["sanity"] == "run"

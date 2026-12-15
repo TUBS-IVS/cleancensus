@@ -497,7 +497,119 @@ def read_destatis_totals_zip(zip_path: str | Path, level: str) -> "pd.DataFrame"
 # Multi-table merge
 # ---------------------------------------------------------------------------
 
-def merge_destatis_tables(level: str, raw_dir: str | Path) -> "pd.DataFrame | None":
+# Each 100m ZIP needs ~2 GB while it is parsed (read_csv with dtype=str), so the
+# reader pool is capped below the usual cores-2 to keep the peak around 25 GB.
+_MAX_READ_WORKERS = 12
+
+
+def _read_any_zip(zip_path: Path, level: str):
+    """Read one registered ZIP (worker side). Returns ``(df, None)`` or ``(None, msg)``.
+
+    The error is returned as its message so the caller can log exactly what the
+    serial loop logged (``f"{exc}"``), whatever the exception type.
+    """
+    try:
+        if zip_path.name in DESTATIS_TABLES:
+            return read_destatis_zip(zip_path, level), None
+        return read_destatis_totals_zip(zip_path, level), None
+    except Exception as exc:  # noqa: BLE001 - reported like the serial loop does
+        return None, f"{exc}"
+
+
+def _read_workers(n_tasks: int) -> int:
+    import os
+
+    env = os.environ.get("CLEANCENSUS_MAX_WORKERS", "").strip()
+    if env:
+        n = int(env)
+        if n < 1:
+            raise ValueError(f"CLEANCENSUS_MAX_WORKERS must be >= 1, got {env!r}")
+    else:
+        count = os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()
+        n = max(1, (count or 1) - 2)
+    return max(1, min(n, _MAX_READ_WORKERS, n_tasks))
+
+
+def _outer_join_on_key(frames: list, key: str) -> "pd.DataFrame | None":
+    """``frames[0].merge(frames[1], on=key, how="outer").merge(frames[2], ...)`` in one go.
+
+    The chain of pairwise outer merges re-hashes and re-sorts a growing ~3M-row string
+    key 21 times at 100m (~90 s). Its result is fully determined by:
+
+    * rows: the union of all keys, sorted lexicographically (pandas sorts the keys of
+      an outer merge), with a fresh RangeIndex;
+    * columns: the key, then every frame's data columns in frame order;
+    * values: a frame's value where it has the key, NaN elsewhere; an int64 column stays
+      int64 only if its frame has every key of the union (otherwise some merge step
+      introduced a missing row and upcast it to float64 for good).
+
+    This builds exactly that with pyarrow (hash-unique, byte-order sort, which for UTF-8
+    is code-point order, i.e. Python's string order). It applies only to the frames the
+    readers above produce; anything else (fewer than two frames, a key that is not a
+    unique non-null str first column, data columns other than int64/float64, a column
+    name in more than one frame) returns None and the caller runs the merge chain.
+    """
+    import numpy as np
+    import pandas as pd
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    if len(frames) < 2:
+        return None
+    seen: set = set()
+    for f in frames:
+        cols = list(f.columns)
+        if not cols or cols[0] != key or cols.count(key) != 1:
+            return None
+        if f[key].dtype != object or len(f) == 0:
+            return None
+        for c, dt in zip(cols[1:], f.dtypes.iloc[1:]):
+            if c in seen or not isinstance(dt, np.dtype) or dt not in (np.int64, np.float64):
+                return None
+            seen.add(c)
+    keys = []
+    for f in frames:
+        k = f[key].to_numpy()
+        if pd.api.types.infer_dtype(k, skipna=False) != "string":
+            return None
+        try:
+            keys.append(pa.array(k, type=pa.string()))
+        except (pa.ArrowException, UnicodeError, TypeError, ValueError):
+            return None
+
+    # One hash pass over all keys: the dictionary is the key union (first-seen
+    # order) and each chunk's indices point into it. Arrow grows one dictionary
+    # across chunks, so every chunk's dictionary is a prefix of the last one.
+    encoded = pc.dictionary_encode(pa.chunked_array(keys)).chunks
+    union = encoded[-1].dictionary
+    for ch in encoded:
+        if not union.slice(0, len(ch.dictionary)).equals(ch.dictionary):
+            return None
+    n = len(union)
+    order = pc.sort_indices(union).to_numpy()
+    rank = np.empty(n, dtype=np.int64)
+    rank[order] = np.arange(n, dtype=np.int64)
+
+    data = {key: union.take(pa.array(order)).to_numpy(zero_copy_only=False)}
+    for f, ch in zip(frames, encoded):
+        pos = rank[ch.indices.to_numpy()]
+        if np.bincount(pos, minlength=n).max(initial=0) > 1:
+            return None                              # duplicate keys: merge multiplies rows
+        covers_union = len(f) == n                   # unique keys, all inside the union
+        for c in f.columns[1:]:
+            v = f[c].to_numpy()
+            if covers_union and v.dtype == np.int64:
+                col = np.empty(n, dtype=np.int64)
+            else:
+                col = np.full(n, np.nan)             # int64 values cast like take_nd does
+            col[pos] = v
+            data[c] = col
+    return pd.DataFrame(data)
+
+
+def merge_destatis_tables(
+    level: str, raw_dir: str | Path, max_workers: int | None = None
+) -> "pd.DataFrame | None":
     """Read all Destatis ZIPs for the given level and outer-merge on GITTER_ID.
 
     Includes both the 7 full-table ZIPs (DESTATIS_TABLES) and the 15 totals-only
@@ -511,12 +623,23 @@ def merge_destatis_tables(level: str, raw_dir: str | Path) -> "pd.DataFrame | No
         "10km", "1km", or "100m".
     raw_dir : Path
         Directory containing the ZIP files.
+    max_workers : int, optional
+        Reader processes (default: cores - 2, at most 12 and at most one per ZIP).
+        1 reads in-process.
 
     Returns
     -------
     pd.DataFrame or None
         Wide frame with GITTER_ID_{level} and all available data columns,
         outer-joined across tables. Returns None if no ZIP files are found.
+
+    Notes
+    -----
+    The ZIPs are parsed in worker processes (parsing holds the GIL); results are
+    consumed in the registry order and warnings are logged in that order too. The
+    outer merge of all tables is done at once by :func:`_outer_join_on_key` (falling
+    back to the pairwise chain when its guards do not hold), so the result and the log
+    lines are those of the serial loop.
     """
     import pandas as pd
 
@@ -525,32 +648,49 @@ def merge_destatis_tables(level: str, raw_dir: str | Path) -> "pd.DataFrame | No
     raw_dir = Path(raw_dir)
     gid_col = f"GITTER_ID_{level}"
 
-    merged: pd.DataFrame | None = None
-    found = 0
+    frames: list[pd.DataFrame] = []
 
     all_zips = list(DESTATIS_TABLES) + list(DESTATIS_TOTALS_ONLY)
+    present = [z for z in all_zips if (raw_dir / z).exists()]
+    workers = (_read_workers(len(present)) if max_workers is None
+               else max(1, min(int(max_workers), len(present))))
 
-    for zip_name in progress_iter(all_zips, "destatis/tables", total=len(all_zips)):
-        zip_path = raw_dir / zip_name
-        if not zip_path.exists():
-            log.warning(f"ZIP not found, skipping: {zip_path}")
-            continue
+    pool = None
+    futures = {}
+    if workers > 1:
+        import multiprocessing as mp
+        from concurrent.futures import ProcessPoolExecutor
 
-        try:
-            if zip_name in DESTATIS_TABLES:
-                df = read_destatis_zip(zip_path, level)
+        ctx = mp.get_context(
+            "forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn")
+        pool = ProcessPoolExecutor(max_workers=workers, mp_context=ctx)
+        futures = {z: pool.submit(_read_any_zip, raw_dir / z, level) for z in present}
+
+    try:
+        for zip_name in progress_iter(all_zips, "destatis/tables", total=len(all_zips)):
+            zip_path = raw_dir / zip_name
+            if zip_name not in present:
+                log.warning(f"ZIP not found, skipping: {zip_path}")
+                continue
+
+            if pool is not None:
+                df, err = futures.pop(zip_name).result()
             else:
-                df = read_destatis_totals_zip(zip_path, level)
-        except Exception as exc:
-            log.warning(f"Failed to read {zip_name} for level={level!r}: {exc}")
-            continue
+                df, err = _read_any_zip(zip_path, level)
+            if err is not None:
+                log.warning(f"Failed to read {zip_name} for level={level!r}: {err}")
+                continue
 
-        found += 1
-        if merged is None:
-            merged = df
-        else:
-            merged = merged.merge(df, on=gid_col, how="outer")
+            frames.append(df)
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
 
-    if found == 0:
+    if not frames:
         return None
+    merged = _outer_join_on_key(frames, gid_col)
+    if merged is None:
+        merged = frames[0]
+        for df in frames[1:]:
+            merged = merged.merge(df, on=gid_col, how="outer")
     return merged

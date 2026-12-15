@@ -1,0 +1,67 @@
+"""Fake pipeline stages for scheduler tests (module-level, so stage processes can import them).
+
+Each fake stage records ``<name>.start`` / ``<name>.end`` (wall time and PID) in
+``cfg.dir`` and can sleep, fail, return a value, or wait at a two-party barrier for a
+partner stage (which only succeeds if both stages really run at the same time).
+"""
+from __future__ import annotations
+
+import functools
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class FakeCfg:
+    dir: str
+    behaviour: dict = field(default_factory=dict)
+
+    @property
+    def outputs_dir(self) -> Path:
+        return Path(self.dir) / "outputs"
+
+
+def fake_stage(name: str, cfg: FakeCfg):
+    d = Path(cfg.dir)
+    (d / f"{name}.start").write_text(f"{time.time()!r} {os.getpid()}")
+    beh = cfg.behaviour.get(name, {})
+    if "barrier" in beh:
+        (d / f"{name}.arrived").touch()
+        partner = beh["barrier"]
+        deadline = time.time() + beh.get("timeout", 20.0)
+        while not (d / f"{partner}.arrived").exists():
+            if time.time() > deadline:
+                raise TimeoutError(f"{name}: partner {partner} never arrived "
+                                   f"(the two stages did not run concurrently)")
+            time.sleep(0.02)
+    if "sleep" in beh:
+        time.sleep(beh["sleep"])
+    if beh.get("fail"):
+        raise ValueError(f"{name} failed on purpose")
+    (d / f"{name}.end").write_text(f"{time.time()!r} {os.getpid()}")
+    return beh.get("result")
+
+
+def make_registry(spec):
+    """spec: iterable of (name, deps) or (name, deps, enabled)."""
+    from cleancensus.pipeline import Stage
+
+    out = []
+    for item in spec:
+        name, deps = item[0], tuple(item[1])
+        enabled = item[2] if len(item) > 2 else True
+        out.append(Stage(name, f"fake {name}", lambda cfg, e=enabled: e,
+                         functools.partial(fake_stage, name), lambda cfg: False,
+                         True, deps))
+    return tuple(out)
+
+
+def record(cfg: FakeCfg, name: str, kind: str):
+    """(time, pid) of a stage's start/end, or None if it never got there."""
+    p = Path(cfg.dir) / f"{name}.{kind}"
+    if not p.exists():
+        return None
+    t, pid = p.read_text().split()
+    return float(t), int(pid)

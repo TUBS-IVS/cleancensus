@@ -13,7 +13,6 @@ import pandas as pd
 from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
-    downscale_topic,
     downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
@@ -143,15 +142,20 @@ def run_stage_a(cfg) -> None:
         verbose=True,
     )
 
-    for spec in progress_iter(specs, "stage_a/topics-1km", total=len(specs)):
-        res = downscale_topic(
-            parent_df=df10,
-            child_df=df1,
-            parent_id_col="GITTER_ID_10km",
-            child_parent_id_col="GITTER_ID_10km",
-            spec=spec,
-            **DOWNSCALE_KW,
-        )
+    # Topics are independent (downscale_topics_parallel asserts that no topic reads a
+    # column another one writes), so running them together and applying the results in
+    # spec order equals the former one-topic-at-a-time loop.
+    results = downscale_topics_parallel(
+        parent_df=df10,
+        child_df=df1,
+        parent_id_col="GITTER_ID_10km",
+        child_parent_id_col="GITTER_ID_10km",
+        specs=specs,
+        label="stage_a/topics-1km",
+        **DOWNSCALE_KW,
+    )
+    for spec in specs:
+        res = results[spec.name]
         for c in spec.child_cat_cols:
             df1[c] = res[c].values.astype(np.float32)
 

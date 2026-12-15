@@ -23,13 +23,11 @@ from cleancensus.harmonization import (
     build_topic_specs_for_level,
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
-    downscale_topic,
     downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
 from cleancensus import names
 from cleancensus.logsetup import get_logger
-from cleancensus.progress import progress_iter
 from cleancensus.stages import DOWNSCALE_KW
 
 log = get_logger("topics8")
@@ -91,15 +89,20 @@ def run_topics8_1km(df10_path: str | Path, df1_path: str | Path, out_1_path: str
         verbose=True,
     )
 
-    for spec in progress_iter(specs, "topics8/1km", total=len(specs)):
-        res = downscale_topic(
-            parent_df=df10,
-            child_df=df1,
-            parent_id_col="GITTER_ID_10km",
-            child_parent_id_col="GITTER_ID_10km",
-            spec=spec,
-            **DOWNSCALE_KW,
-        )
+    # Topics are independent (downscale_topics_parallel asserts that no topic reads a
+    # column another one writes), so running them together and applying the results in
+    # spec order equals the former one-topic-at-a-time loop.
+    results = downscale_topics_parallel(
+        parent_df=df10,
+        child_df=df1,
+        parent_id_col="GITTER_ID_10km",
+        child_parent_id_col="GITTER_ID_10km",
+        specs=specs,
+        label="topics8/1km",
+        **DOWNSCALE_KW,
+    )
+    for spec in specs:
+        res = results[spec.name]
         for c in spec.child_cat_cols:
             df1[c] = res[c].values
 

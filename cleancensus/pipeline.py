@@ -1,30 +1,43 @@
 """Stage registry and runner for the full cleancensus pipeline.
 
-The pipeline is an ordered list of stages spanning the whole path from the raw
+The pipeline is a dependency graph of stages spanning the whole path from the raw
 Zensus 2022 grid CSVs to the final prepared/harmonized cell table:
 
-    merge -> totals -> ages -> [gemeinde, topics8_1km] -> gender -> topics8_100m
-          -> aggs -> regiostar -> extend -> tenure -> vacancy -> sanity
+    merge -> totals -> ages_1km -> ages_100m -> gemeinde -> gender -> topics8_100m
+                          |                                              ^
+                          +-> topics8_1km -------------------------------+
+                          |       |
+                          |       v
+                          +-> extend_1km ------------------------------------+
+                                                                             v
+          topics8_100m -> aggs -> regiostar -----------------------> extend_100m
+                                                     -> tenure -> vacancy -> sanity
 
-Stages in [] brackets form a parallel group and run concurrently when both are
-enabled (they have no data dependency on each other).
+Each stage declares the stages whose outputs it reads (``deps``). The runner starts a
+stage as soon as every enabled stage it (transitively) depends on is done, so stages
+without a data dependency on each other overlap: topics8_1km and extend_1km only need
+the 10km/1km ages output and run while ages_100m and the 100m chain are still going.
+A stage that is the only one runnable runs in-process, exactly as a sequential runner
+would; when several are runnable, each runs in its own process (true parallelism - the
+per-parent loops are pure Python and would contend for the GIL in threads).
 
-Each stage declares whether it is enabled (from the resolved Config), whether its
+Each stage also declares whether it is enabled (from the resolved Config), whether its
 output already exists (caching), and how to run. Stages whose port from the archived
 notebooks is not finished yet are marked ``implemented=False`` and raise a clear error
-only if a config actually enables them — so the framework is complete and honest while
-the heavy raw->prepared stages are still being ported.
+only if a config actually enables them.
 
 Implemented raw->prepared stages (R3, R4, R5, R6):
   - merge       : ingest from z22data GitHub mirror (JsLth), build merged per-level tables (R3)
   - totals      : collapse population total columns + proportional cross-level adjustment (R3)
-  - ages        : single-year age decomposition AGE_0..AGE_100 via trust-mixed IPF (R4)
+  - ages_1km    : single-year ages: 10km fit + 10km->1km downscale (R4)
+  - ages_100m   : single-year ages: 1km->100m downscale (R4)
   - gemeinde    : spatial join of BKG VG250 Gemeinde polygons -> ARS/Land/Kreis/... (R5)
-  - topics8_1km : 8-topic categorical downscale 10km->1km (can run parallel with gemeinde)
+  - topics8_1km : 8-topic categorical downscale 10km->1km
   - gender      : male/female split via GENESIS 1000A-2027 Gemeinde shares + orphan backfill (R5)
   - topics8_100m: 8-topic categorical downscale 1km->100m + orphan imputation
   - aggs        : decade-binned gendered age aggregates + totals (reconstructed, R6)
   - regiostar   : BBSR RegioStaR 2022 municipality classification join (reconstructed, R6)
+  - extend_1km / extend_100m : additional topics, stage_a (10km->1km) / stage_b (1km->100m)
 
 tenure, vacancy and sanity are not "producer" stages: tenure is gated by
 ``[harmonize].derived_tenure``, vacancy by ``[harmonize].derived_vacancy``,
@@ -32,6 +45,9 @@ and sanity by ``[run].sanity`` (skip = off).
 """
 from __future__ import annotations
 
+import logging
+import os
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -50,6 +66,7 @@ class Stage:
     run: Callable[[Config], object]          # returns None, or int (sanity failure count)
     is_complete: Callable[[Config], bool] = lambda cfg: False
     implemented: bool = True
+    deps: tuple[str, ...] = ()               # stages whose outputs this stage reads
 
 
 # --- helpers ---------------------------------------------------------------
@@ -61,9 +78,12 @@ def _final_100m_path(cfg: Config):
     return cfg.out_100
 
 
-def _extend_complete(cfg: Config) -> bool:
-    out100 = _final_100m_path(cfg)
-    return cfg.out_1.exists() and out100.exists()
+def _extend_1km_complete(cfg: Config) -> bool:
+    return cfg.out_1.exists()
+
+
+def _extend_100m_complete(cfg: Config) -> bool:
+    return _final_100m_path(cfg).exists()
 
 
 def _tenure_complete(cfg: Config) -> bool:
@@ -102,34 +122,42 @@ def _producer_enabled(name: str):
     return lambda cfg: cfg.stages.get(name, False)
 
 
+# Registry order is a topological order of ``deps`` (checked at import); it is the
+# display order and defines the ``--from`` window.
 REGISTRY: tuple[Stage, ...] = (
     Stage("merge", "z22data parquets -> merged per-level tables (10km/1km/100m)",
-          _producer_enabled("merge"), None),  # run set below
+          _producer_enabled("merge"), None),
     Stage("totals", "collapse pop totals + proportional adjustment across levels",
-          _producer_enabled("totals"), None),  # run set below
-    Stage("ages", "single-year age columns AGE_0..AGE_100 via trust-mixed IPF",
-          _producer_enabled("ages"), None),  # run set below
+          _producer_enabled("totals"), None, deps=("merge",)),
+    Stage("ages_1km", "single-year ages AGE_0..AGE_100: 10km fit + 10km->1km (trust-mixed IPF)",
+          _producer_enabled("ages"), None, deps=("totals",)),
+    Stage("ages_100m", "single-year ages AGE_0..AGE_100: 1km->100m downscale",
+          _producer_enabled("ages"), None, deps=("ages_1km",)),
     Stage("gemeinde", "join Gemeinde/Kreis/ARS attributes onto 100m cells",
-          _producer_enabled("gemeinde"), None),  # run set below
-    Stage("topics8_1km", "8-topic categorical downscale 10km->1km (parallel with gemeinde)",
-          _producer_enabled("topics8"), None),  # run set below
+          _producer_enabled("gemeinde"), None, deps=("ages_100m",)),
+    Stage("topics8_1km", "8-topic categorical downscale 10km->1km",
+          _producer_enabled("topics8"), None, deps=("ages_1km",)),
     Stage("gender", "male/female age split at 100m + orphan backfill",
-          _producer_enabled("gender"), None),  # run set below
+          _producer_enabled("gender"), None, deps=("gemeinde",)),
     Stage("topics8_100m", "8-topic categorical downscale 1km->100m + orphan imputation",
-          _producer_enabled("topics8"), None),  # run set below
+          _producer_enabled("topics8"), None, deps=("gender", "topics8_1km")),
     Stage("aggs", "M_AGE/F_AGE binned aggregate columns",
-          _producer_enabled("aggs"), None),  # run set below
+          _producer_enabled("aggs"), None, deps=("topics8_100m",)),
     Stage("regiostar", "join RegioStaR 2022 classification",
-          _producer_enabled("regiostar"), None),  # run set below
-    Stage("extend", "harmonize the additional topics (stage_a 10km->1km, stage_b 1km->100m)",
-          _producer_enabled("extend"), None, _extend_complete),  # run set below
+          _producer_enabled("regiostar"), None, deps=("aggs",)),
+    Stage("extend_1km", "harmonize the additional topics, stage_a 10km->1km",
+          _producer_enabled("extend"), None, _extend_1km_complete,
+          deps=("ages_1km", "topics8_1km")),
+    Stage("extend_100m", "harmonize the additional topics, stage_b 1km->100m",
+          _producer_enabled("extend"), None, _extend_100m_complete,
+          deps=("extend_1km", "regiostar")),
     Stage("tenure", "derive owner/renter households from Eigentuemerquote",
-          lambda cfg: cfg.derived_tenure, None, _tenure_complete),  # run set below
+          lambda cfg: cfg.derived_tenure, None, _tenure_complete, deps=("extend_100m",)),
     Stage("vacancy", "derive occupied/vacant dwellings from Leerstandsquote",
-          lambda cfg: cfg.derived_vacancy, None, _vacancy_complete),  # run set below
+          lambda cfg: cfg.derived_vacancy, None, _vacancy_complete, deps=("tenure",)),
     Stage("sanity", "invariant checks on the produced output",
           lambda cfg: cfg.sanity != "skip", None,
-          lambda cfg: False),  # run set below; never cached
+          lambda cfg: False, deps=("vacancy",)),  # never cached
 )
 
 
@@ -143,14 +171,24 @@ def _totals_complete(cfg: Config) -> bool:
     return totals_complete(cfg)
 
 
-def _run_ages(cfg: Config):
-    from cleancensus.ages_stage import run_ages
-    run_ages(cfg)
+def _run_ages_1km(cfg: Config):
+    from cleancensus.ages_stage import run_ages_1km
+    run_ages_1km(cfg)
 
 
-def _ages_complete(cfg: Config) -> bool:
-    from cleancensus.ages_stage import ages_complete
-    return ages_complete(cfg)
+def _ages_1km_complete(cfg: Config) -> bool:
+    from cleancensus.ages_stage import ages_1km_complete
+    return ages_1km_complete(cfg)
+
+
+def _run_ages_100m(cfg: Config):
+    from cleancensus.ages_stage import run_ages_100m
+    run_ages_100m(cfg)
+
+
+def _ages_100m_complete(cfg: Config) -> bool:
+    from cleancensus.ages_stage import ages_100m_complete
+    return ages_100m_complete(cfg)
 
 
 def _run_merge(cfg: Config):
@@ -221,9 +259,13 @@ def _regiostar_complete(cfg: Config) -> bool:
     return regiostar_complete(cfg)
 
 
-def _run_extend(cfg: Config):
-    from cleancensus.stages import run_stage_a, run_stage_b
+def _run_extend_1km(cfg: Config):
+    from cleancensus.stages import run_stage_a
     run_stage_a(cfg)
+
+
+def _run_extend_100m(cfg: Config):
+    from cleancensus.stages import run_stage_b
     run_stage_b(cfg)
 
 
@@ -246,14 +288,16 @@ def _run_sanity(cfg: Config) -> int:
 _RUN = {
     "merge": _run_merge,
     "totals": _run_totals,
-    "ages": _run_ages,
+    "ages_1km": _run_ages_1km,
+    "ages_100m": _run_ages_100m,
     "gemeinde": _run_gemeinde,
     "topics8_1km": _run_topics8_1km,
     "gender": _run_gender,
     "topics8_100m": _run_topics8_100m,
     "aggs": _run_aggs,
     "regiostar": _run_regiostar,
-    "extend": _run_extend,
+    "extend_1km": _run_extend_1km,
+    "extend_100m": _run_extend_100m,
     "tenure": _run_tenure,
     "vacancy": _run_vacancy,
     "sanity": _run_sanity,
@@ -261,7 +305,8 @@ _RUN = {
 _IS_COMPLETE = {
     "merge": _merge_complete,
     "totals": _totals_complete,
-    "ages": _ages_complete,
+    "ages_1km": _ages_1km_complete,
+    "ages_100m": _ages_100m_complete,
     "gemeinde": _gemeinde_complete,
     "topics8_1km": _topics8_1km_complete,
     "gender": _gender_complete,
@@ -272,51 +317,61 @@ _IS_COMPLETE = {
 }
 REGISTRY = tuple(
     Stage(s.name, s.desc, s.enabled, _RUN.get(s.name, s.run),
-          _IS_COMPLETE.get(s.name, s.is_complete), s.implemented)
+          _IS_COMPLETE.get(s.name, s.is_complete), s.implemented, s.deps)
     for s in REGISTRY
 )
 
 STAGE_NAMES = tuple(s.name for s in REGISTRY)
 
 # Backward-compat aliases for --from (old name -> new first sub-stage)
-_FROM_ALIASES: dict[str, str] = {"topics8": "topics8_1km"}
+_FROM_ALIASES: dict[str, str] = {
+    "topics8": "topics8_1km",
+    "ages": "ages_1km",
+    "extend": "extend_1km",
+}
 
-# Stages that can run concurrently (no data dependency between them).
-PARALLEL_GROUPS: list[frozenset[str]] = [
-    frozenset({"gemeinde", "topics8_1km"}),
-]
+
+def _ancestors(registry) -> dict[str, frozenset[str]]:
+    """Transitive dependencies of every stage. Raises on unknown deps, cycles, or a
+    registry order that is not topological."""
+    by_name = {s.name: s for s in registry}
+    position = {s.name: i for i, s in enumerate(registry)}
+    out: dict[str, frozenset[str]] = {}
+    for s in registry:  # topological order: every dep is already resolved
+        acc: set[str] = set()
+        for d in s.deps:
+            if d not in by_name:
+                raise ValueError(f"stage {s.name!r} depends on unknown stage {d!r}")
+            if position[d] >= position[s.name]:
+                raise ValueError(
+                    f"registry order is not topological: {s.name!r} depends on later {d!r}")
+            acc.add(d)
+            acc |= out[d]
+        out[s.name] = frozenset(acc)
+    return out
 
 
-def _find_parallel_peers(
-    name: str, steps: list[dict], done: set[str],
-) -> list[dict]:
-    """Return other runnable steps in the same parallel group as *name*."""
-    for group in PARALLEL_GROUPS:
-        if name not in group:
-            continue
-        return [
-            s for s in steps
-            if s["name"] in group and s["name"] != name
-            and s["action"] == "run" and s["name"] not in done
-        ]
-    return []
+_ANCESTORS = _ancestors(REGISTRY)
 
 
 # --- planning & execution --------------------------------------------------
 
-def plan(cfg: Config, force: bool = False, from_stage: str | None = None) -> list[dict]:
+def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
+         *, registry=None) -> list[dict]:
     """Return the resolved execution plan: one entry per stage with its action.
 
     action in {"run", "skip-disabled", "skip-cached", "planned"}.
     """
+    registry = REGISTRY if registry is None else tuple(registry)
+    stage_names = tuple(s.name for s in registry)
     if from_stage is not None:
         from_stage = _FROM_ALIASES.get(from_stage, from_stage)
-        if from_stage not in STAGE_NAMES:
-            raise ValueError(f"--from: unknown stage {from_stage!r}; valid: {list(STAGE_NAMES)}")
-    from_idx = STAGE_NAMES.index(from_stage) if from_stage else 0
+        if from_stage not in stage_names:
+            raise ValueError(f"--from: unknown stage {from_stage!r}; valid: {list(stage_names)}")
+    from_idx = stage_names.index(from_stage) if from_stage else 0
 
     out = []
-    for i, s in enumerate(REGISTRY):
+    for i, s in enumerate(registry):
         if not s.enabled(cfg):
             action = "skip-disabled"
         elif i < from_idx:
@@ -327,23 +382,181 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None) -> lis
             action = "skip-cached"
         else:
             action = "run"
-        out.append({"name": s.name, "desc": s.desc, "action": action})
+        out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     return out
 
 
-def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None):
-    """Execute the enabled stages in order. Returns (timings, sanity_failures).
+# --- scheduler seams (small functions, so tests can verify each guarantee) ---------
 
-    Stages in the same PARALLEL_GROUPS entry run concurrently via threads.
-    Raises NotImplementedError if a config enables a not-yet-implemented stage.
+_MAX_PARALLEL: int | None = None   # cap on concurrently running stages (None = no cap)
+
+
+def _ready_stages(pending, done, ancestors, runnable) -> list[str]:
+    """Pending stages whose enabled-and-scheduled ancestors have all finished.
+
+    Uses the transitive closure, so a stage behind a disabled or cached stage still
+    waits for whatever runs before that one.
     """
-    import time
-    from concurrent.futures import ThreadPoolExecutor
+    return [n for n in pending if (ancestors[n] & runnable) <= done]
 
+
+def _mp_context():
+    import multiprocessing as mp
+
+    return mp.get_context("forkserver" if "forkserver" in mp.get_all_start_methods() else "spawn")
+
+
+def _log_level_for_children() -> str | None:
+    root = logging.getLogger("cleancensus")
+    if not root.handlers:
+        return None
+    return logging.getLevelName(root.getEffectiveLevel())
+
+
+def _child_main(run, cfg, log_level, conn) -> None:
+    """Entry point of a stage process: run the stage and report the result or error."""
+    import pickle
+    import traceback
+
+    # Concurrent stages share the terminal: plain progress lines, no in-place bars.
+    os.environ["CLEANCENSUS_COLOR"] = "none"
+    if log_level is not None:
+        from cleancensus.logsetup import setup_logging
+        setup_logging(log_level)
+    try:
+        result = run(cfg)
+        conn.send(("ok", result))
+    except BaseException as exc:  # noqa: BLE001 - reported to and re-raised by the parent
+        tb = traceback.format_exc()
+        try:
+            blob = pickle.dumps(exc)
+        except Exception:  # noqa: BLE001
+            blob = None
+        conn.send(("err", (blob, tb)))
+    finally:
+        conn.close()
+
+
+class _StageProcess:
+    """One stage running in its own (non-daemon) process."""
+
+    def __init__(self, name: str, run, cfg) -> None:
+        ctx = _mp_context()
+        self.name = name
+        self._recv, send = ctx.Pipe(duplex=False)
+        self.proc = ctx.Process(target=_child_main, name=f"cleancensus:{name}",
+                                args=(run, cfg, _log_level_for_children(), send))
+        self.proc.start()
+        send.close()
+        self.waitable = self.proc.sentinel
+        self.started = time.perf_counter()
+
+    @property
+    def pid(self) -> int | None:
+        return self.proc.pid
+
+    def collect(self):
+        msg = None
+        try:
+            if self._recv.poll():
+                msg = self._recv.recv()
+        except (EOFError, OSError):
+            msg = None
+        self.proc.join()
+        self._recv.close()
+        if msg is None:
+            return ("err", (None, f"stage process exited with code {self.proc.exitcode} "
+                                  f"without reporting a result"))
+        return msg
+
+    def terminate(self) -> None:
+        if self.proc.is_alive():
+            self.proc.terminate()
+        self.proc.join()
+
+
+def _start_stage_process(name: str, run, cfg):
+    return _StageProcess(name, run, cfg)
+
+
+def _wait_any(running: dict) -> list[str]:
+    from multiprocessing.connection import wait
+
+    by_waitable = {h.waitable: n for n, h in running.items()}
+    return [by_waitable[w] for w in wait(list(by_waitable))]
+
+
+def _decode_result(name: str, msg):
+    """('ok', result) -> result; ('err', ...) -> raise the stage's exception."""
+    status, payload = msg
+    if status == "ok":
+        return payload
+    import pickle
+
+    blob, tb = payload
+    exc = None
+    if blob is not None:
+        try:
+            exc = pickle.loads(blob)
+        except Exception:  # noqa: BLE001
+            exc = None
+    if not isinstance(exc, BaseException):
+        exc = RuntimeError(f"stage {name!r} failed")
+    exc.add_note(f"in stage {name!r} (stage process):\n{tb}")
+    raise exc
+
+
+def _on_stage_failure(name: str, running: dict) -> None:
+    """Called when a stage failed while others still run: let them finish.
+
+    Running stages are never killed: a half-written artifact would count as complete
+    (``is_complete`` checks existence) on the next run.
+    """
+    if running:
+        log.warning("stage %s failed; waiting for running stage(s) %s to finish before "
+                    "aborting (no new stages are started)", name, ", ".join(running))
+
+
+def _parallel_peers(name: str, running, ready) -> list[str]:
+    """Other stages running alongside ``name`` (each listed once)."""
+    return [n for n in dict.fromkeys([*running, *ready]) if n != name]
+
+
+def _eta(pending, running, ancestors, prev_timings, order) -> str:
+    """Remaining time along the longest dependency path, from previous stage timings."""
+    remaining = [n for n in order if n in pending or n in running]
+    if not remaining:
+        return "n/a"
+    if any(prev_timings.get(n) is None for n in remaining):
+        return "n/a (some stages have no prior timing)"
+    now = time.perf_counter()
+    finish: dict[str, float] = {}
+    for n in remaining:
+        dur = prev_timings[n]
+        if n in running:
+            dur = max(dur - (now - running[n].started), 0.0)
+        start = max([finish[d] for d in ancestors[n] if d in finish] or [0.0])
+        finish[n] = start + dur
+    from cleancensus.progress import format_duration
+
+    return f"~{format_duration(max(finish.values()))}"
+
+
+def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None,
+                 *, registry=None):
+    """Execute the enabled stages along their dependencies. Returns (timings, sanity_failures).
+
+    Raises NotImplementedError if a config enables a not-yet-implemented stage; a stage's
+    exception is re-raised after any concurrently running stages have finished.
+    """
     from cleancensus.progress import format_duration, load_stage_timings, save_stage_timings
 
-    steps = plan(cfg, force=force, from_stage=from_stage)
-    by_name = {s.name: s for s in REGISTRY}
+    registry = REGISTRY if registry is None else tuple(registry)
+    ancestors = _ANCESTORS if registry is REGISTRY else _ancestors(registry)
+    steps = plan(cfg, force=force, from_stage=from_stage, registry=registry)
+    by_name = {s.name: s for s in registry}
+    order = [s.name for s in registry]
+
     timings: dict[str, float] = {}
     sanity_failures = 0
 
@@ -355,88 +568,89 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
         pass
     prev_timings = load_stage_timings(timings_path)
 
-    # Determine which stages will actually run (for k-of-N banner)
-    running_stages = [s["name"] for s in steps if s["action"] == "run"]
-    N = len(running_stages)
-    k = 0  # 1-based counter, incremented before each run
+    for step in steps:
+        if step["action"] not in ("run", "planned"):
+            log.info("%-10s %s", step["name"], step["action"])
 
+    pending = [s["name"] for s in steps if s["action"] in ("run", "planned")]
+    runnable = frozenset(pending)
+    planned = {s["name"] for s in steps if s["action"] == "planned"}
+    N = len(pending)
+    k = 0
+    done: set[str] = set()
+    running: dict = {}
+    error: BaseException | None = None
     pipeline_t0 = time.perf_counter()
 
-    done: set[str] = set()
+    def _finished(name: str, result, dur: float) -> None:
+        nonlocal sanity_failures
+        timings[name] = round(dur, 1)
+        done.add(name)
+        if name == "sanity" and isinstance(result, int):
+            sanity_failures = result
+        log.info(
+            "%-10s done in %s  ·  elapsed %s  ·  ETA %s",
+            name, format_duration(timings[name]),
+            format_duration(time.perf_counter() - pipeline_t0),
+            _eta(pending, running, ancestors, prev_timings, order),
+        )
 
-    for step in steps:
-        name, action = step["name"], step["action"]
-        if name in done:
-            continue
-        if action == "planned":
-            by_name[name].run(cfg)  # raises NotImplementedError
-        if action != "run":
-            log.info("%-10s %s", name, action)
-            continue
+    def _banner(name: str, parallel_with=()) -> None:
+        nonlocal k
+        k += 1
+        prev = prev_timings.get(name)
+        prev_str = f"~{format_duration(prev)}" if prev is not None else "n/a"
+        extra = f"parallel with {', '.join(parallel_with)}; " if parallel_with else ""
+        log.info("══ stage %d/%d · %s ══  (%slast run: %s)", k, N, name, extra, prev_str)
 
-        # Check for parallel peers
-        peers = _find_parallel_peers(name, steps, done)
+    try:
+        while pending or running:
+            ready = [] if error is not None else _ready_stages(pending, done, ancestors, runnable)
+            for name in [n for n in ready if n in planned]:
+                by_name[name].run(cfg)  # raises NotImplementedError
+            if _MAX_PARALLEL is not None:
+                ready = ready[:max(0, _MAX_PARALLEL - len(running))]
 
-        if peers:
-            batch_names = [name] + [p["name"] for p in peers]
-            k += len(batch_names)
-            log.info(
-                "══ stages %s ══  (parallel)",
-                " + ".join(batch_names),
-            )
-            t0 = time.perf_counter()
+            if len(ready) == 1 and not running:
+                name = ready[0]
+                pending.remove(name)
+                _banner(name)
+                t0 = time.perf_counter()
+                result = by_name[name].run(cfg)  # in-process, as a sequential runner would
+                _finished(name, result, time.perf_counter() - t0)
+                continue
 
-            def _run_one(stage_name):
-                return stage_name, by_name[stage_name].run(cfg)
+            for name in ready:
+                pending.remove(name)
+                _banner(name, parallel_with=_parallel_peers(name, running, ready))
+                running[name] = _start_stage_process(name, by_name[name].run, cfg)
 
-            with ThreadPoolExecutor(max_workers=len(batch_names)) as pool:
-                futures = [pool.submit(_run_one, n) for n in batch_names]
-                for f in futures:
-                    sn, res = f.result()
-                    stage_dur = round(time.perf_counter() - t0, 1)
-                    timings[sn] = stage_dur
-                    if sn == "sanity" and isinstance(res, int):
-                        sanity_failures = res
+            if not running:
+                if pending and error is None:
+                    raise RuntimeError(f"no runnable stage among {pending} (dependency deadlock)")
+                break
 
-            batch_dur = round(time.perf_counter() - t0, 1)
-            pipeline_elapsed = time.perf_counter() - pipeline_t0
-            log.info(
-                "%-10s done in %s  ·  elapsed %s",
-                "+".join(batch_names), format_duration(batch_dur),
-                format_duration(pipeline_elapsed),
-            )
-            done.update(batch_names)
-        else:
-            k += 1
-            prev_dur = prev_timings.get(name)
-            prev_str = f"~{format_duration(prev_dur)}" if prev_dur is not None else "n/a"
-            log.info("══ stage %d/%d · %s ══  (last run: %s)", k, N, name, prev_str)
+            for name in _wait_any(running):
+                handle = running.pop(name)
+                msg = handle.collect()
+                try:
+                    result = _decode_result(name, msg)
+                except BaseException as exc:  # noqa: BLE001 - re-raised below
+                    log.error("stage %s failed: %s", name, exc)
+                    if error is None:
+                        error = exc
+                    _on_stage_failure(name, running)
+                    continue
+                _finished(name, result, time.perf_counter() - handle.started)
+    except BaseException:
+        # Interrupted (e.g. Ctrl-C) or failed in-process: do not leave stage processes behind.
+        for handle in running.values():
+            handle.terminate()
+        raise
 
-            t0 = time.perf_counter()
-            result = by_name[name].run(cfg)
-            stage_dur = round(time.perf_counter() - t0, 1)
-            timings[name] = stage_dur
-
-            pipeline_elapsed = time.perf_counter() - pipeline_t0
-            not_yet_run = running_stages[k:]
-            remaining_known = [prev_timings.get(s) for s in not_yet_run]
-            if all(v is not None for v in remaining_known) and remaining_known:
-                eta_str = f"~{format_duration(sum(remaining_known))}"  # type: ignore[arg-type]
-            elif remaining_known:
-                eta_str = "n/a (some stages have no prior timing)"
-            else:
-                eta_str = "n/a"
-
-            log.info(
-                "%-10s done in %s  ·  elapsed %s  ·  ETA %s",
-                name, format_duration(stage_dur),
-                format_duration(pipeline_elapsed), eta_str,
-            )
-
-            if name == "sanity" and isinstance(result, int):
-                sanity_failures = result
+    if error is not None:
+        raise error
 
     # Persist updated timings (merge: only overwrite stages that ran)
     save_stage_timings(timings_path, timings)
-
     return timings, sanity_failures

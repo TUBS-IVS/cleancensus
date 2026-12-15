@@ -408,6 +408,82 @@ def _cell_codes(x_mp, y_mp):
     return (y << 32) | x
 
 
+def _unique_codes(codes):
+    """``np.unique(codes)`` for a 1-D int64 array, via sort + adjacent mask.
+
+    numpy >= 2.3 computes ``np.unique`` (when no index/inverse/counts are requested)
+    with a hash table and sorts the result afterwards. On ~3M mostly distinct int64
+    cell codes that takes 3-5 s per call, and the merge builder makes three such calls
+    per feature file (160 files at 100m). This is the sort-based algorithm numpy used
+    before (and still uses when indices are requested): ~0.03 s on presorted codes.
+    For integers both return the same sorted distinct values with the same dtype.
+    """
+    import numpy as np
+
+    s = np.sort(np.asarray(codes), kind="stable")   # timsort: cheap on sorted runs
+    if s.size == 0:
+        return s
+    mask = np.empty(s.shape, dtype=bool)
+    mask[0] = True
+    np.not_equal(s[1:], s[:-1], out=mask[1:])
+    return s[mask]
+
+
+def _default_workers() -> int:
+    """Usable cores minus 2 (min 1); ``CLEANCENSUS_MAX_WORKERS`` overrides.
+
+    Same rule as the downscale helpers on the other performance branches.
+    """
+    import os
+
+    env = os.environ.get("CLEANCENSUS_MAX_WORKERS", "").strip()
+    if env:
+        n = int(env)
+        if n < 1:
+            raise ValueError(f"CLEANCENSUS_MAX_WORKERS must be >= 1, got {env!r}")
+        return n
+    count = os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()
+    return max(1, (count or 1) - 2)
+
+
+# Threads for the per-file work of the merge builder (pyarrow decoding and numpy
+# sorting release the GIL); more than this does not help, the main thread is the limit.
+_READ_THREADS = 8
+
+
+def _ordered_prefetch(fn, items, max_workers: int, window: int):
+    """Yield ``fn(item)`` for each item, in order, computing up to ``window`` ahead.
+
+    Results (and exceptions) come back in input order, exactly as a plain loop would
+    produce them; at most ``window`` results are held at once, so memory stays
+    bounded. On an exception or early exit, tasks not yet started are cancelled and
+    running ones are waited for.
+    """
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    items = iter(items)
+    if max_workers <= 1:
+        for item in items:
+            yield fn(item)
+        return
+    pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="z22-read")
+    pending: deque = deque()
+    try:
+        for item in items:
+            pending.append(pool.submit(fn, item))
+            if len(pending) >= window:
+                break
+        while pending:
+            result = pending.popleft().result()
+            for item in items:
+                pending.append(pool.submit(fn, item))
+                break
+            yield result
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
 # ---------------------------------------------------------------------------
 # Downloader
 # ---------------------------------------------------------------------------
@@ -530,22 +606,30 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
         tbl = pq.read_table(path, columns=["x", "y"])
         return _cell_codes(tbl["x"].to_numpy(), tbl["y"].to_numpy())
 
+    workers = min(_READ_THREADS, _default_workers())
+    window = 2 * workers
+
     # Pass 1: union of all cell codes across every feature, reading only the
     # coordinate columns. Establishes the full row axis up front so pass 2 can
-    # scatter straight into a preallocated block.
+    # scatter straight into a preallocated block. Files are read and reduced to
+    # their sorted distinct codes in threads; the union is folded in file order
+    # (it is a sorted set, so the order would not matter anyway).
     present: list[tuple[Path, str]] = []
-    codes_union: "np.ndarray | None" = None
-
-    for (feat, cat), base_name in progress_iter(
-        FEATURE_MAP.items(), f"z22/scan-{level}", total=len(FEATURE_MAP)
-    ):
+    for (feat, cat), base_name in FEATURE_MAP.items():
         parquet_path = src_dir / f"{feat}_{cat}.parquet"
         if not parquet_path.exists():
             # Feature not downloaded – column is omitted entirely (silently)
             continue
         present.append((parquet_path, base_name + suffix))
-        cells = np.unique(read_codes(parquet_path))
-        codes_union = cells if codes_union is None else np.union1d(codes_union, cells)
+
+    codes_union: "np.ndarray | None" = None
+    for cells in progress_iter(
+        _ordered_prefetch(lambda pc: _unique_codes(read_codes(pc[0])), present,
+                          workers, window),
+        f"z22/scan-{level}", total=len(present),
+    ):
+        codes_union = (cells if codes_union is None
+                       else _unique_codes(np.concatenate((codes_union, cells))))
 
     if not present:
         raise FileNotFoundError(
@@ -557,9 +641,8 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
     # Cells absent from a given feature stay NaN (downstream fillna handles them).
     out = np.full((len(codes_union), len(present)), np.nan, dtype=np.float64)
 
-    for col, (parquet_path, _col_name) in enumerate(progress_iter(
-        present, f"z22/build-{level}", total=len(present)
-    )):
+    def load(path_name):
+        parquet_path = path_name[0]
         tbl = pq.read_table(parquet_path)
         codes = _cell_codes(tbl["x"].to_numpy(), tbl["y"].to_numpy())
         # z22data parquet dtypes are inconsistent across levels (e.g. 100m
@@ -568,15 +651,25 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
         values = pd.to_numeric(
             pd.Series(tbl["value"].to_pandas()), errors="coerce"
         ).to_numpy(dtype=np.float64)
+        has_duplicates = len(_unique_codes(codes)) != len(codes)
+        rows = None if has_duplicates else np.searchsorted(codes_union, codes)
+        return parquet_path, has_duplicates, rows, values
+
+    # Files are loaded in threads (bounded window), results are applied in file
+    # order, so the first offending file raises exactly as in a plain loop.
+    for col, (parquet_path, has_duplicates, rows, values) in enumerate(progress_iter(
+        _ordered_prefetch(load, present, workers, window),
+        f"z22/build-{level}", total=len(present),
+    )):
         # One row per cell is assumed downstream; a duplicate would make the
         # scatter below silently last-wins (the old string-index alignment would
         # have raised), so fail loudly instead.
-        if len(np.unique(codes)) != len(codes):
+        if has_duplicates:
             raise ValueError(
                 f"[merge/z22] level={level}: {parquet_path.name} contains duplicate "
                 "cells — refusing to build an ambiguous merged table")
-        out[np.searchsorted(codes_union, codes), col] = values
-        del tbl, codes, values
+        out[rows, col] = values
+        del rows, values
 
     # Unpack the coordinates back out of the codes and build the ID strings once.
     ys = (codes_union >> 32).astype(np.int64)
@@ -607,6 +700,8 @@ def run_merge_z22(cfg) -> None:
     ----------
     cfg : cleancensus.config.Config
     """
+    from concurrent.futures import ThreadPoolExecutor
+
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -620,14 +715,23 @@ def run_merge_z22(cfg) -> None:
         log.info(f"level={level}: downloading to {raw_dir} ...")
         download_z22(level, features, raw_dir)
 
-        log.info(f"level={level}: building z22 merged table ...")
-        df = build_merged_table(level, raw_dir)
+        # The Destatis supplement does not depend on the z22 table until the join
+        # below, so it is read (in its own worker processes) while the z22 table is
+        # built. Only the order of these log lines differs from a serial run.
+        destatis_dir = cfg.destatis_raw_dir
+        have_destatis = destatis_dir.exists()
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="destatis") as side:
+            destatis_future = None
+            if have_destatis:
+                log.info(f"level={level}: ingesting Destatis-CSV supplement from {destatis_dir} ...")
+                destatis_future = side.submit(merge_destatis_tables, level, destatis_dir)
+
+            log.info(f"level={level}: building z22 merged table ...")
+            df = build_merged_table(level, raw_dir)
+            destatis_df = destatis_future.result() if destatis_future is not None else None
 
         # ---- Destatis-CSV supplement ----------------------------------------
-        destatis_dir = cfg.destatis_raw_dir
-        if destatis_dir.exists():
-            log.info(f"level={level}: ingesting Destatis-CSV supplement from {destatis_dir} ...")
-            destatis_df = merge_destatis_tables(level, destatis_dir)
+        if have_destatis:
             if destatis_df is not None:
                 gid_col = f"GITTER_ID_{level}"
                 # NOTE: z22data's `households` grid (Insgesamt_Haushalte_Groesse_des_
