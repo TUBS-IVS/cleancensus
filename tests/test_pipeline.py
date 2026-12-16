@@ -14,7 +14,7 @@ def _cfg(tmp_path, body=""):
 
 def test_registry_order_and_completeness():
     assert STAGE_NAMES == (
-        "merge", "totals", "ages_1km", "ages_100m", "gemeinde", "topics8_1km", "gender",
+        "merge", "totals", "ages_1km", "ages_100m", "gemeinde", "gender", "topics8_1km",
         "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m", "tenure", "vacancy",
         "sanity",
     )

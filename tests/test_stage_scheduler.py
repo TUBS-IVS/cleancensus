@@ -352,3 +352,57 @@ def test_parallel_peers_listed_once():
     assert pl._parallel_peers("topics8_1km", {"ages_100m": object()},
                               ["ages_100m", "topics8_1km"]) == ["ages_100m"]
     assert pl._parallel_peers("A", {}, ["A", "B", "C"]) == ["B", "C"]
+
+
+# R1-05: --from uses the registry index. Splitting stages must not change what an
+# existing restart command means: on bab5899 the window of `--from X` is X and every
+# stage after it in this order.
+BAB5899_ORDER = ("merge", "totals", "ages", "gemeinde", "gender", "topics8", "aggs",
+                 "regiostar", "extend", "tenure", "vacancy", "sanity")
+SPLIT = {"ages": ("ages_1km", "ages_100m"), "topics8": ("topics8_1km", "topics8_100m"),
+         "extend": ("extend_1km", "extend_100m")}
+
+
+def _full_cfg(tmp_path):
+    from cleancensus.config import PRODUCER_STAGES, load_config
+
+    p = tmp_path / "config.toml"
+    p.write_text(
+        "[harmonize]\ntopics = \"all\"\nderived_tenure = true\nderived_vacancy = true\n"
+        "[run]\nsanity = \"fail\"\n[stages]\n"
+        + "".join(f"{s} = true\n" for s in PRODUCER_STAGES)
+    )
+    return load_config(p)
+
+
+def _window(old_from: str) -> tuple[set, set]:
+    i = BAB5899_ORDER.index(old_from)
+    split = lambda names: {n for o in names for n in SPLIT.get(o, (o,))}  # noqa: E731
+    return split(BAB5899_ORDER[i:]), split(BAB5899_ORDER[:i])
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("old_from", BAB5899_ORDER)
+def test_restart_window_matches_bab5899(tmp_path, old_from, force):
+    """No artifacts exist: every stage in the window runs, every stage before it is
+    skipped, exactly as on bab5899 (with split stages expanded)."""
+    acts = {s["name"]: s["action"] for s in pl.plan(_full_cfg(tmp_path), force=force,
+                                                     from_stage=old_from)}
+    run, skipped = _window(old_from)
+    assert {n for n, a in acts.items() if a == "run"} == run
+    assert {n for n, a in acts.items() if a == "skip-cached"} == skipped
+
+
+def test_from_gender_and_from_topics8_force_windows(tmp_path):
+    """The two restart commands from the review, spelled out."""
+    cfg = _full_cfg(tmp_path)
+    gender = {s["name"]: s["action"] for s in pl.plan(cfg, from_stage="gender")}
+    assert [n for n, a in gender.items() if a == "skip-cached"] == [
+        "merge", "totals", "ages_1km", "ages_100m", "gemeinde"]
+    assert gender["topics8_1km"] == "run"          # needed by topics8_100m
+    topics = {s["name"]: s["action"] for s in pl.plan(cfg, force=True, from_stage="topics8")}
+    assert [n for n, a in topics.items() if a == "skip-cached"] == [
+        "merge", "totals", "ages_1km", "ages_100m", "gemeinde", "gender"]
+    assert [n for n, a in topics.items() if a == "run"] == [
+        "topics8_1km", "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m",
+        "tenure", "vacancy", "sanity"]

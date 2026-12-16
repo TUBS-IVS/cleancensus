@@ -32,8 +32,8 @@ Implemented raw->prepared stages (R3, R4, R5, R6):
   - ages_1km    : single-year ages: 10km fit + 10km->1km downscale (R4)
   - ages_100m   : single-year ages: 1km->100m downscale (R4)
   - gemeinde    : spatial join of BKG VG250 Gemeinde polygons -> ARS/Land/Kreis/... (R5)
-  - topics8_1km : 8-topic categorical downscale 10km->1km
   - gender      : male/female split via GENESIS 1000A-2027 Gemeinde shares + orphan backfill (R5)
+  - topics8_1km : 8-topic categorical downscale 10km->1km
   - topics8_100m: 8-topic categorical downscale 1km->100m + orphan imputation
   - aggs        : decade-binned gendered age aggregates + totals (reconstructed, R6)
   - regiostar   : BBSR RegioStaR 2022 municipality classification join (reconstructed, R6)
@@ -123,7 +123,10 @@ def _producer_enabled(name: str):
 
 
 # Registry order is a topological order of ``deps`` (checked at import); it is the
-# display order and defines the ``--from`` window.
+# display order and defines the ``--from`` window. It keeps the bab5899 stage order
+# with split stages in place of the originals (ages, topics8, extend), so every
+# existing ``--from`` command covers the same work. The scheduler follows ``deps``,
+# not this order: topics8_1km still starts as soon as ages_1km is done.
 REGISTRY: tuple[Stage, ...] = (
     Stage("merge", "z22data parquets -> merged per-level tables (10km/1km/100m)",
           _producer_enabled("merge"), None),
@@ -135,10 +138,10 @@ REGISTRY: tuple[Stage, ...] = (
           _producer_enabled("ages"), None, deps=("ages_1km",)),
     Stage("gemeinde", "join Gemeinde/Kreis/ARS attributes onto 100m cells",
           _producer_enabled("gemeinde"), None, deps=("ages_100m",)),
-    Stage("topics8_1km", "8-topic categorical downscale 10km->1km",
-          _producer_enabled("topics8"), None, deps=("ages_1km",)),
     Stage("gender", "male/female age split at 100m + orphan backfill",
           _producer_enabled("gender"), None, deps=("gemeinde",)),
+    Stage("topics8_1km", "8-topic categorical downscale 10km->1km",
+          _producer_enabled("topics8"), None, deps=("ages_1km",)),
     Stage("topics8_100m", "8-topic categorical downscale 1km->100m + orphan imputation",
           _producer_enabled("topics8"), None, deps=("gender", "topics8_1km")),
     Stage("aggs", "M_AGE/F_AGE binned aggregate columns",

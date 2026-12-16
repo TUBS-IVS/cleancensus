@@ -20,7 +20,7 @@ def _cfg():
 
 
 def _steps():
-    names = ["merge", "totals", "ages", "gemeinde", "topics8_1km", "gender",
+    names = ["merge", "totals", "ages", "gemeinde", "gender", "topics8_1km",
              "topics8_100m", "aggs", "regiostar", "extend", "tenure", "vacancy", "sanity"]
     return [{"name": n, "action": "run"} for n in names]
 

@@ -263,6 +263,7 @@ and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrentl
 `ages_100m` and the 100 m chain. Concurrent stages run in separate `forkserver` processes;
 log lines interleave and progress prints as plain lines. Config keys remain `ages`,
 `topics8`, and `extend`, and `--from ages|topics8|extend` starts at the first sub-stage.
+`--from <stage>` runs that stage and every later stage in the table order, as on `main`.
 Scripts that call `run_pipeline` directly must place the call inside an
 `if __name__ == "__main__":` block.
 
