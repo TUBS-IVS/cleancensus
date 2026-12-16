@@ -41,7 +41,15 @@ Dates are the date the run was validated or the version was released.
   `vacancy`).
 - **National age vector fallback:** if `data/raw/national_age_vector.csv` is absent, the
   `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. If
-  the file exists, the stage uses it unchanged.
+  the file exists, the stage uses it unchanged. The fallback requires exactly one
+  "Deutschland" count column and one valid count per age 0–100. Otherwise it stops with
+  an error that names the age. `tools/verify_raw_data.py` runs the same check.
+- **Review round 1 fixes (PR #5):** `--from` windows match `main` again; worker pools
+  honour cgroup CPU quotas, and `CLEANCENSUS_MAX_WORKERS` is a per-pool limit; a stage
+  that fails with a large exception no longer blocks the scheduler; `merge` keeps the
+  dtype of features that cover every cell; split stages read legacy caches;
+  `tools/download_raw_data.sh` exits with status 1 on archive or extraction errors;
+  `tools/verify_root.py` keeps candidate runs out of the reference root.
 - **Download URL updates:** corrected Destatis, VG250, and BBSR download URLs in
   `README.md` and `docs/RAW_DOWNLOAD.md`.
 

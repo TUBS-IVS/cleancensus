@@ -417,17 +417,21 @@ Credit: Jonas Lieth / z22data.
 | 6 | **National age vector** (optional) | Derived automatically from #5 when absent (see below) | `data/raw/national_age_vector.csv` | `stages.ages = true` |
 
 `bash tools/download_raw_data.sh` downloads sources #2–#4 (about 620 MB on disk) and prints
-instructions for #5. The script skips existing files; pass `--force` to download again.
+instructions for #5. The script skips valid cached files and exits with status 1 if a
+download or an archive check fails; pass `--force` to download again.
 Keep the original Destatis ZIP filenames unchanged. The `merge` stage looks up archives by
 exact filename and logs only a warning when a ZIP is missing, which causes `extend` to fail
 later. Run `python tools/verify_raw_data.py` (standard library only) before a full run to
 check filenames, ZIP members, the VG250 layer, the RegioStaR sheet, and the GENESIS
-regional level.
+regional level and national column.
 
 **National age vector (#6).** The `ages` stage requires the national population by single
 year of age. If `data/raw/national_age_vector.csv` exists, the stage uses it unchanged.
 Otherwise, the stage derives the vector from the "Deutschland" column of GENESIS table
-1000A-2027 (#5) and logs a warning. The derived vector is bitwise identical to a correctly
+1000A-2027 (#5) and logs a warning. It needs exactly one column labelled `Deutschland`
+and one valid count per age 0–100. A missing or duplicate column, a missing age row, or a
+cell such as `X`, `-` or empty stops the run with an error that names the age. A literal
+`0` is a valid count. The derived vector is bitwise identical to a correctly
 formatted CSV of the same values, and all 101 single-year values match table
 [1000A-1008](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-1008) (verified
 2026-12-15).
