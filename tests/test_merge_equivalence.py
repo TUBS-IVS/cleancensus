@@ -1,9 +1,15 @@
 """Equivalence of the parallel merge stage with main's implementation.
 
-Ground truth is the frozen verbatim copy of main's modules
-(tests/reference/z22_main.py, tests/reference/destatis_csv_main.py, guarded by
-test_reference_copies.py). Comparisons are bitwise (tests/_bitwise.py) and include the
-raised errors and the log lines.
+Two frozen verbatim references, both pinned in test_reference_copies.py:
+
+  * main at bab5899 (tests/reference/z22_main.py, tests/reference/destatis_csv_main.py):
+    the ground truth. The ``test_base_*`` tests compare the packed z22 builder with it
+    directly, so a regression shared with the first PR commits cannot hide;
+  * the z22 builder as of PR commit 5615909 (tests/reference/z22_5615909.py), the
+    int64-code rewrite that fixed the 100 m OOM. The remaining z22 tests compare the
+    later optimisations (prefetch, threads) with it, including errors and log lines.
+
+Comparisons are bitwise (tests/_bitwise.py).
 
 What makes these tests meaningful:
   * synthetic z22 directories and Destatis ZIPs that reach every path of the reference
@@ -42,10 +48,11 @@ import cleancensus.z22 as znew
 from cleancensus import names
 from tests._bitwise import BitwiseMismatch, assert_bitwise_equal
 from tests.reference import destatis_csv_main as dref
-from tests.reference import z22_main as zref
+from tests.reference import z22_5615909 as zref
+from tests.reference import z22_main as zbase
 
 FEATURES = list(znew.FEATURE_MAP)
-assert FEATURES == list(zref.FEATURE_MAP)
+assert FEATURES == list(zref.FEATURE_MAP) == list(zbase.FEATURE_MAP)
 
 
 # ============================================================== outcome comparison
@@ -295,6 +302,47 @@ def test_build_handles_real_like_scale(tmp_path):
         build_both(znew, src)
 
 
+# ======================================================= z22 builder vs bab5899
+
+def _base_build(src: Path):
+    return zbase.build_merged_table("10km", src)
+
+
+@pytest.mark.parametrize("n_proc,n_threads", [(1, 1), (4, 8)])
+def test_base_build_matches_bab5899(tmp_path, n_proc, n_threads):
+    """The packed builder against main's original string-keyed builder, directly."""
+    src = make_z22_dir(tmp_path / "z22")
+    expected = _base_build(src)
+    with workers(n_proc, n_threads), read_delays():
+        got = znew.build_merged_table("10km", src)
+    assert_bitwise_equal(got, expected, "build vs bab5899")
+
+
+def test_base_build_matches_bab5899_at_scale(tmp_path):
+    rng = np.random.default_rng(5)
+    grid = [(1005000 + 10000 * i, 2005000 + 10000 * j) for i in range(30) for j in range(20)]
+    src = tmp_path / "big"
+    src.mkdir()
+    for fi in range(0, 160, 8):
+        feat, cat = FEATURES[fi]
+        cells = [c for c in grid if rng.random() < 0.9]
+        _write_feature(src / f"{feat}_{cat}.parquet", cells,
+                       pa.array(rng.integers(0, 99, len(cells)), type=pa.int64()))
+    expected = _base_build(src)
+    with workers(6):
+        assert_bitwise_equal(znew.build_merged_table("10km", src), expected, "scale")
+
+
+def test_base_no_files_error_matches_bab5899(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(FileNotFoundError) as base:
+        _base_build(empty)
+    with pytest.raises(FileNotFoundError) as got:
+        znew.build_merged_table("10km", empty)
+    assert str(got.value) == str(base.value)
+
+
 # ================================================================== Destatis
 
 POOL = ([f"CRS3035RES10000mN{2650000 + 10000 * j}E{4000000 + 10000 * i}"
@@ -512,8 +560,8 @@ def run_merge_both(mod_z, mod_d, tmp_path: Path, with_destatis=True):
         old_dl = m.download_z22
         m.download_z22 = noop
         old_merge = dnew.merge_destatis_tables
-        # main's run_merge_z22 imports merge_destatis_tables from cleancensus.destatis_csv
-        # at call time; the reference must run against main's version of it
+        # the reference run_merge_z22 imports merge_destatis_tables from
+        # cleancensus.destatis_csv at call time; it must run against main's version of it
         dnew_mod = sys.modules["cleancensus.destatis_csv"]
         dnew_mod.merge_destatis_tables = (mod_d.merge_destatis_tables if side == "new"
                                           else dref.merge_destatis_tables)

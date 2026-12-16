@@ -1,6 +1,13 @@
-"""Every frozen reference copy must be an unedited copy of real repository code (see _reference_guard)."""
+"""Every frozen reference copy must be an unedited copy of real repository code (see _reference_guard).
+
+Each copy is also pinned to the exact commit it claims to be (review R1-09): the
+``*_main.py`` copies are main at bab5899, the base of PR #5. Intermediate copies carry
+the commit in their file name. A blob that only occurs later in the history would pass
+the generic provenance check, but not the pin.
+"""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,8 +25,56 @@ from tests._reference_guard import (
     reference_text,
 )
 
-_REFS = sorted(REFERENCE_DIR.glob("*_main.py")) if REFERENCE_DIR.exists() else []
+_REFS = sorted(p for p in REFERENCE_DIR.glob("*.py") if p.name != "__init__.py")
 _GIT = git_show("HEAD", "pyproject.toml") is not None
+
+BAB5899 = "bab5899f62a019c59f6695dcbbb625159cd8bfc6"   # main, the base of PR #5
+
+# reference file -> (commit, source path, git blob id of the source at that commit)
+PINNED = {
+    "ages_stage_main.py": (BAB5899, "cleancensus/ages_stage.py",
+                           "0c3981114a732520775c9b4274f33c690a568df8"),
+    "destatis_csv_main.py": (BAB5899, "cleancensus/destatis_csv.py",
+                             "7d9dd4ee306ada28adf877bda2553a735f341750"),
+    "harmonization_main.py": (BAB5899, "cleancensus/harmonization.py",
+                              "c9cc260124d3a2144cc0a5a0c2fe0c49cda95ae1"),
+    "ingest_totals_main.py": (BAB5899, "cleancensus/ingest_totals.py",
+                              "9c1b1ed089507d4b6c80efdfbd026a467bcee749"),
+    "z22_main.py": (BAB5899, "cleancensus/z22.py",
+                    "966fda9bedfeb061ce98bbf0c178c0ea8ee51b2d"),
+    # intermediate references: PR #5 commits, used to isolate the later optimisations
+    "harmonization_76789e8.py": ("76789e80c576e9f0ccc614a580790dbff3dfad3d",
+                                 "cleancensus/harmonization.py",
+                                 "d3978e30318de9b798710656e0aaab1539774681"),
+    "z22_5615909.py": ("5615909680f219844f31616c51cdde4164d13a99", "cleancensus/z22.py",
+                       "de50bced2181e375a83429598288229a750efdf4"),
+}
+
+
+def test_every_reference_copy_is_pinned():
+    assert {p.name for p in _REFS} == set(PINNED)
+
+
+@pytest.mark.parametrize("ref", _REFS, ids=[p.name for p in _REFS])
+def test_reference_copy_matches_its_pin(ref):
+    """Without git: the copy's header names the pinned source and blob."""
+    _commit, source, blob = PINNED[ref.name]
+    src, header_blob, _ = parse_header(ref.read_text(encoding="utf-8"))
+    assert (src, header_blob) == (source, blob)
+    if ref.name.endswith("_main.py"):
+        assert _commit == BAB5899
+
+
+@pytest.mark.skipif(not _GIT, reason="git not available")
+@pytest.mark.parametrize("name", sorted(PINNED))
+def test_pin_is_the_source_at_its_commit(name):
+    """With git: the pinned blob is the source file at exactly the pinned commit."""
+    commit, source, blob = PINNED[name]
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", f"{commit}:{source}"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        pytest.skip(f"commit {commit[:12]} is not in this clone (shallow or squashed?)")
+    assert out.stdout.strip() == blob
 
 
 @pytest.mark.parametrize("ref", _REFS, ids=[p.name for p in _REFS])

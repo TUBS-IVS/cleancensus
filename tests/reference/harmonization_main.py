@@ -1,8 +1,8 @@
 # FROZEN REFERENCE - DO NOT EDIT.
 # source: cleancensus/harmonization.py
-# blob: d3978e30318de9b798710656e0aaab1539774681
-# Verbatim copy of the implementation before the optimisation, used as the ground
-# truth by the equivalence tests. Guarded by tests/test_reference_copies.py.
+# blob: c9cc260124d3a2144cc0a5a0c2fe0c49cda95ae1
+# Verbatim copy of the implementation on main at bab5899 (the base of PR #5), used as
+# the ground truth by the equivalence tests. Guarded by tests/test_reference_copies.py.
 # ---- verbatim copy below this line ----
 # -*- coding: utf-8 -*-
 """
@@ -205,28 +205,40 @@ def _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_co
 
 
 def _apply_topic_trust_blend(
+    cdf: pd.DataFrame,
     X: np.ndarray,
-    target: np.ndarray,
+    child_totals: np.ndarray,
+    parent_shares: np.ndarray,
+    child_cat_cols: List[str],
     alpha: float,
+    blend: TrustBlend,
     eps: float = 1e-9
 ) -> None:
     """
-    Scale X towards the blend target, elementwise:
-      target_ik = w_i * local_ik + (1 - w_i) * (parent_share_k * child_total_i)
-    The target is loop-invariant (only X changes between blend passes), so
-    downscale_topic computes it once per parent group and passes it in.
-    Seeds zero entries whose target is positive, then scales by
-    (target/X) ** alpha with the same protections as the per-column original.
+    For each category k:
+      target_i = w_i * local_ik + (1 - w_i) * (parent_share_k * child_total_i)
+      Then scale X[:, k] by (target/s) ** alpha, with protections & seeding.
     """
-    need_seed = (X <= eps) & (target > 0)
-    if need_seed.any():
-        X[need_seed] = target[need_seed]
+    n, K = X.shape
+    assert K == len(child_cat_cols)
+    w = blend.weights(child_totals, K)
 
-    good = (X > eps) & np.isfinite(X)
-    f = np.ones_like(X)
-    f[good] = (np.maximum(target[good], 0.0) / X[good]) ** alpha
-    np.clip(f, 1e-6, 1e6, out=f)
-    X *= f
+    for k, col in enumerate(child_cat_cols):
+        local = pd.to_numeric(cdf[col], errors="coerce").fillna(0.0).to_numpy(float)
+        nat_exp = parent_shares[k] * child_totals
+        target  = w * local + (1.0 - w) * nat_exp
+
+        s = X[:, k]
+        need_seed = (s <= eps) & (target > 0)
+        if need_seed.any():
+            X[need_seed, k] = target[need_seed]
+            s = X[:, k]
+
+        good = (s > eps) & np.isfinite(s)
+        f = np.ones_like(s)
+        f[good] = (np.maximum(target[good], 0.0) / s[good]) ** alpha
+        np.clip(f, 1e-6, 1e6, out=f)
+        X[:, k] *= f
 
 
 def downscale_topic(
@@ -246,46 +258,40 @@ def downscale_topic(
     """Downscale one TopicSpec from parent -> child."""
     _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_col, spec)
 
-    pids_parent = parent_df[parent_id_col].astype(str).str.strip()
-    pids_child  = child_df[child_parent_id_col].astype(str).str.strip()
+    parent_df = parent_df.copy()
+    child_df  = child_df.copy()
+    parent_df[parent_id_col]      = parent_df[parent_id_col].astype(str).str.strip()
+    child_df[child_parent_id_col] = child_df[child_parent_id_col].astype(str).str.strip()
 
     K = len(spec.child_cat_cols)
-    n = len(child_df)
-
-    # Hoisted out of the per-parent loop: the numeric local matrix, row totals
-    # and per-group row positions are computed once per topic — the loop below
-    # touches only numpy arrays (per-group pandas calls used to dominate runtime).
-    L_full = np.column_stack([
-        pd.to_numeric(child_df[c], errors="coerce").fillna(0.0).to_numpy(float)
-        for c in spec.child_cat_cols
-    ])
-    t_full = pd.to_numeric(child_df[spec.child_row_total_col], errors="coerce").fillna(0.0).to_numpy(float)
-    OUT = np.full((n, K), np.nan)
+    out = pd.DataFrame(index=child_df.index, columns=spec.child_cat_cols, dtype=float)
 
     parent_map: Dict[object, np.ndarray] = {}
-    for pid, psub in parent_df[spec.parent_cat_cols].groupby(pids_parent):
-        parent_map[pid] = psub.astype(float).to_numpy().sum(axis=0)
-
-    group_pos = child_df.groupby(pids_child.to_numpy(), sort=False).indices
+    for pid, psub in parent_df[[parent_id_col] + spec.parent_cat_cols].groupby(parent_id_col):
+        parent_map[pid] = psub[spec.parent_cat_cols].astype(float).to_numpy().sum(axis=0)
 
     parent_sum_0_counter = 0
     diffcouter = 0
     rescaled_counter = 0
     max_rescale_rel = 0.0
-    for pid, pos in tqdm(group_pos.items(), total=len(group_pos), disable=not verbose):
+    for pid, cdf in tqdm(child_df.groupby(child_parent_id_col, sort=False, group_keys=False),
+                         disable=not verbose):
 
+        idx = cdf.index
         p = parent_map.get(pid)
 
-        if p is None:
-            OUT[pos, :] = 0.0
+        if p is None or cdf.empty:
+            out.loc[idx, :] = 0.0
             continue
 
-        t = t_full[pos]  # fancy indexing copies, so the rescale below stays local
+        t = pd.to_numeric(cdf[spec.child_row_total_col], errors="coerce").fillna(0.0).to_numpy(float)
+        if t.size == 0:
+            continue
 
         Psum = float(np.sum(p))
         if Psum == 0:
             parent_sum_0_counter += 1
-            OUT[pos, :] = 0.0
+            out.loc[idx, :] = 0.0
             continue
         if Psum < 1e-9:
             raise ValueError(f"[{spec.name}] Parent sum < 1e-9: {Psum}")
@@ -318,17 +324,14 @@ def downscale_topic(
 
         parent_shares = p / Psum
         zero_cols = parent_shares <= 0
-        nat_exp = np.outer(t, parent_shares)
-        X = nat_exp.copy()
-
-        # Loop-invariant blend target (only X changes between passes):
-        #   target_ik = w_i * local_ik + (1 - w_i) * parent_share_k * t_i
-        w = spec.blend.weights(t, K)
-        target = w[:, None] * L_full[pos] + (1.0 - w)[:, None] * nat_exp
+        X = np.outer(t, parent_shares)
 
         for _ in range(outer_iters):
             for _inner in range(inner_passes):
-                _apply_topic_trust_blend(X, target, alpha=spec.alpha)
+                _apply_topic_trust_blend(
+                    cdf, X, t, parent_shares, spec.child_cat_cols,
+                    alpha=spec.alpha, blend=spec.blend
+                )
                 if zero_cols.any():
                     X[:, zero_cols] = 0.0  # ← keep pruned cols at 0
 
@@ -347,7 +350,7 @@ def downscale_topic(
                 X[:, zero_cols] = 0.0
 
 
-        OUT[pos, :] = X
+        out.loc[idx, :] = X
 
         calc_rows = X.sum(axis=1)
         rel = np.abs(calc_rows - t) / np.maximum(t, 1.0)
@@ -382,69 +385,7 @@ def downscale_topic(
         getattr(spec, "name", "?"), len(parent_map), rescaled_counter,
         max_rescale_rel, parent_sum_0_counter, diffcouter,
     )
-    return pd.DataFrame(OUT, index=child_df.index, columns=spec.child_cat_cols)
-
-
-def _downscale_topic_worker(args):
-    parent_df, child_df, parent_id_col, child_parent_id_col, spec, kw = args
-    res = downscale_topic(
-        parent_df=parent_df, child_df=child_df,
-        parent_id_col=parent_id_col, child_parent_id_col=child_parent_id_col,
-        spec=spec, **kw,
-    )
-    return spec.name, res
-
-
-def downscale_topics_parallel(
-    parent_df: pd.DataFrame,
-    child_df: pd.DataFrame,
-    *,
-    parent_id_col: str,
-    child_parent_id_col: str,
-    specs: List[TopicSpec],
-    max_workers: Optional[int] = None,
-    **downscale_kw,
-) -> Dict[str, pd.DataFrame]:
-    """Run downscale_topic for every spec in parallel worker processes.
-
-    Topics are independent and write disjoint column sets, so results are
-    identical to the sequential loop. Each worker receives only the columns
-    its topic needs, keeping per-worker memory to a few hundred MB at 100m
-    scale. Returns {spec.name: result frame}; callers should apply results
-    in their own spec order.
-    """
-    import os
-    from concurrent.futures import ProcessPoolExecutor
-
-    if max_workers is None:
-        max_workers = max(1, min(len(specs), (os.cpu_count() or 8) - 2))
-    if max_workers <= 1 or len(specs) <= 1:
-        return {
-            spec.name: downscale_topic(
-                parent_df=parent_df, child_df=child_df,
-                parent_id_col=parent_id_col, child_parent_id_col=child_parent_id_col,
-                spec=spec, **downscale_kw,
-            )
-            for spec in specs
-        }
-
-    results: Dict[str, pd.DataFrame] = {}
-    with ProcessPoolExecutor(max_workers=max_workers) as ex:
-        futures = []
-        for spec in specs:
-            pcols = list(dict.fromkeys([parent_id_col] + spec.parent_cat_cols))
-            ccols = list(dict.fromkeys(
-                [child_parent_id_col, spec.child_row_total_col] + spec.child_cat_cols
-            ))
-            futures.append(ex.submit(_downscale_topic_worker, (
-                parent_df[pcols], child_df[ccols],
-                parent_id_col, child_parent_id_col, spec, downscale_kw,
-            )))
-        for fut in futures:
-            name, res = fut.result()
-            results[name] = res
-            log.info("downscaled topic %s (%d/%d)", name, len(results), len(specs))
-    return results
+    return out
 
 
 # ---------------------------------------------------------------------

@@ -1,8 +1,8 @@
 # FROZEN REFERENCE - DO NOT EDIT.
 # source: cleancensus/z22.py
-# blob: de50bced2181e375a83429598288229a750efdf4
-# Verbatim copy of the implementation before the optimisation, used as the ground
-# truth by the equivalence tests. Guarded by tests/test_reference_copies.py.
+# blob: 966fda9bedfeb061ce98bbf0c178c0ea8ee51b2d
+# Verbatim copy of the implementation on main at bab5899 (the base of PR #5), used as
+# the ground truth by the equivalence tests. Guarded by tests/test_reference_copies.py.
 # ---- verbatim copy below this line ----
 """Ingest path for the z22data GitHub mirror of the Zensus 2022 grid data.
 
@@ -344,76 +344,6 @@ def make_gitter_id(x_mp: int, y_mp: int, level: str) -> str:
     return f"CRS3035RES{res_str}N{y_mp - half}E{x_mp - half}"
 
 
-def make_gitter_ids(x_mp, y_mp, level: str):
-    """Vectorized :func:`make_gitter_id` over numpy arrays of midpoints.
-
-    Same formula, built once for the ~3.1M unique cells instead of once per
-    parquet row. Materializing the ID per row is what made the 100m merge need
-    >70 GB: there are only 3,148,482 distinct 100m cells but 419,560,917 rows
-    across the 160 feature files, so the per-row form allocated ~130 redundant
-    30-char Python strings per cell (~33-47 GB of pure interpreter overhead).
-
-    Parameters
-    ----------
-    x_mp, y_mp : np.ndarray[int64]
-        Cell midpoints in EPSG:3035 metres.
-    level : str
-        "10km", "1km", or "100m".
-
-    Returns
-    -------
-    np.ndarray
-        Object array of GITTER_ID strings, elementwise with the inputs.
-    """
-    import pandas as pd
-
-    res_str = _LEVEL_RES_STR[level]
-    half    = _LEVEL_HALF[level]
-    return (
-        "CRS3035RES" + res_str
-        + "N" + pd.Series(y_mp - half).astype(str)
-        + "E" + pd.Series(x_mp - half).astype(str)
-    ).to_numpy()
-
-
-def _cell_codes(x_mp, y_mp):
-    """Pack midpoint coordinates into one sortable int64 cell code.
-
-    Used as the join key for the merge builder in place of the GITTER_ID string.
-
-    The packing is ``(y << 32) | x`` — **y in the high half deliberately**, so
-    that ascending code order reproduces exactly the GITTER_ID *string* order the
-    builder has always emitted. That equivalence holds because both the ``N`` and
-    ``E`` fields are fixed-width over Germany (7 digits at every level: 100m
-    spans N 2689100..3547600, E 4031700..4671800), so lexicographic order on
-    ``N{y}E{x}`` is numeric order on ``(y, x)``. Swapping the halves would
-    silently reorder every output row.
-
-    Parameters
-    ----------
-    x_mp, y_mp : np.ndarray[int64]
-        Cell midpoints in EPSG:3035 metres.
-
-    Returns
-    -------
-    np.ndarray[int64]
-    """
-    import numpy as np
-
-    x = np.asarray(x_mp, dtype=np.int64)
-    y = np.asarray(y_mp, dtype=np.int64)
-    if len(x):
-        # EPSG:3035 over Germany is comfortably inside this range; a violation
-        # would corrupt the packing silently, so refuse rather than guess.
-        lo = min(int(x.min()), int(y.min()))
-        hi = max(int(x.max()), int(y.max()))
-        if lo < 0 or hi >= 2 ** 31:
-            raise ValueError(
-                f"[merge/z22] coordinate out of packable range: min={lo}, max={hi} "
-                "(expected 0 <= coord < 2**31 for the int64 cell-code packing)")
-    return (y << 32) | x
-
-
 # ---------------------------------------------------------------------------
 # Downloader
 # ---------------------------------------------------------------------------
@@ -445,32 +375,22 @@ def download_z22(
     list of Path
         Paths of all downloaded (or already-cached) parquet files.
     """
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
     from cleancensus.progress import progress_iter
 
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    all_paths = []
-    to_download: list[tuple[str, Path]] = []
-    for feat, cat in features:
+    paths = []
+    for feat, cat in progress_iter(features, f"z22/download-{level}", total=len(features)):
         fname = f"{feat}_{cat}.parquet"
         dest_path = dest_dir / fname
-        all_paths.append(dest_path)
-        if not (dest_path.exists() and not force):
-            url = f"{base_url}/z22_data_{level}/{fname}"
-            to_download.append((url, dest_path))
-
-    if to_download:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            futs = {pool.submit(_download_file, url, dest): dest
-                    for url, dest in to_download}
-            for f in progress_iter(as_completed(futs), f"z22/download-{level}",
-                                   total=len(futs)):
-                f.result()
-
-    return all_paths
+        if dest_path.exists() and not force:
+            paths.append(dest_path)
+            continue
+        url = f"{base_url}/z22_data_{level}/{fname}"
+        _download_file(url, dest_path)
+        paths.append(dest_path)
+    return paths
 
 
 def _download_file(url: str, dest: Path, retries: int = 3) -> None:
@@ -510,17 +430,7 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
         Wide frame with GITTER_ID_{level}, x_mp_{level}, y_mp_{level} and one
         column per FEATURE_MAP entry (named ``{base}_{level}-Gitter``).
         Missing cells = NaN (downstream fillna handles them).
-
-    Notes
-    -----
-    Two streaming passes keyed on int64 cell codes (see :func:`_cell_codes`),
-    never on the GITTER_ID string. Peak memory is one preallocated result block
-    (~4 GB at 100m) plus one feature file at a time. The previous single-pass
-    form held all 160 value Series alive on string indexes and then hash-aligned
-    them, which needed >70 GB at 100m and was OOM-killed. Row order, column
-    order and every value are unchanged — verified bit-identical at 10km/1km.
     """
-    import numpy as np
     import pandas as pd
     import pyarrow.parquet as pq
 
@@ -532,67 +442,66 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
     x_col   = f"x_mp_{level}"
     y_col   = f"y_mp_{level}"
 
-    def read_codes(path):
-        tbl = pq.read_table(path, columns=["x", "y"])
-        return _cell_codes(tbl["x"].to_numpy(), tbl["y"].to_numpy())
-
-    # Pass 1: union of all cell codes across every feature, reading only the
-    # coordinate columns. Establishes the full row axis up front so pass 2 can
-    # scatter straight into a preallocated block.
-    present: list[tuple[Path, str]] = []
-    codes_union: "np.ndarray | None" = None
+    # Phase 1: collect all (GITTER_ID, x, y) pairs from ALL parquets to get complete
+    # coordinate coverage, then merge feature values on GITTER_ID.
+    all_coords: dict[str, tuple[int, int]] = {}
+    feature_cols: list[tuple[str, "pd.Series"]] = []
 
     for (feat, cat), base_name in progress_iter(
-        FEATURE_MAP.items(), f"z22/scan-{level}", total=len(FEATURE_MAP)
+        FEATURE_MAP.items(), f"z22/build-{level}", total=len(FEATURE_MAP)
     ):
         parquet_path = src_dir / f"{feat}_{cat}.parquet"
         if not parquet_path.exists():
-            # Feature not downloaded – column is omitted entirely (silently)
+            # Feature not downloaded – will appear as NaN in output (silently)
             continue
-        present.append((parquet_path, base_name + suffix))
-        cells = np.unique(read_codes(parquet_path))
-        codes_union = cells if codes_union is None else np.union1d(codes_union, cells)
 
-    if not present:
+        df = pq.read_table(parquet_path).to_pandas()
+        # z22data parquet dtypes are inconsistent across levels (e.g. 100m
+        # family_type_* carry value as STRING while 10km/1km are int64).
+        # Coerce defensively; verified loss-free (the strings are plain digits).
+        df["value"] = pd.to_numeric(df["value"], errors="coerce")
+        col_name = base_name + suffix
+
+        # Build GITTER_ID
+        gids = [
+            make_gitter_id(int(x), int(y), level)
+            for x, y in zip(df["x"], df["y"])
+        ]
+        df[gid_col] = gids
+
+        # Accumulate coordinate lookup (first occurrence wins)
+        for gid, x, y in zip(gids, df["x"], df["y"]):
+            if gid not in all_coords:
+                all_coords[gid] = (int(x), int(y))
+
+        feature_cols.append((col_name, df.set_index(gid_col)["value"]))
+
+    if not feature_cols:
         raise FileNotFoundError(
             f"No parquet files found in {src_dir} for level={level!r}. "
             "Run download_z22() first."
         )
 
-    # Pass 2: scatter each feature's values into the preallocated result block.
-    # Cells absent from a given feature stay NaN (downstream fillna handles them).
-    out = np.full((len(codes_union), len(present)), np.nan, dtype=np.float64)
+    # Phase 2: build the coordinate frame from the union of all seen cells
+    all_ids = sorted(all_coords)
+    coords_df = pd.DataFrame({
+        gid_col: all_ids,
+        x_col:   [all_coords[g][0] for g in all_ids],
+        y_col:   [all_coords[g][1] for g in all_ids],
+    }).set_index(gid_col)
 
-    for col, (parquet_path, _col_name) in enumerate(progress_iter(
-        present, f"z22/build-{level}", total=len(present)
-    )):
-        tbl = pq.read_table(parquet_path)
-        codes = _cell_codes(tbl["x"].to_numpy(), tbl["y"].to_numpy())
-        # z22data parquet dtypes are inconsistent across levels (e.g. 100m
-        # family_type_* carry value as STRING while 10km/1km are int64).
-        # Coerce defensively; verified loss-free (the strings are plain digits).
-        values = pd.to_numeric(
-            pd.Series(tbl["value"].to_pandas()), errors="coerce"
-        ).to_numpy(dtype=np.float64)
-        # One row per cell is assumed downstream; a duplicate would make the
-        # scatter below silently last-wins (the old string-index alignment would
-        # have raised), so fail loudly instead.
-        if len(np.unique(codes)) != len(codes):
-            raise ValueError(
-                f"[merge/z22] level={level}: {parquet_path.name} contains duplicate "
-                "cells — refusing to build an ambiguous merged table")
-        out[np.searchsorted(codes_union, codes), col] = values
-        del tbl, codes, values
+    # Phase 3: build feature frame from collected series, then concat once
+    series_dict: dict[str, "pd.Series"] = {}
+    for col_name, series in feature_cols:
+        series_dict[col_name] = series
+    feat_df = pd.DataFrame(series_dict)
 
-    # Unpack the coordinates back out of the codes and build the ID strings once.
-    ys = (codes_union >> 32).astype(np.int64)
-    xs = (codes_union & 0xFFFFFFFF).astype(np.int64)
+    merged = pd.concat([coords_df, feat_df], axis=1).reset_index()
+    merged = merged.rename(columns={"index": gid_col}) if "index" in merged.columns else merged
 
-    # Single consolidated block: ID + coords first, then feature columns.
-    merged = pd.DataFrame(out, columns=[name for _, name in present])
-    merged.insert(0, gid_col, make_gitter_ids(xs, ys, level))
-    merged.insert(1, x_col, xs)
-    merged.insert(2, y_col, ys)
+    # Reorder: ID + coords first, then feature columns
+    feat_cols_names = [c for c in merged.columns if c not in (gid_col, x_col, y_col)]
+    merged = merged[[gid_col, x_col, y_col] + feat_cols_names]
     return merged
 
 

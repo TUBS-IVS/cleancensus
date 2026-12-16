@@ -1,7 +1,13 @@
 """Bitwise equivalence of the chunked, process-parallel topic downscale with main.
 
-Ground truth is a frozen verbatim copy of main's ``cleancensus/harmonization.py``
-(tests/reference/harmonization_main.py, guarded by test_reference_copies.py).
+Two frozen verbatim references of ``cleancensus/harmonization.py``, both pinned in
+test_reference_copies.py:
+
+  * main at bab5899 (tests/reference/harmonization_main.py): the original per-label
+    topic loop. The ``test_base_*`` tests compare the new code with it directly;
+  * the file as of PR commit 76789e8 (tests/reference/harmonization_76789e8.py), with
+    the hoisted per-parent work. The remaining tests use it to isolate the chunked,
+    process-parallel form:
 
   * fixtures exercise every reachable path of the original per-parent loop; a trace of
     the reference proves it (test_fixture_reaches_reference_paths);
@@ -28,7 +34,8 @@ import cleancensus.harmonization as new
 import cleancensus.parallel as par
 from cleancensus.stages import DOWNSCALE_KW
 from tests._bitwise import BitwiseMismatch, assert_bitwise_equal
-from tests.reference import harmonization_main as ref
+from tests.reference import harmonization_76789e8 as ref
+from tests.reference import harmonization_main as base
 
 PID = "PARENT"
 TOPICS = [("A", 6, 0.85, "std"), ("B", 3, 0.90, "weak"), ("C", 9, 0.85, "strong")]
@@ -255,6 +262,58 @@ def test_default_kwargs_match_reference(edge_case):
     expected = run_ref(parent_df, child_df, make_specs(ref), kw={})
     assert_bitwise_equal(run_new(parent_df, child_df, make_specs(new), n_chunks=4, kw={}),
                          expected)
+
+
+# ----------------------------------------------- direct comparison with bab5899
+
+def run_base(parent_df, child_df, specs_base, kw=DOWNSCALE_KW):
+    return {s.name: base.downscale_topic(parent_df, child_df, parent_id_col=PID,
+                                         child_parent_id_col=PID, spec=s, **kw)
+            for s in specs_base}
+
+
+def test_base_edge_case_matches_bab5899(edge_case):
+    """Every edge path of the fixture, against main's original loop: results and the
+    per-topic diagnostics."""
+    parent_df, child_df, _, _ = edge_case
+    expected, diag = _summaries(lambda: run_base(parent_df, child_df, make_specs(base)))
+    for workers, n_chunks in ((1, None), (3, 7)):
+        got, got_diag = _summaries(lambda: run_new(parent_df, child_df, make_specs(new),
+                                                   max_workers=workers, n_chunks=n_chunks))
+        assert_bitwise_equal(got, expected)
+        assert got_diag == diag
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_base_random_cases_match_bab5899(seed):
+    topics = [("T1", 2, 0.9, "std"), ("T2", 17, 0.85, "std"), ("T3", 5, 0.85, "weak")]
+    parent_df, child_df = build_case(seed=seed, topics=topics, n_parents=80,
+                                     max_children=40, edge=seed == 2)
+    expected = run_base(parent_df, child_df, make_specs(base, topics))
+    assert_bitwise_equal(run_new(parent_df, child_df, make_specs(new, topics), n_chunks=13),
+                         expected)
+
+
+def test_base_default_kwargs_match_bab5899(edge_case):
+    parent_df, child_df, _, _ = edge_case
+    expected = run_base(parent_df, child_df, make_specs(base), kw={})
+    assert_bitwise_equal(run_new(parent_df, child_df, make_specs(new), n_chunks=4, kw={}),
+                         expected)
+
+
+@pytest.mark.parametrize("cast32", [True, False])
+def test_base_serial_loop_equals_parallel_apply(edge_case, cast32):
+    """main's one-topic-at-a-time loop (stage_a, topics8_1km) against the new form."""
+    parent_df, child_df, _, _ = edge_case
+    df = child_df.copy()
+    for s in make_specs(base):
+        res = base.downscale_topic(parent_df, df, parent_id_col=PID, child_parent_id_col=PID,
+                                   spec=s, **DOWNSCALE_KW)
+        for c in s.child_cat_cols:
+            df[c] = res[c].values.astype(np.float32) if cast32 else res[c].values
+    got = _new_parallel_apply(parent_df, child_df, make_specs(new), cast32, workers=3,
+                              n_chunks=10)
+    assert_bitwise_equal(got, df)
 
 
 # ------------------------------------- serial-loop callers (stage_a, topics8_1km)
