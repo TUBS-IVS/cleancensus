@@ -517,17 +517,11 @@ def _read_any_zip(zip_path: Path, level: str):
 
 
 def _read_workers(n_tasks: int) -> int:
-    import os
+    """ZIP reader processes: the quota-aware default (or ``CLEANCENSUS_MAX_WORKERS``),
+    then capped at ``_MAX_READ_WORKERS`` and the number of ZIPs."""
+    from cleancensus.parallel import default_workers
 
-    env = os.environ.get("CLEANCENSUS_MAX_WORKERS", "").strip()
-    if env:
-        n = int(env)
-        if n < 1:
-            raise ValueError(f"CLEANCENSUS_MAX_WORKERS must be >= 1, got {env!r}")
-    else:
-        count = os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()
-        n = max(1, (count or 1) - 2)
-    return max(1, min(n, _MAX_READ_WORKERS, n_tasks))
+    return max(1, min(default_workers(), _MAX_READ_WORKERS, n_tasks))
 
 
 def _outer_join_on_key(frames: list, key: str) -> "pd.DataFrame | None":

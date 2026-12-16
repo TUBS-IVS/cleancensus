@@ -437,21 +437,15 @@ _PARENT_OVERHEAD_ROWS = 16   # chunk balancing: fixed per-parent cost, in "rows"
 
 
 def _default_workers() -> int:
-    """Worker processes for the downscale: usable cores minus 2 (min 1).
+    """Worker processes for the downscale: usable CPUs minus 2 (min 1).
 
-    ``CLEANCENSUS_MAX_WORKERS`` overrides the default (tests, or throttling while another
-    job runs). Same rule as the topic downscale helpers.
+    Usable CPUs honour affinity and a cgroup CPU quota; ``CLEANCENSUS_MAX_WORKERS``
+    overrides the default (a per-pool limit). Same rule as the topic downscale helpers:
+    :func:`cleancensus.parallel.default_workers`.
     """
-    import os
+    from cleancensus.parallel import default_workers
 
-    env = os.environ.get("CLEANCENSUS_MAX_WORKERS", "").strip()
-    if env:
-        n = int(env)
-        if n < 1:
-            raise ValueError(f"CLEANCENSUS_MAX_WORKERS must be >= 1, got {env!r}")
-        return n
-    count = os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()
-    return max(1, (count or 1) - 2)
+    return default_workers()
 
 
 def _mp_context():

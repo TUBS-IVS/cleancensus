@@ -430,25 +430,23 @@ def _unique_codes(codes):
 
 
 def _default_workers() -> int:
-    """Usable cores minus 2 (min 1); ``CLEANCENSUS_MAX_WORKERS`` overrides.
+    """Usable CPUs minus 2 (min 1), quota-aware; ``CLEANCENSUS_MAX_WORKERS`` overrides.
 
-    Same rule as the downscale helpers on the other performance branches.
+    Same rule as the downscale helpers: :func:`cleancensus.parallel.default_workers`.
     """
-    import os
+    from cleancensus.parallel import default_workers
 
-    env = os.environ.get("CLEANCENSUS_MAX_WORKERS", "").strip()
-    if env:
-        n = int(env)
-        if n < 1:
-            raise ValueError(f"CLEANCENSUS_MAX_WORKERS must be >= 1, got {env!r}")
-        return n
-    count = os.process_cpu_count() if hasattr(os, "process_cpu_count") else os.cpu_count()
-    return max(1, (count or 1) - 2)
+    return default_workers()
 
 
 # Threads for the per-file work of the merge builder (pyarrow decoding and numpy
 # sorting release the GIL); more than this does not help, the main thread is the limit.
 _READ_THREADS = 8
+
+
+def _read_threads() -> int:
+    """Reader threads of the merge builder: the default worker count, at most 8."""
+    return min(_READ_THREADS, _default_workers())
 
 
 def _ordered_prefetch(fn, items, max_workers: int, window: int):
@@ -606,7 +604,7 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
         tbl = pq.read_table(path, columns=["x", "y"])
         return _cell_codes(tbl["x"].to_numpy(), tbl["y"].to_numpy())
 
-    workers = min(_READ_THREADS, _default_workers())
+    workers = _read_threads()
     window = 2 * workers
 
     # Pass 1: union of all cell codes across every feature, reading only the

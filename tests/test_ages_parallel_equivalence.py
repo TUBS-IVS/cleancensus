@@ -396,7 +396,10 @@ def test_mutant_is_detected(edge_case, monkeypatch, name):
 # --------------------------------------------------------------- worker count rule
 
 def test_default_workers(monkeypatch):
+    import cleancensus.parallel as par
+
     monkeypatch.delenv("CLEANCENSUS_MAX_WORKERS", raising=False)
+    monkeypatch.setattr(par, "_cgroup_cpu_limit", lambda: None)
     monkeypatch.setattr(os, "process_cpu_count", lambda: 32)
     assert new._default_workers() == 30
     monkeypatch.setattr(os, "process_cpu_count", lambda: 2)

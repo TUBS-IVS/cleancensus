@@ -154,7 +154,8 @@ GENESIS export. To run a smaller scope, copy `config_full.toml` and restrict `[h
 
 **Workers.** Parallel stages use available CPU cores minus 2, respecting CPU affinity and
 cgroup CPU quotas. Set `CLEANCENSUS_MAX_WORKERS=N` to limit worker processes on a shared
-machine. Output does not depend on the worker count.
+machine. `N` is a per-pool limit, not a total budget: stages that run at the same time
+can each use up to `N` workers. Output does not depend on the worker count.
 
 **Runtime.** Measured on 2026-12-15 on an Intel i9-14900K (32 threads, 30 workers, 188 GB
 RAM) with `config_full.toml`: a full national run completes in 14.7 min (mean of 3 runs,
@@ -319,7 +320,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[run]` | `sanity` | `"fail"` / `"warn"` / `"skip"` | `"fail"` | Invariant-check behaviour: fail aborts (exit 1), warn prints, skip omits |
 | `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
 | `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
-| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes for parallel stages |
+| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N) |
 
 ### CLI flags
 
