@@ -17,7 +17,9 @@ Checks, per source:
   regiostar — workbook has sheet "Gemeindereferenz (inkl. Kreise)" with the four
               RS* columns enrich.py:_normalize_bbsr2022 reads
   genesis    — CSV exists and is Gemeinde-level (12-digit ARS codes), not the
-              Bundesland-level default export
+              Bundesland-level default export; its one 'Deutschland' column has
+              one valid count per age 0-100 (the ages stage derives the national
+              age vector from it when data/raw/national_age_vector.csv is absent)
 
 Exits 0 if everything needed for a full run is in place, 1 otherwise.
 Uses only the standard library — no venv required.
@@ -34,6 +36,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RAW = REPO / "data" / "raw"
+
+# The pipeline's own parser for the national age vector (standard library only).
+sys.path.insert(0, str(REPO))
+from cleancensus.national_age import (  # noqa: E402
+    NationalAgeVectorError,
+    read_national_age_vector,
+)
 LEVELS = ("10km", "1km", "100m")
 
 GREEN, RED, YELLOW, DIM, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[0m"
@@ -286,6 +295,27 @@ def check_genesis() -> bool:
             print(f"        'Männlich;Insgesamt' and 'Weiblich;Insgesamt'. Check that both")
             print(f"        Geschlecht and Alter are row dimensions in the export.{RESET}")
         good = False
+
+    # (d) Without data/raw/national_age_vector.csv the ages stage takes the national
+    #     age vector from the 'Deutschland' column. Check it with the same parser,
+    #     so a missing, duplicate or non-numeric national count fails here and not
+    #     as a silently rescaled population.
+    vector = RAW / "national_age_vector.csv"
+    try:
+        counts = read_national_age_vector(path)
+    except NationalAgeVectorError as exc:
+        if vector.exists():
+            warn(f"{exc}")
+            print(f"        {DIM}Not used: {vector.name} is present.{RESET}")
+        else:
+            bad(f"{exc}")
+            print(f"        {DIM}The ages stage derives the national age vector from this")
+            print(f"        column. Re-export the table with the Deutschland column, or")
+            print(f"        supply data/raw/national_age_vector.csv.{RESET}")
+            good = False
+    else:
+        used = "not used, national_age_vector.csv present" if vector.exists() else "used by ages"
+        ok(f"national column 'Deutschland': ages 0-100, total {sum(counts):,.0f} ({used})")
 
     return good
 

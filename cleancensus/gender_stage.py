@@ -259,15 +259,15 @@ def _rename_ages(df: pd.DataFrame) -> pd.DataFrame:
     return out.reindex(order)
 
 
-def load_age_csv_to_matrices(
-    path: Path, *, keep_de: bool = False
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_age_csv_to_matrices(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Parse 1000A-2027_de.csv -> (total_df, male_df, female_df).
 
     Returns DataFrames with:
         - rows  : age labels "0".."100" (plus optionally "Insgesamt")
-        - columns: 12-digit ARS keys (Deutschland column "DE" dropped
-          unless keep_de=True — the ages stage uses it as the national vector)
+        - columns: 12-digit ARS keys (Deutschland column "DE" dropped)
+
+    The ages stage does not use this parser for the national vector: see
+    cleancensus.national_age, which reads the "Deutschland" column strictly.
     """
     text, sep = _read_text_utf8(path, prefer_sep=";")
     raw = _read_csv_anycols(text, sep)
@@ -288,9 +288,8 @@ def load_age_csv_to_matrices(
     female_df = female_df.reindex(all_ages)
 
     # Drop the "DE" national summary column (present in the raw CSV)
-    if not keep_de:
-        for df in (total_df, male_df, female_df):
-            df.drop(columns=["DE"], errors="ignore", inplace=True)
+    for df in (total_df, male_df, female_df):
+        df.drop(columns=["DE"], errors="ignore", inplace=True)
 
     # Rename age labels to canonical ("0".."100") and reorder
     total_df  = _rename_ages(total_df)

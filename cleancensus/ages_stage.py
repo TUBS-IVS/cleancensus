@@ -784,9 +784,12 @@ def _load_nat(cfg) -> pd.Series:
             return load_national_single_years(pp)
 
     # Fallback: derive the vector from the GENESIS 1000A-2027 table that the
-    # gender stage already requires — its "Deutschland" column IS the national
+    # gender stage already requires. Its "Deutschland" column IS the national
     # single-year distribution, so no separate national_age_vector.csv is needed.
-    from cleancensus.gender_stage import _resolve_1000a_csv, load_age_csv_to_matrices
+    # read_national_age_vector() finds that column by its header and refuses a
+    # missing or duplicate column and any age without one valid count.
+    from cleancensus.gender_stage import _resolve_1000a_csv
+    from cleancensus.national_age import read_national_age_vector
 
     csv_1000a = _resolve_1000a_csv(cfg)
     log.warning(
@@ -795,17 +798,10 @@ def _load_nat(cfg) -> pd.Series:
         "you would rather supply the CSV.",
         [str(c) for c in candidates], csv_1000a,
     )
-    total_df, _, _ = load_age_csv_to_matrices(csv_1000a, keep_de=True)
-    if "DE" not in total_df.columns:
-        raise ValueError(f"no Deutschland ('DE') column in {csv_1000a}")
-
     top_age = 100
-    nat = pd.to_numeric(
-        total_df["DE"].drop(index=["Insgesamt"], errors="ignore"), errors="coerce"
-    ).fillna(0.0)
-    nat.index = pd.to_numeric(nat.index, errors="coerce")
-    nat = nat.reindex(range(0, top_age + 1), fill_value=0.0).astype(float)
-    nat.index = pd.RangeIndex(0, top_age + 1)  # fit_single_years_10km asserts this
+    counts = read_national_age_vector(csv_1000a)
+    # fit_single_years_10km asserts this RangeIndex
+    nat = pd.Series(counts, index=pd.RangeIndex(0, top_age + 1), dtype=float, name="DE")
     if nat.sum() <= 0:
         raise ValueError(f"National total is zero — check {csv_1000a}")
     log.warning("derived national age vector: ages 0-%d, total=%.0f", top_age, nat.sum())

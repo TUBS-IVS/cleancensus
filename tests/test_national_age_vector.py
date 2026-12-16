@@ -127,3 +127,205 @@ def test_fallback_is_announced(setup):
     finally:
         ages_stage.log.removeHandler(handler)
     assert any("falling back" in m for m in seen)
+
+
+# ---------------------------------------------------------------------------
+# R1-01 / R1-02: the fallback and the preflight must take the national counts from
+# exactly one column labelled "Deutschland", and must refuse any age without one
+# valid count. A wrong national vector rescales every grid cell without any error.
+# ---------------------------------------------------------------------------
+
+import importlib.util  # noqa: E402
+
+from cleancensus.national_age import NationalAgeVectorError, read_national_age_vector  # noqa: E402
+
+GENESIS_NAME = "1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"
+FLENSBURG = "010010000000 Flensburg, Stadt"
+KIEL = "010020000000 Kiel, Landeshauptstadt"
+STATE = "03 Niedersachsen"   # a Bundesland label: not a 12-digit ARS, not "Deutschland"
+
+
+def _verify_raw_data():
+    path = Path(__file__).resolve().parent.parent / "tools" / "verify_raw_data.py"
+    spec = importlib.util.spec_from_file_location("verify_raw_data_under_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _genesis_root(tmp_path: Path, columns: dict[str, list[int]]):
+    """A data root with the 1000A-2027 table where the pipeline and the preflight look."""
+    raw = tmp_path / "data" / "raw"
+    csv_1000a = raw / "genesis" / GENESIS_NAME
+    csv_1000a.parent.mkdir(parents=True)
+    _write_1000a(csv_1000a, columns)
+    (tmp_path / "data" / "work").mkdir()
+    cfg = SimpleNamespace(work_dir=tmp_path / "data" / "work", gemeinde_age_csv_path=csv_1000a)
+    return cfg, raw, csv_1000a
+
+
+def _edit_total_row(csv_1000a: Path, label: str, edit) -> None:
+    """Apply ``edit(cells)`` to the cells of one row of the Insgesamt block."""
+    lines = csv_1000a.read_text(encoding="utf-8").splitlines()
+    prefix = f"Insgesamt;{label};"
+    idx = next(i for i, ln in enumerate(lines) if ln.startswith(prefix))
+    new = edit(lines[idx].split(";"))
+    if new is None:
+        del lines[idx]
+    else:
+        lines[idx] = ";".join(new)
+    csv_1000a.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _preflight(monkeypatch, raw: Path, capsys):
+    mod = _verify_raw_data()
+    monkeypatch.setattr(mod, "RAW", raw)
+    good = mod.check_genesis()
+    return good, capsys.readouterr().out
+
+
+def _gemeinde() -> list[int]:
+    return [max(0, x // 1000) for x in _national_counts()]
+
+
+HEADER_ORDERS = {
+    "national_first": lambda nat, gem: {"Deutschland": nat, FLENSBURG: gem, KIEL: gem},
+    "national_after_state": lambda nat, gem: {
+        "Deutschland": nat, STATE: [1000] * 101, FLENSBURG: gem, KIEL: gem},
+    "state_first_national_last": lambda nat, gem: {
+        STATE: [1000] * 101, FLENSBURG: gem, KIEL: gem, "Deutschland": nat},
+    "national_between_gemeinden": lambda nat, gem: {FLENSBURG: gem, "Deutschland": nat, KIEL: gem},
+}
+
+
+@pytest.mark.parametrize("order", list(HEADER_ORDERS))
+def test_national_column_is_found_by_header_in_any_order(tmp_path, monkeypatch, capsys, order):
+    nat = _national_counts()
+    cfg, raw, _ = _genesis_root(tmp_path, HEADER_ORDERS[order](nat, _gemeinde()))
+
+    got = ages_stage._load_nat(cfg)
+
+    assert got.tolist() == [float(x) for x in nat]
+    assert got.sum() == sum(nat)            # not 101,000 from the state column
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert good, out
+    assert f"total {sum(nat):,}" in out
+
+
+def test_missing_national_column_is_refused(tmp_path, monkeypatch, capsys):
+    gem = _gemeinde()
+    cfg, raw, _ = _genesis_root(tmp_path, {STATE: [1000] * 101, FLENSBURG: gem, KIEL: gem})
+
+    with pytest.raises(NationalAgeVectorError, match=r"no 'Deutschland' count column"):
+        ages_stage._load_nat(cfg)
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert not good
+    assert "no 'Deutschland' count column" in out
+
+
+def test_duplicate_national_column_is_refused(tmp_path, monkeypatch, capsys):
+    nat, gem = _national_counts(), _gemeinde()
+    cfg, raw, csv_1000a = _genesis_root(tmp_path, {"Deutschland": nat, FLENSBURG: gem, KIEL: gem})
+    # Repeat the national 4-column group with other numbers: same label twice.
+    lines = csv_1000a.read_text(encoding="utf-8").splitlines()
+    for i, ln in enumerate(lines):
+        cells = ln.split(";")
+        if len(cells) > 6:
+            group = cells[2:6]
+            if cells[0] in ("Insgesamt", "Männlich", "Weiblich") and group[0].isdigit():
+                group = [str(int(group[0]) + 1)] + group[1:]
+            lines[i] = ";".join(cells[:6] + group + cells[6:])
+    csv_1000a.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(NationalAgeVectorError, match=r"2 'Deutschland' count column"):
+        ages_stage._load_nat(cfg)
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert not good
+    assert "2 'Deutschland' count column" in out
+
+
+def _national_cell(value: str):
+    def edit(cells):
+        cells[2] = value
+        return cells
+    return edit
+
+
+BAD_AGE0 = {
+    "removed_row": lambda cells: None,
+    "X": _national_cell("X"),
+    "empty": _national_cell(""),
+    "dash": _national_cell("-"),
+    "en_dash": _national_cell("–"),
+    "negative": _national_cell("-5"),
+    "nan": _national_cell("nan"),
+    "overflow": _national_cell("9" * 400),
+}
+
+
+@pytest.mark.parametrize("case", list(BAD_AGE0))
+def test_invalid_national_count_is_refused_with_age_and_source(tmp_path, monkeypatch, capsys, case):
+    nat, gem = _national_counts(), _gemeinde()
+    cfg, raw, csv_1000a = _genesis_root(tmp_path, {"Deutschland": nat, FLENSBURG: gem, KIEL: gem})
+    _edit_total_row(csv_1000a, "Unter 1 Jahr", BAD_AGE0[case])
+
+    with pytest.raises(NationalAgeVectorError) as info:
+        ages_stage._load_nat(cfg)
+    msg = str(info.value)
+    assert "age 0" in msg and str(csv_1000a) in msg
+    assert "age 1 " not in msg and "age 1:" not in msg      # only the offending age is named
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert not good
+    assert "age 0" in out
+
+
+def test_literal_zero_is_a_valid_national_count(tmp_path, monkeypatch, capsys):
+    nat, gem = _national_counts(), _gemeinde()
+    cfg, raw, csv_1000a = _genesis_root(tmp_path, {"Deutschland": nat, FLENSBURG: gem, KIEL: gem})
+    _edit_total_row(csv_1000a, "Unter 1 Jahr", _national_cell("0"))
+
+    got = ages_stage._load_nat(cfg)
+
+    assert got[0] == 0.0
+    assert got.sum() == sum(nat) - nat[0]
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert good, out
+
+
+def test_duplicate_age_row_is_refused(tmp_path):
+    nat, gem = _national_counts(), _gemeinde()
+    cfg, _, csv_1000a = _genesis_root(tmp_path, {"Deutschland": nat, FLENSBURG: gem, KIEL: gem})
+    lines = csv_1000a.read_text(encoding="utf-8").splitlines()
+    idx = next(i for i, ln in enumerate(lines) if ln.startswith("Insgesamt;5 Jahre;"))
+    lines.insert(idx + 1, lines[idx])
+    csv_1000a.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(NationalAgeVectorError, match=r"age 5: 2 rows"):
+        ages_stage._load_nat(cfg)
+
+
+def test_preflight_only_warns_when_a_manual_vector_is_present(tmp_path, monkeypatch, capsys):
+    """With national_age_vector.csv the fallback is not used: a bad national column is
+    reported, but it does not block the run."""
+    gem = _gemeinde()
+    _, raw, _ = _genesis_root(tmp_path, {FLENSBURG: gem, KIEL: gem, STATE: [1000] * 101})
+    _write_vector_csv(raw / "national_age_vector.csv", _national_counts())
+
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert good, out
+    assert "WARN" in out and "no 'Deutschland' count column" in out
+
+
+def test_parser_uses_only_the_standard_library():
+    """verify_raw_data.py imports the parser and must run without the project venv."""
+    import ast
+    import sys
+
+    src = Path(read_national_age_vector.__code__.co_filename).read_text(encoding="utf-8")
+    mods = set()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Import):
+            mods |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            mods.add(node.module.split(".")[0])
+    assert mods <= set(sys.stdlib_module_names), mods - set(sys.stdlib_module_names)
