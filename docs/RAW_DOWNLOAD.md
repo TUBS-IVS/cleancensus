@@ -5,9 +5,15 @@
 ## Automated raw-data download (`tools/download_raw_data.sh`)
 
 ```bash
-bash tools/download_raw_data.sh      # skips existing files; pass --force to download again
+bash tools/download_raw_data.sh      # skips valid cached files; pass --force to download again
 python tools/verify_raw_data.py      # validates all raw inputs (standard library only)
 ```
+
+The script checks each file before it counts it: a ZIP test for the Destatis ZIPs and the
+workbook, the archive member and SQLite header for VG250. A cached file that fails the check
+is downloaded again. Downloads go to a temporary path and replace a cached file only after
+the check passes. The script exits with status 1 if a download, an extraction or an archive
+check fails, or if a Destatis ZIP is missing.
 
 `tools/download_raw_data.sh` downloads every raw input with a stable anonymous URL into
 `data/raw/`:

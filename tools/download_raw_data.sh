@@ -13,8 +13,14 @@
 # The 480 z22data parquet files are NOT fetched here either: the pipeline's
 # `merge` stage downloads them itself into data/raw/z22/.
 #
-# Idempotent: files that already exist with non-zero size are skipped.
+# Idempotent: a cached file is skipped if it passes its integrity check (ZIP
+# test; SQLite header for the GeoPackage), and downloaded again otherwise.
+# Every download goes to a temporary path and replaces the cached file only
+# after it passes the same check, so a failed --force keeps the old file.
+# Exit status 1 if any download, extraction or archive check fails.
+#
 # Usage:  bash tools/download_raw_data.sh   [--force]
+#         CLEANCENSUS_RAW_DIR=/other/raw bash tools/download_raw_data.sh
 #
 # Licence of all fetched data: dl-de/by-2-0 <https://www.govdata.de/dl-de/by-2-0>
 #   Census content: © Statistische Ämter des Bundes und der Länder, Zensus 2022
@@ -25,24 +31,40 @@ FORCE=0
 [[ "${1:-}" == "--force" ]] && FORCE=1
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RAW="$REPO_ROOT/data/raw"
+RAW="${CLEANCENSUS_RAW_DIR:-$REPO_ROOT/data/raw}"
 UA="Mozilla/5.0 (cleancensus raw-data fetch)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 ok=0; skip=0; fail=0
 
-# fetch <url> <destination>
+# valid_zip <file>: a readable ZIP container (the Destatis ZIPs, the .xlsx workbook)
+valid_zip() { unzip -tq "$1" >/dev/null 2>&1; }
+
+# valid_gpkg <file>: nonempty and starts with the SQLite header
+valid_gpkg() { [[ -s "$1" && "$(head -c 15 "$1")" == "SQLite format 3" ]]; }
+
+# fetch <url> <destination>: download to a temp path, check, then replace
 fetch() {
-  local url="$1" dest="$2" name; name="$(basename "$dest")"
+  local url="$1" dest="$2" name part; name="$(basename "$dest")"
   if [[ $FORCE -eq 0 && -s "$dest" ]]; then
-    printf '  skip  %s (already present)\n' "$name"; ((skip++)); return 0
+    if valid_zip "$dest"; then
+      printf '  skip  %s (already present)\n' "$name"; ((skip++)); return 0
+    fi
+    printf '  bad   %s (cached file fails the ZIP test; downloading again)\n' "$name"
   fi
-  if curl -fL --retry 3 --retry-delay 2 -A "$UA" -o "$dest" "$url" \
-       -w "  ok    %{size_download} bytes  $name"$'\n' 2>/dev/null; then
-    ((ok++))
+  part="$TMP/$name.part"
+  if curl -fL --retry 3 --retry-delay 2 -A "$UA" -o "$part" "$url" 2>/dev/null \
+       && valid_zip "$part" && mv -f "$part" "$dest"; then
+    printf '  ok    %s bytes  %s\n' "$(wc -c < "$dest" | tr -d ' ')" "$name"; ((ok++))
   else
-    printf '  FAIL  %s\n' "$name"; rm -f "$dest"; ((fail++))
+    rm -f "$part"
+    if [[ -e "$dest" ]]; then
+      printf '  FAIL  %s (download failed or not a valid ZIP; kept the cached file)\n' "$name"
+    else
+      printf '  FAIL  %s (download failed or not a valid ZIP)\n' "$name"
+    fi
+    ((fail++))
   fi
 }
 
@@ -104,18 +126,23 @@ done
 echo "[2/3] BKG VG250 GeoPackage -> data/raw/vg250/"
 mkdir -p "$RAW/vg250"
 VG250_DEST="$RAW/vg250/DE_VG250.gpkg"
-if [[ $FORCE -eq 0 && -s "$VG250_DEST" ]]; then
+VG250_MEMBER="vg250_01-01.utm32s.gpkg.ebenen/vg250_ebenen_0101/DE_VG250.gpkg"
+if [[ $FORCE -eq 0 ]] && valid_gpkg "$VG250_DEST"; then
   echo "  skip  DE_VG250.gpkg (already present)"; ((skip++))
 else
   VG250_URL="https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_0101/2022/vg250_01-01.utm32s.gpkg.ebenen.zip"
-  if curl -fL --retry 3 -A "$UA" -o "$TMP/vg250.zip" "$VG250_URL" \
-       -w "  ok    %{size_download} bytes  vg250_01-01.utm32s.gpkg.ebenen.zip"$'\n'; then
-    unzip -o -q -j "$TMP/vg250.zip" \
-      "vg250_01-01.utm32s.gpkg.ebenen/vg250_ebenen_0101/DE_VG250.gpkg" -d "$RAW/vg250/"
+  mkdir -p "$TMP/vg250"
+  if ! curl -fL --retry 3 -A "$UA" -o "$TMP/vg250.zip" "$VG250_URL" 2>/dev/null; then
+    echo "  FAIL  VG250 (download failed)"; ((fail++))
+  elif ! unzip -o -q -j "$TMP/vg250.zip" "$VG250_MEMBER" -d "$TMP/vg250" \
+       || ! valid_gpkg "$TMP/vg250/DE_VG250.gpkg"; then
+    echo "  FAIL  VG250 (archive member missing, empty or not a GeoPackage: $VG250_MEMBER)"
+    ((fail++))
+  elif mv -f "$TMP/vg250/DE_VG250.gpkg" "$VG250_DEST"; then
     echo "  ok    extracted DE_VG250.gpkg (layer v_vg250_gem, EPSG:25832)"
     ((ok++))
   else
-    echo "  FAIL  VG250"; ((fail++))
+    echo "  FAIL  VG250 (cannot write $VG250_DEST)"; ((fail++))
   fi
 fi
 
@@ -138,12 +165,14 @@ echo
 echo "downloaded=$ok  skipped=$skip  failed=$fail"
 echo
 echo "Verifying Destatis archives ..."
-bad=0
-for f in "$RAW"/destatis/*.zip; do
-  unzip -tq "$f" >/dev/null 2>&1 || { echo "  CORRUPT: $(basename "$f")"; bad=$((bad+1)); }
+bad=0; n_zip=0
+for z in "${DESTATIS_ZIPS[@]}"; do
+  [[ -e "$RAW/destatis/$z" ]] || continue
+  n_zip=$((n_zip+1))
+  valid_zip "$RAW/destatis/$z" || { echo "  CORRUPT: $z"; bad=$((bad+1)); }
 done
-n_zip=$(ls "$RAW"/destatis/*.zip 2>/dev/null | wc -l | tr -d ' ')
-echo "  $n_zip/22 ZIPs present, $bad corrupt"
+missing=$(( ${#DESTATIS_ZIPS[@]} - n_zip ))
+echo "  $n_zip/${#DESTATIS_ZIPS[@]} ZIPs present, $bad corrupt"
 echo
 echo "Run 'python tools/verify_raw_data.py' for a full member-path check."
 echo
@@ -163,4 +192,4 @@ STILL MANUAL — GENESIS 1000A-2027 (needed by the `gender` stage, #5 of 12):
   (see docs/GENDER_GATE_REPORT.md:9). A Länder-level file fails in
   _build_geo_schema with "Geo header line not found."
 EOF
-exit $(( fail > 0 ? 1 : 0 ))
+exit $(( fail > 0 || bad > 0 || missing > 0 ? 1 : 0 ))
