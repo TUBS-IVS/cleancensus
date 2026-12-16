@@ -335,11 +335,21 @@ def main() -> int:
         return 0
     print(f"{RED}Incomplete:{RESET} {', '.join(failed)}")
     if failed == ["genesis"]:
-        print(
-            "\nThe gender stage is #5 of 12, so stages 1-4 (merge, totals, ages,\n"
-            "gemeinde) can run now — those are the slow ones. Results cache to\n"
-            "data/work/, so fetching the CSV later costs nothing."
-        )
+        if (RAW / "national_age_vector.csv").exists():
+            print(
+                "\nmerge, totals, ages and gemeinde can run now: ages uses\n"
+                "data/raw/national_age_vector.csv. gender and the later stages need\n"
+                "the GENESIS CSV. Results cache to data/work/, so fetching the CSV\n"
+                "later costs nothing."
+            )
+        else:
+            print(
+                "\nOnly merge and totals can run now: without\n"
+                "data/raw/national_age_vector.csv the ages stage derives the national\n"
+                "age vector from the GENESIS CSV. Supply the CSV (needed by gender\n"
+                "anyway) or national_age_vector.csv to run ages and gemeinde as well.\n"
+                "Results cache to data/work/, so the finished stages are kept."
+            )
     return 1
 
 

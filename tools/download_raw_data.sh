@@ -9,6 +9,7 @@
 #
 # NOT covered (no anonymous download exists — see the note at the end):
 #   4. GENESIS 1000A-2027 Gemeinde CSV     -> data/raw/genesis/
+#      (needed by gender; also by ages without data/raw/national_age_vector.csv)
 #
 # The 480 z22data parquet files are NOT fetched here either: the pipeline's
 # `merge` stage downloads them itself into data/raw/z22/.
@@ -176,8 +177,20 @@ echo "  $n_zip/${#DESTATIS_ZIPS[@]} ZIPs present, $bad corrupt"
 echo
 echo "Run 'python tools/verify_raw_data.py' for a full member-path check."
 echo
-cat <<'EOF'
-STILL MANUAL — GENESIS 1000A-2027 (needed by the `gender` stage, #5 of 12):
+GENESIS_CSV="$RAW/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"
+if [[ -s "$GENESIS_CSV" ]]; then
+  echo "GENESIS 1000A-2027 CSV present (manual export); verify_raw_data.py checks it."
+else
+  if [[ -e "$RAW/national_age_vector.csv" ]]; then
+    echo "STILL MANUAL — GENESIS 1000A-2027, needed by the \`gender\` stage."
+    echo "  merge, totals, ages and gemeinde can run without it (ages uses"
+    echo "  data/raw/national_age_vector.csv)."
+  else
+    echo "STILL MANUAL — GENESIS 1000A-2027, needed by the \`ages\` and \`gender\` stages."
+    echo "  No data/raw/national_age_vector.csv: ages derives the national age vector"
+    echo "  from this CSV, so only merge and totals can run without it."
+  fi
+  cat <<'EOF'
 
   https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027
     -> "Anpassen" -> set the regional level to *Gemeinden* -> download CSV
@@ -192,4 +205,5 @@ STILL MANUAL — GENESIS 1000A-2027 (needed by the `gender` stage, #5 of 12):
   (see docs/GENDER_GATE_REPORT.md:9). A Länder-level file fails in
   _build_geo_schema with "Geo header line not found."
 EOF
+fi
 exit $(( fail > 0 || bad > 0 || missing > 0 ? 1 : 0 ))

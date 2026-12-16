@@ -35,6 +35,8 @@ check fails, or if a Destatis ZIP is missing.
   3. Download the CSV and save it as
      `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv`.
   The default export uses Bundesland level and fails in the `gender` stage.
+  The `gender` stage needs this CSV. Without `data/raw/national_age_vector.csv`, the `ages`
+  stage needs it too, so only `merge` and `totals` can run before the export.
 - **National age vector:** optional. If `data/raw/national_age_vector.csv` is absent, the
   `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. See
   `README.md` (*Getting the data*, #6) for manual CSV format requirements and label rules.
