@@ -448,7 +448,10 @@ class _StageProcess:
                                 args=(run, cfg, _log_level_for_children(), send))
         self.proc.start()
         send.close()
-        self.waitable = self.proc.sentinel
+        # Wake up when the result pipe is readable OR the process has exited. A result
+        # larger than the pipe buffer (e.g. a long traceback) keeps the child blocked in
+        # send() until the parent reads it, so its exit alone would never come.
+        self.waitables = (self._recv, self.proc.sentinel)
         self.started = time.perf_counter()
 
     @property
@@ -456,6 +459,10 @@ class _StageProcess:
         return self.proc.pid
 
     def collect(self):
+        """Read the result (or EOF), then reap the process. Called once per stage.
+
+        The pipe is drained before ``join()``: the child can only exit after the parent
+        has read the whole message."""
         msg = None
         try:
             if self._recv.poll():
@@ -480,10 +487,13 @@ def _start_stage_process(name: str, run, cfg):
 
 
 def _wait_any(running: dict) -> list[str]:
+    """Names of running stages with a readable result pipe or an exited process.
+
+    Each name appears once, even when both of its waitables are ready."""
     from multiprocessing.connection import wait
 
-    by_waitable = {h.waitable: n for n, h in running.items()}
-    return [by_waitable[w] for w in wait(list(by_waitable))]
+    by_waitable = {w: n for n, h in running.items() for w in h.waitables}
+    return list(dict.fromkeys(by_waitable[w] for w in wait(list(by_waitable))))
 
 
 def _decode_result(name: str, msg):

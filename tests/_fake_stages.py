@@ -1,8 +1,9 @@
 """Fake pipeline stages for scheduler tests (module-level, so stage processes can import them).
 
 Each fake stage records ``<name>.start`` / ``<name>.end`` (wall time and PID) in
-``cfg.dir`` and can sleep, fail, return a value, or wait at a two-party barrier for a
-partner stage (which only succeeds if both stages really run at the same time).
+``cfg.dir`` and can sleep, fail (optionally with a message of ``big`` extra bytes), exit
+without reporting (``exit``: exit code), return a value, or wait at a two-party barrier
+for a partner stage (which only succeeds if both stages really run at the same time).
 """
 from __future__ import annotations
 
@@ -38,8 +39,10 @@ def fake_stage(name: str, cfg: FakeCfg):
             time.sleep(0.02)
     if "sleep" in beh:
         time.sleep(beh["sleep"])
+    if "exit" in beh:
+        os._exit(beh["exit"])
     if beh.get("fail"):
-        raise ValueError(f"{name} failed on purpose")
+        raise ValueError(f"{name} failed on purpose" + "x" * beh.get("big", 0))
     (d / f"{name}.end").write_text(f"{time.time()!r} {os.getpid()}")
     return beh.get("result")
 

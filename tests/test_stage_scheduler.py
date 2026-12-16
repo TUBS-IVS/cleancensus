@@ -5,6 +5,8 @@ a violation - so these tests cannot pass by accident.
 """
 from __future__ import annotations
 
+import functools
+import multiprocessing
 import os
 import threading
 from multiprocessing import Pipe
@@ -12,7 +14,7 @@ from multiprocessing import Pipe
 import pytest
 
 import cleancensus.pipeline as pl
-from tests._fake_stages import FakeCfg, make_registry, record
+from tests._fake_stages import FakeCfg, fake_stage, make_registry, record
 
 
 def _run(tmp_path, spec, behaviour, **kw):
@@ -114,12 +116,56 @@ def scenario_child_result(tmp_path) -> list[str]:
     return bad
 
 
+BIG_SPEC = [("R", ()), ("F", ("R",)), ("L", ("R",)), ("D", ("F",))]
+BIG = 1 << 20   # 1 MiB: far more than a pipe buffer (64 KiB on Linux)
+
+
+def scenario_large_exception(tmp_path, timeout=60.0) -> list[str]:
+    """A stage process fails with a 1 MiB exception while a sibling still runs. The child
+    blocks in send() until the parent reads the pipe, so the scheduler must drain the
+    result before it waits for the exit. The error is re-raised in full, the sibling
+    finishes, and the dependent stage never starts. Bounded by ``timeout``."""
+    beh = {"F": {"fail": True, "big": BIG, "sleep": 0.2}, "L": {"sleep": 1.5}}
+    cfg = FakeCfg(dir=str(tmp_path), behaviour=beh)
+    box: dict = {}
+
+    def target():
+        try:
+            pl.run_pipeline(cfg, registry=make_registry(BIG_SPEC))
+            box["exc"] = None
+        except BaseException as exc:  # noqa: BLE001 - inspected below
+            box["exc"] = exc
+
+    t = threading.Thread(target=target, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        for child in multiprocessing.active_children():
+            child.terminate()
+        t.join(10.0)
+        return [f"scheduler blocked for {timeout:.0f} s on a stage with a 1 MiB exception"]
+    exc = box["exc"]
+    if exc is None:
+        return ["failure was not re-raised"]
+    bad = []
+    if not isinstance(exc, ValueError) or len(str(exc)) < BIG:
+        bad.append(f"wrong or truncated error: {type(exc).__name__}, {len(str(exc))} chars")
+    if not any("in stage 'F'" in n for n in getattr(exc, "__notes__", [])):
+        bad.append("error does not name the failing stage")
+    if record(cfg, "L", "end") is None:
+        bad.append("running sibling L was killed")
+    if record(cfg, "D", "start") is not None:
+        bad.append("dependent stage D was started after the failure")
+    return bad
+
+
 SCENARIOS = {
     "order": scenario_order,
     "concurrency": scenario_concurrency,
     "failure": scenario_failure,
     "disabled_intermediate": scenario_disabled_intermediate,
     "child_result": scenario_child_result,
+    "large_exception": scenario_large_exception,
 }
 
 
@@ -148,7 +194,7 @@ class _ThreadHandle:
 
         self._t = threading.Thread(target=body, daemon=True)
         self._t.start()
-        self.waitable = self._recv
+        self.waitables = (self._recv,)
         self.started = time.perf_counter()
 
     def collect(self):
@@ -180,6 +226,14 @@ def _drop_result(name, msg):
     return MUT_ORIG["_decode_result"](name, msg)
 
 
+def _wait_for_exit_only(running):
+    """The Round 1 scheduler: wait for a process exit before reading its result pipe."""
+    from multiprocessing.connection import wait
+
+    by_sentinel = {h.proc.sentinel: n for n, h in running.items()}
+    return [by_sentinel[w] for w in wait(list(by_sentinel))]
+
+
 MUT_ORIG = {}
 
 # mutant: (attribute, replacement, scenario that must catch it, scenario kwargs)
@@ -191,6 +245,8 @@ MUTANTS = {
     "direct_dependencies_only": ("_ready_stages", _ready_direct_deps_only,
                                  "disabled_intermediate", {}),
     "stage_result_dropped": ("_decode_result", _drop_result, "child_result", {}),
+    "result_read_after_exit": ("_wait_any", _wait_for_exit_only, "large_exception",
+                               {"timeout": 8.0}),
 }
 
 
@@ -204,6 +260,30 @@ def test_mutant_scheduler_is_caught(tmp_path, monkeypatch, name):
     except Exception as exc:  # noqa: BLE001 - a crash also exposes the mutant
         violations = [f"crashed: {exc!r}"]
     assert violations, f"mutant {name} was not detected by scenario {scenario}"
+
+
+def test_wait_any_reports_each_finished_stage_once(tmp_path):
+    """After a normal exit both the result pipe and the exit sentinel are ready: the
+    stage must be reported (and later collected) once."""
+    from multiprocessing.connection import wait
+
+    cfg = FakeCfg(dir=str(tmp_path))
+    handle = pl._start_stage_process("A", functools.partial(fake_stage, "A"), cfg)
+    # Wait for the exit without reaping the child: join() would consume the exit
+    # status from the sentinel (forkserver), after which its readiness is not defined.
+    assert wait([handle.proc.sentinel], timeout=30.0), "stage process did not exit"
+    assert len(wait(list(handle.waitables), timeout=5.0)) == 2   # result + exit
+    assert pl._wait_any({"A": handle}) == ["A"]
+    assert pl._decode_result("A", handle.collect()) is None
+
+
+def test_stage_process_exit_without_result_is_an_error(tmp_path):
+    """EOF on the result pipe (the process died without reporting) fails the run."""
+    spec = [("R", ()), ("K", ("R",)), ("L", ("R",))]
+    cfg = FakeCfg(dir=str(tmp_path), behaviour={"K": {"exit": 3}, "L": {"sleep": 0.5}})
+    with pytest.raises(RuntimeError, match="exited with code 3 without reporting a result"):
+        pl.run_pipeline(cfg, registry=make_registry(spec))
+    assert record(cfg, "L", "end") is not None
 
 
 # ------------------------------------------------------------------ the real registry
