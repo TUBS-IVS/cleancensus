@@ -911,17 +911,25 @@ def run_ages_1km(cfg) -> None:  # cfg: Config
 
 def run_ages_100m(cfg) -> None:  # cfg: Config
     """Ages, second half: 1km -> 100m downscale. Reads 03_ages_1km and the 100m totals;
-    writes 03_ages_100m."""
+    writes 03_ages_100m.
+
+    03_ages_1km may be a notebook-era alias (``df1_with_single_years.pickle`` or
+    ``.parquet``): ages_1km_complete() accepts it, so it is read by suffix here.
+    """
+    from cleancensus.stages import load_frame
+
     work = cfg.work_dir
 
     log.info("loading 1km ages + 100m totals parquets")
-    df1_with_ages = pd.read_parquet(names.resolve(work, names.work("ages", "1km")))
+    df1_with_ages = load_frame(names.resolve(work, names.work("ages", "1km")))
     df100_raw = pd.read_parquet(names.resolve(work, names.work("totals", "100m")))
+    # run_ages_1km writes stripped string ids; notebook-era caches kept the raw ones.
+    df1_with_ages["GITTER_ID_1km"] = df1_with_ages["GITTER_ID_1km"].astype(str).str.strip()
 
     # Global hygiene: NaN/±inf -> 0 (exactly as notebook cell [6])
     df100 = df100_raw.replace([np.inf, -np.inf], np.nan).fillna(0)
 
-    # The id sets the first half computed (1km ids are already stripped in 03_ages_1km)
+    # The id sets the first half computed
     p_1km = set(df1_with_ages["GITTER_ID_1km"].unique())
     c_100_set = set(df100["GITTER_ID_1km"].astype(str).str.strip().unique())
 

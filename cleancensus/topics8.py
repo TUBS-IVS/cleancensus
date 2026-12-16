@@ -325,7 +325,8 @@ def run_topics8_100m_stage(cfg) -> None:
 
     work_dir = cfg.work_dir
     work_dir.mkdir(parents=True, exist_ok=True)
-    out_1 = work_dir / names.work("topics8", "1km")
+    # The same file _topics8_1km_complete() accepted (canonical name or legacy alias).
+    out_1 = names.resolve(work_dir, names.work("topics8", "1km"))
     path_100 = names.resolve(work_dir, names.work("gender", "100m"))
     out_100 = work_dir / names.work("topics8", "100m")
     parents = build_subset_parents(cfg) if cfg.mode == "subset" else None
