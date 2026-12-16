@@ -444,6 +444,14 @@ def _default_workers() -> int:
 _READ_THREADS = 8
 
 
+def _missing_value_dtype(dtype):
+    """dtype pandas gives a column of ``dtype`` when alignment adds missing rows."""
+    import numpy as np
+    import pandas as pd
+
+    return pd.Series(np.empty(0, dtype=dtype)).reindex(pd.RangeIndex(1)).dtype
+
+
 def _read_threads() -> int:
     """Reader threads of the merge builder: the default worker count, at most 8."""
     return min(_READ_THREADS, _default_workers())
@@ -637,7 +645,15 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
 
     # Pass 2: scatter each feature's values into the preallocated result block.
     # Cells absent from a given feature stay NaN (downstream fillna handles them).
-    out = np.full((len(codes_union), len(present)), np.nan, dtype=np.float64)
+    #
+    # dtypes follow the original string-indexed alignment: a feature that covers every
+    # row keeps the dtype pd.to_numeric gave it (e.g. int64); a feature with missing
+    # rows gets pandas' missing-value promotion of that dtype (int64 -> float64,
+    # float32 stays float32). Only float64 results go into the shared block; any other
+    # dtype is built as its own column. National z22 data has none of those.
+    n_rows = len(codes_union)
+    out = np.full((n_rows, len(present)), np.nan, dtype=np.float64)
+    other_dtype: dict[int, np.ndarray] = {}
 
     def load(path_name):
         parquet_path = path_name[0]
@@ -648,7 +664,7 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
         # Coerce defensively; verified loss-free (the strings are plain digits).
         values = pd.to_numeric(
             pd.Series(tbl["value"].to_pandas()), errors="coerce"
-        ).to_numpy(dtype=np.float64)
+        ).to_numpy()
         has_duplicates = len(_unique_codes(codes)) != len(codes)
         rows = None if has_duplicates else np.searchsorted(codes_union, codes)
         return parquet_path, has_duplicates, rows, values
@@ -666,7 +682,15 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
             raise ValueError(
                 f"[merge/z22] level={level}: {parquet_path.name} contains duplicate "
                 "cells — refusing to build an ambiguous merged table")
-        out[rows, col] = values
+        dtype = (values.dtype if len(rows) == n_rows
+                 else _missing_value_dtype(values.dtype))
+        if dtype == np.float64:
+            out[rows, col] = values
+        else:
+            column = (np.empty(n_rows, dtype=dtype) if len(rows) == n_rows
+                      else np.full(n_rows, np.nan, dtype=dtype))
+            column[rows] = values
+            other_dtype[col] = column
         del rows, values
 
     # Unpack the coordinates back out of the codes and build the ID strings once.
@@ -675,6 +699,8 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
 
     # Single consolidated block: ID + coords first, then feature columns.
     merged = pd.DataFrame(out, columns=[name for _, name in present])
+    for col, column in other_dtype.items():
+        merged[present[col][1]] = column
     merged.insert(0, gid_col, make_gitter_ids(xs, ys, level))
     merged.insert(1, x_col, xs)
     merged.insert(2, y_col, ys)

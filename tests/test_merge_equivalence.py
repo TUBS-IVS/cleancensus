@@ -333,6 +333,57 @@ def test_base_build_matches_bab5899_at_scale(tmp_path):
         assert_bitwise_equal(znew.build_merged_table("10km", src), expected, "scale")
 
 
+CELLS2 = [(4005000, 2655000), (4015000, 2655000)]    # two 10 km cells
+
+
+DTYPE_CASES = {
+    # the review's example: dense int64 keeps int64, sparse int64 becomes float64
+    "int64_dense_and_sparse": {
+        ("population", 0): (CELLS2, pa.array([7, 11], type=pa.int64())),
+        ("citizens", 0): (CELLS2[:1], pa.array([4], type=pa.int64())),
+    },
+    # float32 keeps float32 in both cases (NaN fits); float64 stays float64
+    "float32_dense_and_sparse": {
+        ("population", 0): (CELLS2, pa.array([7.5, 11.25], type=pa.float32())),
+        ("citizens", 0): (CELLS2[:1], pa.array([4.5], type=pa.float32())),
+        ("foreigners", 0): (CELLS2, pa.array([1.5, 2.5], type=pa.float64())),
+    },
+    # string values (as in the real 100m family_type_*): digits -> int64, a bad cell
+    # coerces to NaN -> float64
+    "strings_dense": {
+        ("population", 0): (CELLS2, pa.array(["7", "11"])),
+        ("citizens", 0): (CELLS2, pa.array(["4", "x"])),
+    },
+}
+
+
+def _dtype_dir(root: Path, case: str) -> Path:
+    root.mkdir(parents=True)
+    for (feat, cat), (cells, vals) in DTYPE_CASES[case].items():
+        _write_feature(root / f"{feat}_{cat}.parquet", cells, vals)
+    return root
+
+
+@pytest.mark.parametrize("case", list(DTYPE_CASES))
+def test_base_dense_and_sparse_dtypes_match_bab5899(tmp_path, case):
+    """Review R1-08: a column that covers every row keeps its numeric dtype; pandas'
+    missing-value promotion applies only when rows are missing."""
+    src = _dtype_dir(tmp_path / case, case)
+    expected = _base_build(src)
+    for n in (1, 4):
+        with workers(n):
+            assert_bitwise_equal(znew.build_merged_table("10km", src), expected, case)
+
+
+def test_intermediate_reference_misses_the_dense_dtype(tmp_path):
+    """Why the base comparison exists: the 5615909 copy agrees with the old bug."""
+    src = _dtype_dir(tmp_path / "d", "int64_dense_and_sparse")
+    expected = _base_build(src)
+    assert list(expected.dtypes.iloc[3:]) == [np.dtype("int64"), np.dtype("float64")]
+    with pytest.raises(BitwiseMismatch):
+        assert_bitwise_equal(zref.build_merged_table("10km", src), expected, "5615909")
+
+
 def test_base_no_files_error_matches_bab5899(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
@@ -551,11 +602,14 @@ def _sha(p: Path) -> str:
 
 
 def run_merge_both(mod_z, mod_d, tmp_path: Path, with_destatis=True):
-    """Run new vs reference run_merge_z22; compare files and per-logger log sequences."""
+    """Run new vs bab5899 run_merge_z22; compare files and per-logger log sequences.
+
+    The fixture has a feature that covers every 10 km cell, so the written schema
+    depends on the dense-column dtype rule (review R1-08)."""
     results = {}
     for side in ("new", "ref"):
         cfg = make_pipeline_root(tmp_path / side, with_destatis)
-        m = mod_z if side == "new" else zref
+        m = mod_z if side == "new" else zbase
         noop = lambda level, features, dest, **kw: []   # never touch the network
         old_dl = m.download_z22
         m.download_z22 = noop
@@ -768,11 +822,16 @@ MUTANTS = {
     "m4_values_astype_float": ("z", [(
         '''        values = pd.to_numeric(
             pd.Series(tbl["value"].to_pandas()), errors="coerce"
-        ).to_numpy(dtype=np.float64)
+        ).to_numpy()
         has_duplicates''',
-        '''        values = tbl["value"].to_pandas().astype(float).to_numpy(dtype=np.float64)
+        '''        values = tbl["value"].to_pandas().astype(float).to_numpy()
         has_duplicates''',
     )], _build_check, "crash"),
+    # Round 1 behaviour (review R1-08): every column forced to float64
+    "m4b_dense_dtype_dropped": ("z", [(
+        "        if dtype == np.float64:\n",
+        "        if True:\n",
+    )], _run_check, "mismatch"),
     # (also makes every file look like it has duplicates, so the builder raises)
     "m5_unique_drops_smallest": ("z", [("    mask[0] = True\n", "    mask[0] = False\n")],
                                  _build_check, "crash"),
@@ -820,6 +879,6 @@ GOLDEN = os.environ.get("CLEANCENSUS_GOLDEN_DATA")
 def test_real_data_1km_build_and_destatis_identical():
     raw = Path(GOLDEN) / "raw"
     assert_bitwise_equal(znew.build_merged_table("1km", raw / "z22" / "1km"),
-                         zref.build_merged_table("1km", raw / "z22" / "1km"), "z22 1km")
+                         zbase.build_merged_table("1km", raw / "z22" / "1km"), "z22 1km")
     assert_bitwise_equal(dnew.merge_destatis_tables("1km", raw / "destatis"),
                          dref.merge_destatis_tables("1km", raw / "destatis"), "destatis 1km")
