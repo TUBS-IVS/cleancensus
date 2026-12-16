@@ -455,3 +455,46 @@ def test_real_data_slice_matches_reference():
     got = new.downscale_single_years(par, chi, cfg=new.DownscaleConfig(**PROD),
                                      max_workers=3, n_chunks=11, **kw)
     assert_bitwise_equal(got, expected)
+
+
+# --------------------------------------------------- categorical parent ids (R1-13)
+#
+# Child parent ids may be categorical with unused categories. pandas then includes empty
+# groups in groupby(...).indices unless observed=True, and the ordering check raised.
+# Note (pandas 2.3.3): groupby(categorical, sort=False, observed=False).groups also
+# mislabels the groups, so bab5899 itself pairs children with the wrong parent once there
+# is more than one parent. The new code must treat categorical ids exactly like their
+# string values; where bab5899 is correct (one parent) it must match it bitwise.
+
+def _kw(mod):
+    return dict(parent_id_col=PID, child_parent_id_col=PID, child_pop_col=POP,
+                child_level_for_bins="1km", cfg=mod.DownscaleConfig(**PROD))
+
+
+def test_review_example_matches_reference():
+    """One child 'a', categories ['a', 'b'], parent 0.5 per age: bab5899 gives 50.5."""
+    parent = pd.DataFrame({PID: ["a"], **{c: [0.5] for c in AGE}})
+    child = pd.DataFrame({PID: pd.Categorical(["a"], categories=["a", "b"]), POP: [50.5]})
+    expected = ref.downscale_single_years(parent, child, **_kw(ref))
+    got = new.downscale_single_years(parent, child, max_workers=1, **_kw(new))
+    assert_bitwise_equal(got, expected)
+    assert float(got.iloc[0].sum()) == pytest.approx(50.5)
+
+
+@pytest.mark.parametrize("parent_categorical", [False, True])
+@pytest.mark.parametrize("workers", [1, 2])
+def test_categorical_ids_equal_string_ids(parent_categorical, workers):
+    """Children of 'c' and 'a'; categories also hold 'b' (parent without children) and
+    'z' (unused). Same result as plain string ids, which bab5899 handles correctly."""
+    cats = ["a", "b", "c", "z"]
+    parent = pd.DataFrame({PID: ["a", "b", "c"], **{c: [0.5, 1.0, 2.0] for c in AGE}})
+    child = pd.DataFrame({PID: ["c", "a", "c"], POP: [101.0, 50.5, 101.0]})
+    expected = ref.downscale_single_years(parent, child, **_kw(ref))
+
+    parent_c, child_c = parent.copy(), child.copy()
+    child_c[PID] = pd.Categorical(child[PID], categories=cats)
+    if parent_categorical:
+        parent_c[PID] = pd.Categorical(parent[PID], categories=cats)
+    got = new.downscale_single_years(parent_c, child_c, max_workers=workers, **_kw(new))
+    assert_bitwise_equal(got, expected)
+    assert got.sum(axis=1).tolist() == pytest.approx([101.0, 50.5, 101.0])

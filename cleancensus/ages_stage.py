@@ -688,13 +688,15 @@ def downscale_single_years(
     if not child_df.index.is_unique:
         raise ValueError("downscale_single_years: child_df.index must be unique")
 
+    # observed=True: categorical ids with unused categories must not create empty
+    # groups (for plain ids it changes nothing).
     parent_age_map: Dict[object, np.ndarray] = {}
-    for pid, psub in parent_df[[parent_id_col] + Acols].groupby(parent_id_col):
+    for pid, psub in parent_df[[parent_id_col] + Acols].groupby(parent_id_col, observed=True):
         parent_age_map[pid] = psub[Acols].astype(float).to_numpy().sum(axis=0)
 
     # Parent groups in the original iteration order (first appearance, NaN ids dropped,
     # as groupby(sort=False).groups) with their row positions.
-    group_pos = child_df.groupby(child_parent_id_col, sort=False).indices
+    group_pos = child_df.groupby(child_parent_id_col, sort=False, observed=True).indices
     order = [k for k in pd.unique(child_df[child_parent_id_col]) if k in group_pos]
     if len(order) != len(group_pos):
         raise RuntimeError("downscale_single_years: could not order parent groups")
