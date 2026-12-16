@@ -387,15 +387,17 @@ def add_gender_split(
         new_cols[f_col] = age_arr - m_arr
 
     # Single concat instead of 202 inserts (avoids DataFrame fragmentation).
-    # Ascending-age insertion order matters: the reconstruction check below zips
-    # filter(like=...) columns positionally against AGE_COLS.
-    cells = pd.concat([cells, pd.DataFrame(new_cols, index=cells.index)], axis=1)
+    # Output columns that already exist (a frame split before) are replaced in place,
+    # as the former per-column assignments did; the others are appended.
+    new_df = pd.DataFrame(new_cols, index=cells.index)
+    present = [c for c in new_df.columns if c in cells.columns]
+    for c in present:
+        cells[c] = new_df[c].to_numpy()
+    if len(present) < len(new_df.columns):
+        cells = pd.concat([cells, new_df.drop(columns=present)], axis=1)
 
     # Cheap reconstruction check
-    mf_sum = (
-        cells.filter(like="M_AGE_").to_numpy(np.float32)
-        + cells.filter(like="F_AGE_").to_numpy(np.float32)
-    )
+    mf_sum = cells[M_COLS].to_numpy(np.float32) + cells[F_COLS].to_numpy(np.float32)
     aa_sum = cells[AGE_COLS].to_numpy(np.float32)
     max_diff = float(np.abs(mf_sum - aa_sum).max())
     log.info("cell-age reconstruction max abs diff: %.3e", max_diff)
