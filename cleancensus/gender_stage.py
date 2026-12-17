@@ -265,6 +265,9 @@ def load_age_csv_to_matrices(path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd
     Returns DataFrames with:
         - rows  : age labels "0".."100" (plus optionally "Insgesamt")
         - columns: 12-digit ARS keys (Deutschland column "DE" dropped)
+
+    The ages stage does not use this parser for the national vector: see
+    cleancensus.national_age, which reads the "Deutschland" column strictly.
     """
     text, sep = _read_text_utf8(path, prefer_sep=";")
     raw = _read_csv_anycols(text, sep)
@@ -358,11 +361,13 @@ def add_gender_split(
 
     # Clean ARS keys in cells; convert AGE_* to float32
     cells[ARS_COL] = cells[ARS_COL].astype(str).str.strip()
-    for c in AGE_COLS:
-        cells[c] = pd.to_numeric(cells[c], errors="coerce").fillna(0.0).astype(np.float32)
+    cells[AGE_COLS] = (
+        cells[AGE_COLS].apply(pd.to_numeric, errors="coerce").fillna(0.0).astype(np.float32)
+    )
 
     cells[ARS_COL] = cells[ARS_COL].astype("category")
 
+    new_cols = {}
     for a in progress_iter(range(AGE_TOP + 1), "gender/age-split", total=AGE_TOP + 1):
         age_col = f"AGE_{a}"
         m_col   = f"M_AGE_{a}"
@@ -378,14 +383,21 @@ def add_gender_split(
 
         age_arr = cells[age_col].to_numpy(np.float32, copy=False)
         m_arr   = age_arr * s_arr
-        cells[m_col] = m_arr
-        cells[f_col] = age_arr - m_arr
+        new_cols[m_col] = m_arr
+        new_cols[f_col] = age_arr - m_arr
+
+    # Single concat instead of 202 inserts (avoids DataFrame fragmentation).
+    # Output columns that already exist (a frame split before) are replaced in place,
+    # as the former per-column assignments did; the others are appended.
+    new_df = pd.DataFrame(new_cols, index=cells.index)
+    present = [c for c in new_df.columns if c in cells.columns]
+    for c in present:
+        cells[c] = new_df[c].to_numpy()
+    if len(present) < len(new_df.columns):
+        cells = pd.concat([cells, new_df.drop(columns=present)], axis=1)
 
     # Cheap reconstruction check
-    mf_sum = (
-        cells.filter(like="M_AGE_").to_numpy(np.float32)
-        + cells.filter(like="F_AGE_").to_numpy(np.float32)
-    )
+    mf_sum = cells[M_COLS].to_numpy(np.float32) + cells[F_COLS].to_numpy(np.float32)
     aa_sum = cells[AGE_COLS].to_numpy(np.float32)
     max_diff = float(np.abs(mf_sum - aa_sum).max())
     log.info("cell-age reconstruction max abs diff: %.3e", max_diff)

@@ -414,7 +414,8 @@ class TestRegistryImplemented:
         from cleancensus.pipeline import REGISTRY
 
         by_name = {s.name: s for s in REGISTRY}
-        assert by_name["ages"].implemented is True
+        assert by_name["ages_1km"].implemented is True
+        assert by_name["ages_100m"].implemented is True
 
     def test_gemeinde_implemented(self):
         from cleancensus.pipeline import REGISTRY
@@ -458,7 +459,8 @@ class TestPlanWithTotalsAges:
             extend = false
         """)
         actions = {s["name"]: s["action"] for s in plan(cfg)}
-        assert actions["ages"] == "run"
+        assert actions["ages_1km"] == "run"
+        assert actions["ages_100m"] == "run"
 
     def test_totals_and_ages_default_skip_disabled(self, tmp_path):
         from cleancensus.pipeline import plan
@@ -466,4 +468,5 @@ class TestPlanWithTotalsAges:
         cfg = self._cfg(tmp_path, "")
         actions = {s["name"]: s["action"] for s in plan(cfg)}
         assert actions["totals"] == "skip-disabled"
-        assert actions["ages"] == "skip-disabled"
+        assert actions["ages_1km"] == "skip-disabled"
+        assert actions["ages_100m"] == "skip-disabled"

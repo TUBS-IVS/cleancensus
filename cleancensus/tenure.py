@@ -18,7 +18,9 @@ import os
 import numpy as np
 import pandas as pd
 
-from cleancensus.harmonization import TopicSpec, BLEND_STD, downscale_topic, impute_orphan_rows_100m
+from cleancensus.harmonization import (
+    TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
+)
 from cleancensus.logsetup import get_logger
 from cleancensus.stages import DOWNSCALE_KW
 
@@ -128,14 +130,15 @@ def run_tenure(cfg) -> None:
         df100_ok = df100.loc[~df100["is_orphan"]].copy()
         df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
 
-        res = downscale_topic(
+        res = downscale_topics_parallel(
             parent_df=df1_ok,
             child_df=df100_ok,
             parent_id_col="GITTER_ID_1km",
             child_parent_id_col="GITTER_ID_1km",
-            spec=SPEC,
+            specs=[SPEC],
+            label="tenure/downscale",
             **DOWNSCALE_KW,
-        )
+        )[SPEC.name]
         for c in SPEC.child_cat_cols:
             df100.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
 
@@ -177,14 +180,15 @@ def run_tenure(cfg) -> None:
     df100_ok = df100.loc[~df100["is_orphan"]].copy()
     df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
 
-    res = downscale_topic(
+    res = downscale_topics_parallel(
         parent_df=df1_ok,
         child_df=df100_ok,
         parent_id_col="GITTER_ID_1km",
         child_parent_id_col="GITTER_ID_1km",
-        spec=SPEC,
+        specs=[SPEC],
+        label="tenure/downscale",
         **DOWNSCALE_KW,
-    )
+    )[SPEC.name]
     for c in SPEC.child_cat_cols:
         df100.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
 

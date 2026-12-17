@@ -27,6 +27,7 @@ import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 from cleancensus.logsetup import get_logger
+from cleancensus.progress import progress_iter
 
 log = get_logger("harmonize")
 
@@ -199,40 +200,28 @@ def _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_co
 
 
 def _apply_topic_trust_blend(
-    cdf: pd.DataFrame,
     X: np.ndarray,
-    child_totals: np.ndarray,
-    parent_shares: np.ndarray,
-    child_cat_cols: List[str],
+    target: np.ndarray,
     alpha: float,
-    blend: TrustBlend,
     eps: float = 1e-9
 ) -> None:
     """
-    For each category k:
-      target_i = w_i * local_ik + (1 - w_i) * (parent_share_k * child_total_i)
-      Then scale X[:, k] by (target/s) ** alpha, with protections & seeding.
+    Scale X towards the blend target, elementwise:
+      target_ik = w_i * local_ik + (1 - w_i) * (parent_share_k * child_total_i)
+    The target is loop-invariant (only X changes between blend passes), so
+    downscale_topic computes it once per parent group and passes it in.
+    Seeds zero entries whose target is positive, then scales by
+    (target/X) ** alpha with the same protections as the per-column original.
     """
-    n, K = X.shape
-    assert K == len(child_cat_cols)
-    w = blend.weights(child_totals, K)
+    need_seed = (X <= eps) & (target > 0)
+    if need_seed.any():
+        X[need_seed] = target[need_seed]
 
-    for k, col in enumerate(child_cat_cols):
-        local = pd.to_numeric(cdf[col], errors="coerce").fillna(0.0).to_numpy(float)
-        nat_exp = parent_shares[k] * child_totals
-        target  = w * local + (1.0 - w) * nat_exp
-
-        s = X[:, k]
-        need_seed = (s <= eps) & (target > 0)
-        if need_seed.any():
-            X[need_seed, k] = target[need_seed]
-            s = X[:, k]
-
-        good = (s > eps) & np.isfinite(s)
-        f = np.ones_like(s)
-        f[good] = (np.maximum(target[good], 0.0) / s[good]) ** alpha
-        np.clip(f, 1e-6, 1e6, out=f)
-        X[:, k] *= f
+    good = (X > eps) & np.isfinite(X)
+    f = np.ones_like(X)
+    f[good] = (np.maximum(target[good], 0.0) / X[good]) ** alpha
+    np.clip(f, 1e-6, 1e6, out=f)
+    X *= f
 
 
 def downscale_topic(
@@ -249,43 +238,71 @@ def downscale_topic(
     validate_row_tol: float = 2e-4,
     verbose: bool = False
 ) -> pd.DataFrame:
-    """Downscale one TopicSpec from parent -> child."""
-    _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_col, spec)
+    """Downscale one TopicSpec from parent -> child (in-process, sequential)."""
+    kw = _kernel_kw(inner_passes=inner_passes, outer_iters=outer_iters, rake_tol=rake_tol,
+                    rake_max_iter=rake_max_iter, validate_row_tol=validate_row_tol,
+                    verbose=verbose)
+    return downscale_topics_parallel(
+        parent_df, child_df, parent_id_col=parent_id_col,
+        child_parent_id_col=child_parent_id_col, specs=[spec], max_workers=1, n_chunks=1,
+        _log_progress=False, **kw,
+    )[spec.name]
 
-    parent_df = parent_df.copy()
-    child_df  = child_df.copy()
-    parent_df[parent_id_col]      = parent_df[parent_id_col].astype(str).str.strip()
-    child_df[child_parent_id_col] = child_df[child_parent_id_col].astype(str).str.strip()
+
+# ---------------------------------------------------------------------
+# 3b) Parallel engine: (topic x parent-chunk) tasks
+# ---------------------------------------------------------------------
+# Parent groups are independent: each reads only its own child rows and its parent
+# vector and writes only its own rows. A topic is therefore split into contiguous,
+# cost-balanced chunks of parents, and all (topic, chunk) tasks share one process pool.
+# The per-parent arithmetic (_downscale_groups) is the original loop body, unchanged;
+# results are bitwise identical to the sequential loop for any worker/chunk count
+# (tests/test_topic_chunk_equivalence.py, against a frozen copy of the original).
+
+_PARENT_OVERHEAD_ROWS = 16   # chunk balancing: fixed per-parent cost, in "rows"
+
+
+def _kernel_kw(inner_passes: int = 10, outer_iters: int = 2, rake_tol: float = 1e-10,
+               rake_max_iter: int = 50, validate_row_tol: float = 2e-4,
+               verbose: bool = False) -> dict:
+    """Resolve downscale keyword arguments (same names and defaults as downscale_topic)."""
+    return dict(inner_passes=inner_passes, outer_iters=outer_iters, rake_tol=rake_tol,
+                rake_max_iter=rake_max_iter, validate_row_tol=validate_row_tol,
+                verbose=verbose)
+
+
+def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
+    """Downscale a contiguous run of parent groups of one topic.
+
+    Rows of group k are ``starts[k]:starts[k+1]`` of ``L`` (local category counts) and
+    ``t_all`` (row totals); ``P[k]`` is its parent vector (``has_p[k]`` False: no parent
+    row). Returns ``(X, counters)``. Module-level so worker processes can import it.
+    """
+    inner_passes, outer_iters = kw["inner_passes"], kw["outer_iters"]
+    rake_tol, rake_max_iter = kw["rake_tol"], kw["rake_max_iter"]
+    validate_row_tol = kw["validate_row_tol"]
 
     K = len(spec.child_cat_cols)
-    out = pd.DataFrame(index=child_df.index, columns=spec.child_cat_cols, dtype=float)
-
-    parent_map: Dict[object, np.ndarray] = {}
-    for pid, psub in parent_df[[parent_id_col] + spec.parent_cat_cols].groupby(parent_id_col):
-        parent_map[pid] = psub[spec.parent_cat_cols].astype(float).to_numpy().sum(axis=0)
-
+    X_out = np.empty((t_all.size, K))
     parent_sum_0_counter = 0
     diffcouter = 0
     rescaled_counter = 0
     max_rescale_rel = 0.0
-    for pid, cdf in tqdm(child_df.groupby(child_parent_id_col, sort=False, group_keys=False),
-                         disable=not verbose):
+    for k in tqdm(range(len(pids)), total=len(pids), disable=not kw["verbose"]):
+        pid = pids[k]
+        a, b = int(starts[k]), int(starts[k + 1])
 
-        idx = cdf.index
-        p = parent_map.get(pid)
-
-        if p is None or cdf.empty:
-            out.loc[idx, :] = 0.0
+        if not has_p[k]:
+            X_out[a:b, :] = 0.0
             continue
+        p = P[k].copy()
 
-        t = pd.to_numeric(cdf[spec.child_row_total_col], errors="coerce").fillna(0.0).to_numpy(float)
-        if t.size == 0:
-            continue
+        t = t_all[a:b].copy()
 
         Psum = float(np.sum(p))
         if Psum == 0:
             parent_sum_0_counter += 1
-            out.loc[idx, :] = 0.0
+            X_out[a:b, :] = 0.0
             continue
         if Psum < 1e-9:
             raise ValueError(f"[{spec.name}] Parent sum < 1e-9: {Psum}")
@@ -296,7 +313,6 @@ def downscale_topic(
             p[mask_tiny] = 0.0
             if p.sum() > 0:
                 p /= p.sum() / Psum  # rescale so total stays consistent
-
 
         Tsum = float(np.sum(t))
         if not np.isclose(Tsum, Psum, rtol=0, atol=1e-12):
@@ -318,14 +334,17 @@ def downscale_topic(
 
         parent_shares = p / Psum
         zero_cols = parent_shares <= 0
-        X = np.outer(t, parent_shares)
+        nat_exp = np.outer(t, parent_shares)
+        X = nat_exp.copy()
+
+        # Loop-invariant blend target (only X changes between passes):
+        #   target_ik = w_i * local_ik + (1 - w_i) * parent_share_k * t_i
+        w = spec.blend.weights(t, K)
+        target = w[:, None] * L[a:b] + (1.0 - w)[:, None] * nat_exp
 
         for _ in range(outer_iters):
             for _inner in range(inner_passes):
-                _apply_topic_trust_blend(
-                    cdf, X, t, parent_shares, spec.child_cat_cols,
-                    alpha=spec.alpha, blend=spec.blend
-                )
+                _apply_topic_trust_blend(X, target, alpha=spec.alpha)
                 if zero_cols.any():
                     X[:, zero_cols] = 0.0  # ← keep pruned cols at 0
 
@@ -343,8 +362,7 @@ def downscale_topic(
             if zero_cols.any():
                 X[:, zero_cols] = 0.0
 
-
-        out.loc[idx, :] = X
+        X_out[a:b, :] = X
 
         calc_rows = X.sum(axis=1)
         rel = np.abs(calc_rows - t) / np.maximum(t, 1.0)
@@ -372,14 +390,231 @@ def downscale_topic(
                 if not np.allclose(X.sum(axis=0), p, rtol=0.02, atol=0):
                     log.debug("WARNING: rel difference > 0.02")
 
-    # one compact diagnostic summary per topic (DEBUG) instead of per-cell spam
-    log.debug(
-        "%s downscale: %d parents · rescaled %d cells (max Δ %.1e) · "
-        "%d empty-parent · %d cells with >0.01 child-sum drift",
-        getattr(spec, "name", "?"), len(parent_map), rescaled_counter,
-        max_rescale_rel, parent_sum_0_counter, diffcouter,
+    counters = dict(parent_sum_0=parent_sum_0_counter, rescaled=rescaled_counter,
+                    max_rescale_rel=max_rescale_rel, diff=diffcouter)
+    return X_out, counters
+
+
+def _merge_counters(parts: List[dict]) -> dict:
+    """Combine per-chunk diagnostic counters (sums; max for the largest rescale)."""
+    return dict(
+        parent_sum_0=sum(c["parent_sum_0"] for c in parts),
+        rescaled=sum(c["rescaled"] for c in parts),
+        max_rescale_rel=max([0.0] + [c["max_rescale_rel"] for c in parts]),
+        diff=sum(c["diff"] for c in parts),
     )
+
+
+def _local_matrix(child_df: pd.DataFrame, cols: List[str]) -> np.ndarray:
+    return np.column_stack([
+        pd.to_numeric(child_df[c], errors="coerce").fillna(0.0).to_numpy(float)
+        for c in cols
+    ])
+
+
+def _parent_sums(parent_df: pd.DataFrame, cols: List[str], pids_parent: pd.Series) -> Dict[object, np.ndarray]:
+    """Per-parent category totals, identical to the original
+    ``{pid: psub.astype(float).to_numpy().sum(axis=0)
+       for pid, psub in parent_df[cols].groupby(pids_parent)}``.
+
+    Parent ids are normally unique, and the sum over a single row is that row, so
+    single-row parents are read straight from the float matrix; only repeated ids take
+    the original per-group path (same operations on the same sub-frame). This avoids a
+    Python-level loop over every parent group (~2.7 s per topic at 1km -> 100m).
+    """
+    sub = parent_df[cols]
+    keys = pids_parent.to_numpy()
+    dup = pids_parent.duplicated(keep=False).to_numpy()
+    out: Dict[object, np.ndarray] = {}
+    if (~dup).any():
+        vals = sub.loc[~dup].astype(float).to_numpy()
+        for key, row in zip(keys[~dup], vals):
+            out[key] = row.copy()
+    if dup.any():
+        for pid, psub in sub.loc[dup].groupby(pids_parent[dup]):
+            out[pid] = psub.astype(float).to_numpy().sum(axis=0)
     return out
+
+
+def _parent_matrix(pids, parent_map: Dict[object, np.ndarray], K: int):
+    P = np.zeros((len(pids), K))
+    has_p = np.zeros(len(pids), dtype=bool)
+    for i, pid in enumerate(pids):
+        p = parent_map.get(pid)
+        if p is not None:
+            P[i] = p
+            has_p[i] = True
+    return P, has_p
+
+
+def _scatter(OUT: np.ndarray, pos: np.ndarray, X: np.ndarray) -> None:
+    OUT[pos, :] = X
+
+
+def _assert_parallel_safe(specs: List[TopicSpec], child_parent_id_col: str) -> None:
+    """Running topics concurrently on the same input frame is equivalent to running
+    them one after another (writing each topic's results into the frame before the next
+    topic reads it, as the 10km->1km stages used to) only if no topic reads a column an
+    earlier topic writes. Raise if that does not hold, or if topic names repeat."""
+    names = [s.name for s in specs]
+    dups = sorted({n for n in names if names.count(n) > 1})
+    if dups:
+        raise ValueError(f"duplicate topic names in one downscale batch: {dups}")
+    for i, si in enumerate(specs):
+        writes = set(si.child_cat_cols)
+        for sj in specs[i + 1:]:
+            reads = set(sj.child_cat_cols) | {sj.child_row_total_col, child_parent_id_col}
+            overlap = writes & reads
+            if overlap:
+                raise ValueError(
+                    f"topics '{si.name}' and '{sj.name}' cannot run in one parallel batch: "
+                    f"'{sj.name}' reads columns written by '{si.name}': {sorted(overlap)[:3]}"
+                )
+
+
+def _run_tasks(payloads, costs, workers: int, label: str, show_progress: bool):
+    """Yield ``(i, result)`` for every task, strictly in task order.
+
+    In-process for a single worker or task. Otherwise one process pool; tasks are
+    submitted largest-first (better load balance) but consumed in task order, so the
+    error raised is the one the sequential loop would have raised first.
+    """
+    def _progress(it, n):
+        return progress_iter(it, label, total=n) if show_progress else it
+
+    n = len(payloads)
+    if workers <= 1 or n <= 1:
+        for i in _progress(range(n), n):
+            yield i, _downscale_groups(*payloads[i])
+        return
+
+    from concurrent.futures import ProcessPoolExecutor
+
+    from cleancensus.parallel import init_worker_logging, mp_context, worker_logging_initargs
+
+    ex = ProcessPoolExecutor(
+        max_workers=min(workers, n), mp_context=mp_context(),
+        initializer=init_worker_logging, initargs=worker_logging_initargs(),
+    )
+    try:
+        futures = [None] * n
+        for i in sorted(range(n), key=lambda j: -costs[j]):
+            futures[i] = ex.submit(_downscale_groups, *payloads[i])
+        for i in _progress(range(n), n):
+            yield i, futures[i].result()
+    except BaseException:
+        ex.shutdown(wait=False, cancel_futures=True)
+        raise
+    ex.shutdown(wait=True)
+
+
+def downscale_topics_parallel(
+    parent_df: pd.DataFrame,
+    child_df: pd.DataFrame,
+    *,
+    parent_id_col: str,
+    child_parent_id_col: str,
+    specs: List[TopicSpec],
+    max_workers: Optional[int] = None,
+    n_chunks: Optional[int] = None,
+    label: str = "harmonize/downscale",
+    _log_progress: bool = True,
+    **downscale_kw,
+) -> Dict[str, pd.DataFrame]:
+    """Downscale every spec, splitting each topic into chunks of parent groups that run
+    in parallel worker processes.
+
+    Equivalent to calling :func:`downscale_topic` for each spec on the same input frames
+    (bitwise identical results). Workers default to usable CPUs minus 2
+    (:func:`cleancensus.parallel.default_workers`, env ``CLEANCENSUS_MAX_WORKERS``);
+    ``n_chunks`` is the total number of tasks to aim for (default 4 per worker), spread
+    over the topics by cost. Returns ``{spec.name: result frame}``; callers apply the
+    results in their own spec order.
+    """
+    from cleancensus.parallel import (
+        default_workers, describe_workers, group_starts, partition_contiguous,
+    )
+
+    specs = list(specs)
+    _assert_parallel_safe(specs, child_parent_id_col)
+    kw = _kernel_kw(**downscale_kw)
+    workers = default_workers() if max_workers is None else max(1, int(max_workers))
+    if n_chunks is None:
+        n_chunks = 1 if workers == 1 else 4 * workers
+
+    for spec in specs:
+        _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_col, spec)
+
+    # Shared by all topics: parent ids and the child row positions of each parent group,
+    # in the order the sequential loop visited them.
+    pids_parent = parent_df[parent_id_col].astype(str).str.strip()
+    pids_child = child_df[child_parent_id_col].astype(str).str.strip()
+    group_pos = child_df.groupby(pids_child.to_numpy(), sort=False).indices
+    order = list(group_pos.keys())
+    pos_list = [group_pos[k] for k in order]
+    sizes = np.fromiter((len(p) for p in pos_list), dtype=np.int64, count=len(pos_list))
+    n = len(child_df)
+    weights = sizes + _PARENT_OVERHEAD_ROWS
+
+    topic_cost = [n * len(s.child_cat_cols) for s in specs]
+    total_cost = max(sum(topic_cost), 1)
+
+    payloads, costs, owners, positions = [], [], [], []
+    outs, n_parents, parts = {}, {}, {}
+    for ti, spec in enumerate(specs):
+        K = len(spec.child_cat_cols)
+        L_full = _local_matrix(child_df, spec.child_cat_cols)
+        t_full = pd.to_numeric(child_df[spec.child_row_total_col], errors="coerce").fillna(0.0).to_numpy(float)
+        parent_map = _parent_sums(parent_df, spec.parent_cat_cols, pids_parent)
+
+        k_topic = max(1, round(n_chunks * topic_cost[ti] / total_cost))
+        for k0, k1 in partition_contiguous(weights, k_topic):
+            pids = order[k0:k1]
+            pos = np.concatenate(pos_list[k0:k1])
+            P, has_p = _parent_matrix(pids, parent_map, K)
+            payloads.append((spec, pids, group_starts(sizes[k0:k1]),
+                             L_full[pos], t_full[pos], P, has_p, kw))
+            costs.append(float(weights[k0:k1].sum()) * K)
+            owners.append(ti)
+            positions.append(pos)
+        outs[ti] = np.full((n, K), np.nan)
+        n_parents[ti] = len(parent_map)
+        parts[ti] = []
+        del L_full, t_full
+
+    remaining = {ti: owners.count(ti) for ti in range(len(specs))}
+    if _log_progress:
+        log.info(f"{label}: {len(specs)} topic(s), {len(payloads)} task(s), "
+                 f"{len(order):,} parents, {describe_workers(min(workers, max(len(payloads), 1)))}")
+
+    results: Dict[str, pd.DataFrame] = {}
+
+    def _finish(ti):
+        spec = specs[ti]
+        c = _merge_counters(parts[ti])
+        # one compact diagnostic summary per topic (DEBUG) instead of per-cell spam
+        log.debug(
+            "%s downscale: %d parents · rescaled %d cells (max Δ %.1e) · "
+            "%d empty-parent · %d cells with >0.01 child-sum drift",
+            getattr(spec, "name", "?"), n_parents[ti], c["rescaled"],
+            c["max_rescale_rel"], c["parent_sum_0"], c["diff"],
+        )
+        results[spec.name] = pd.DataFrame(outs.pop(ti), index=child_df.index,
+                                          columns=spec.child_cat_cols)
+        if _log_progress and len(specs) > 1:
+            log.info("downscaled topic %s (%d/%d)", spec.name, len(results), len(specs))
+
+    for ti in range(len(specs)):  # topics without any parent group (empty child frame)
+        if remaining[ti] == 0:
+            _finish(ti)
+    for i, (X, counters) in _run_tasks(payloads, costs, workers, label, _log_progress):
+        ti = owners[i]
+        _scatter(outs[ti], positions[i], X)
+        parts[ti].append(counters)
+        remaining[ti] -= 1
+        if remaining[ti] == 0:
+            _finish(ti)
+    return {spec.name: results[spec.name] for spec in specs}
 
 
 # ---------------------------------------------------------------------

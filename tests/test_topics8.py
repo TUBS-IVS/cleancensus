@@ -22,9 +22,10 @@ def test_topics8_uses_original_8_specs():
 
 
 def test_topics8_stage_implemented():
-    """Verify the topics8 stage is registered as implemented in the pipeline."""
+    """Verify the topics8 sub-stages are registered as implemented in the pipeline."""
     from cleancensus.pipeline import REGISTRY
 
-    matches = [s for s in REGISTRY if s.name == "topics8"]
-    assert len(matches) == 1, "topics8 stage not found in REGISTRY"
-    assert matches[0].implemented, "topics8 stage is not marked as implemented"
+    for sub in ("topics8_1km", "topics8_100m"):
+        matches = [s for s in REGISTRY if s.name == sub]
+        assert len(matches) == 1, f"{sub} stage not found in REGISTRY"
+        assert matches[0].implemented, f"{sub} stage is not marked as implemented"

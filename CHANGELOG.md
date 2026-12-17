@@ -13,6 +13,46 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+### Parallel execution, 100 m OOM fix, and raw-data tools
+
+- **Parallel execution and vectorization (byte-identical outputs):**
+  - Topic downscales run as (topic × parent-chunk) tasks on a shared worker pool using
+    available cores minus 2 (`CLEANCENSUS_MAX_WORKERS` sets an upper bound).
+  - The `ages` 1 km → 100 m downscale, `tenure`, and `vacancy` run in parallel.
+  - `merge` and `totals` use vectorized operations.
+  - A dependency scheduler starts each stage when its input stages complete.
+  - All 18 work and output files of a full national run match the baseline SHA-256 hashes.
+  - Frozen reference copies, bitwise equivalence tests, and mutant tests verify this
+    invariant (`tests/reference/`, `tests/test_*_equivalence.py`).
+- **Measured performance** (2026-12-15, Intel i9-14900K, 32 threads, `config_full.toml`):
+  a full national run completes in 14.7 min (mean of 3 runs, range 13.9–15.2 min) vs.
+  504 min on baseline `main`. Total CPU time drops from 512 to 160 CPU-minutes (3.2×
+  less), and peak RAM drops from 58.7 to 45.5 GB mean (max 47.1 GB). Downloading the 480
+  z22data files takes 13 s vs. 177 s. All 18 work and output files matched the baseline
+  SHA-256 hashes in all 3 runs.
+- **Fixed 100 m out-of-memory failure in `merge`:** `build_merged_table` now uses int64
+  cell codes in two streaming passes (previously > 70 GB peak RAM). The 480 z22data files
+  download with 8 parallel requests.
+- **Raw-data download and verification tools:** `tools/download_raw_data.sh` downloads the
+  22 Destatis ZIPs, BKG VG250, and the BBSR RegioStaR workbook. `tools/verify_raw_data.py`
+  validates all raw inputs before a run. The GENESIS 1000A-2027 Gemeinde CSV remains a
+  manual browser export.
+- **`config_full.toml`:** full national configuration (all 14 topics, `tenure`, and
+  `vacancy`).
+- **National age vector fallback:** if `data/raw/national_age_vector.csv` is absent, the
+  `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. If
+  the file exists, the stage uses it unchanged. The fallback requires exactly one
+  "Deutschland" count column and one valid count per age 0–100. Otherwise it stops with
+  an error that names the age. `tools/verify_raw_data.py` runs the same check.
+- **Review round 1 fixes (PR #5):** `--from` windows match `main` again; worker pools
+  honour cgroup CPU quotas, and `CLEANCENSUS_MAX_WORKERS` is a per-pool limit; a stage
+  that fails with a large exception no longer blocks the scheduler; `merge` keeps the
+  dtype of features that cover every cell; split stages read legacy caches;
+  `tools/download_raw_data.sh` exits with status 1 on archive or extraction errors;
+  `tools/verify_root.py` keeps candidate runs out of the reference root.
+- **Download URL updates:** corrected Destatis, VG250, and BBSR download URLs in
+  `README.md` and `docs/RAW_DOWNLOAD.md`.
+
 ### Pipeline polish: unified logging, file-name registry, banner
 
 - Central `cleancensus/logsetup.py`: stdlib logging with a colorized formatter
