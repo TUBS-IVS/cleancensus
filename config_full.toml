@@ -1,0 +1,38 @@
+# Full-scope national run: raw z22data/Destatis -> final product.
+# Based on config_tier1_2.toml, widened from tiers [1,2] (9 topics) to the whole
+# catalog (14 topics) plus both derived column sets.
+#
+#   bash tools/download_raw_data.sh            # raw inputs (GENESIS CSV is manual)
+#   python tools/verify_raw_data.py            # check them before a long run
+#   uv run cleancensus --config config_full.toml --dry-run
+#   uv run cleancensus --config config_full.toml
+#
+# Resumable: every producer stage caches its artifact in data/work/ and is
+# skipped on re-run. Use --from <stage> to restart mid-chain, --force to redo.
+
+[data]
+version_tag = "v3_full"
+
+[harmonize]
+topics = "all"           # all 14 catalog topics (tiers 1+2+3)
+derived_tenure  = true   # owner/renter households from Eigentuemerquote
+derived_vacancy = true   # occupied/vacant dwellings from Leerstandsquote
+                         # (universe A anchor, ~3% below the official B rate)
+
+[scope]
+mode = "national"
+
+[run]
+sanity = "fail"          # abort on any invariant violation
+write_manifest = true
+
+[stages]
+merge     = true         # downloads 480 z22data parquets into data/raw/z22/
+totals    = true
+ages      = true
+gemeinde  = true         # needs data/raw/vg250/DE_VG250.gpkg
+gender    = true         # needs data/raw/genesis/1000A-2027_...gemeinden.csv
+topics8   = true
+aggs      = true
+regiostar = true         # needs data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx
+extend    = true

@@ -23,8 +23,9 @@ def test_dry_run_lists_all_stages_and_exits_zero(tmp_path):
     assert main(["--config", str(cfg_path), "--dry-run"]) == 0
     # ...and the plan lists every stage.
     names = {s["name"] for s in plan(load_config(str(cfg_path)))}
-    for name in ("merge", "totals", "ages", "gemeinde", "gender", "topics8",
-                 "aggs", "regiostar", "extend", "tenure", "sanity"):
+    for name in ("merge", "totals", "ages_1km", "ages_100m", "gemeinde", "topics8_1km",
+                 "gender", "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m",
+                 "tenure", "sanity"):
         assert name in names
 
 
