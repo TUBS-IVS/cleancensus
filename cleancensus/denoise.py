@@ -1,13 +1,16 @@
-"""Census denoising: field registry and noise table.
+"""Census denoising: field registry, noise table, local profile and features.
 
 The Zensus 2022 grid counts are published after a small random shift.  This
-module lists the grid fields that take part (the registry) and gives the exact
-probability table "published value given true value" of the noise model.
+module lists the grid fields that take part (the registry), gives the exact
+probability table "published value given true value" of the noise model, and
+turns the published values of a cell into standardised features: the deviation
+from what the surroundings of the cell let one expect.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from math import erf, sqrt
+from typing import Sequence
 
 import numpy as np
 
@@ -180,3 +183,137 @@ def published_given_true(noise: Noise) -> np.ndarray:
             if pub < noise.gauss_from:
                 table[pub, true] += p
     return table
+
+
+def _counts(values: np.ndarray) -> np.ndarray:
+    """float64 copy in which unpublished (NaN) counts are 0."""
+    return np.nan_to_num(np.array(values, dtype=np.float64), copy=False)
+
+
+def _sums_3x3(counts: np.ndarray, pop: np.ndarray, km: np.ndarray,
+              squares: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Counts and inhabitants summed over the 3x3 km around each of ``squares``.
+
+    ``squares`` are rows of ``km``; the sum includes the square itself, and
+    squares that are not in ``km`` count as zero.  Only the requested squares
+    are summed, so a block of cells pays for its own squares, not for all.
+    """
+    # One integer key per square, with an empty margin of one km so that a
+    # neighbour beyond the edge never gets the key of another square.
+    km = np.asarray(km, dtype=np.int64)
+    offset = km - km.min(axis=0) + 1
+    width = int(offset[:, 1].max()) + 2
+    key = offset[:, 0] * width + offset[:, 1]
+    order = np.argsort(key)
+    sorted_key = key[order]
+
+    sums = np.zeros((len(squares), counts.shape[1]))
+    pop_sums = np.zeros(len(squares))
+    for east in (-1, 0, 1):
+        for north in (-1, 0, 1):
+            wanted = key[squares] + east * width + north
+            at = np.minimum(np.searchsorted(sorted_key, wanted), len(key) - 1)
+            hit = np.flatnonzero(sorted_key[at] == wanted)
+            rows = order[at[hit]]
+            sums[hit] += _counts(counts[rows])
+            pop_sums[hit] += _counts(pop[rows])
+    return sums, pop_sums
+
+
+def local_profile(own: np.ndarray, pop: np.ndarray, parent: np.ndarray,
+                  parent_counts: np.ndarray, parent_pop: np.ndarray,
+                  parent_km: np.ndarray, national: np.ndarray, *,
+                  weight_km: float = 60.0, weight_area: float = 300.0) -> np.ndarray:
+    """Expected count per inhabitant of each cell, shape (n, K), without the cell itself.
+
+    The share in the rest of the km square is shrunk towards the share in the
+    rest of its 3x3 km area (worth ``weight_km`` inhabitants), and that one
+    towards the ``national`` share (``weight_area`` inhabitants).
+
+    ``own`` and ``pop`` are the published counts and inhabitants of n cells,
+    ``parent`` is the row of their km square in ``parent_counts``,
+    ``parent_pop`` and ``parent_km`` (integer east, north in km).
+    """
+    parent = np.asarray(parent)
+    if (parent < 0).any():
+        raise ValueError("local_profile: every cell needs a km square (parent >= 0)")
+    own, pop = _counts(own), _counts(pop)
+    parent_counts, parent_pop = np.asarray(parent_counts), np.asarray(parent_pop)
+
+    def share_of_rest(total, total_pop, prior, weight):
+        # The cell's own values are subtracted because the profile predicts
+        # them: left in, a cell's own noise would enter its expected value and
+        # the regression would learn to reproduce the noise it has to remove.
+        # The published totals carry their own noise, so a rest can fall below 0.
+        total -= own
+        np.maximum(total, 0, out=total)
+        total += weight * prior
+        total /= (np.maximum(total_pop - pop, 0) + weight)[:, None]
+        return total
+
+    squares, row = np.unique(parent, return_inverse=True)
+    sums, pop_sums = _sums_3x3(parent_counts, parent_pop, parent_km, squares)
+    area = share_of_rest(sums[row], pop_sums[row], np.asarray(national), weight_area)
+    return share_of_rest(_counts(parent_counts[parent]), _counts(parent_pop[parent]),
+                         area, weight_km)
+
+
+@dataclass(frozen=True)
+class Features:
+    """Standardised inputs of the regressions for n cells.
+
+    ``z`` (n, F) holds the count fields, the averages, their missing flags, the
+    size features and a column of ones, named by ``names``.  ``expected`` and
+    ``scale`` (n, K) undo the standardisation of the count fields.
+    """
+
+    names: tuple[str, ...]
+    z: np.ndarray
+    expected: np.ndarray
+    scale: np.ndarray
+    pop: np.ndarray
+    target_columns: np.ndarray  # columns of the target fields in z
+
+
+def build_features(own: np.ndarray, averages: np.ndarray, parent_averages: np.ndarray,
+                   pop: np.ndarray, profile: np.ndarray, parent_pop_of_cell: np.ndarray,
+                   noise: Noise, *, targets: Sequence[int] | None = None) -> Features:
+    """Standardise the published values of n cells against their local profile.
+
+    ``averages`` and ``parent_averages`` are the published averages of the cell
+    and of its km square.  ``targets`` are the columns of the target fields in
+    ``own``; by default the positions of TARGETS for the full registry, else all.
+    """
+    own, pop = _counts(own), _counts(pop)
+    n, k = own.shape
+    full = k == len(COUNT_FIELDS)
+    if targets is None:
+        targets = [COUNT_FIELDS.index(t) for t in TARGETS] if full else range(k)
+    target_columns = np.array(targets, dtype=np.int64)
+
+    expected = pop[:, None] * profile
+    scale = np.sqrt(noise.variance + expected)
+    difference = np.asarray(averages, dtype=np.float64) - parent_averages
+    missing = np.isnan(difference)
+    difference = np.where(missing, 0.0, np.clip(difference, -60, 60))
+    z = np.concatenate([
+        ((own - expected) / scale).astype(np.float32),
+        difference.astype(np.float32),
+        missing.astype(np.float32),
+        # Published populations start at 3; the floor only keeps the log finite.
+        np.log(np.maximum(pop, 1.0)).astype(np.float32)[:, None],
+        np.log1p(_counts(parent_pop_of_cell)).astype(np.float32)[:, None],
+        (30 * profile[:, target_columns]).astype(np.float32),
+        np.ones((n, 1), dtype=np.float32),
+    ], axis=1)
+
+    count_names = [f.base for f in COUNT_FIELDS] if full else [f"count_{i}" for i in range(k)]
+    n_averages = difference.shape[1]
+    average_names = (list(AVERAGE_FIELDS) if n_averages == len(AVERAGE_FIELDS)
+                     else [f"average_{i}" for i in range(n_averages)])
+    names = (
+        count_names + average_names + [f"{a}_missing" for a in average_names]
+        + ["log_population", "log1p_population_1km"]
+        + [f"{count_names[c]}_profile_x30" for c in target_columns] + ["constant"]
+    )
+    return Features(tuple(names), z, expected, scale, pop, target_columns)
