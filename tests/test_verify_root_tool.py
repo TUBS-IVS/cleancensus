@@ -78,7 +78,8 @@ def test_link_to_a_path_an_enabled_stage_writes_is_refused(tmp_path, golden, sta
     assert _tree_hashes(golden) == before
 
 
-@pytest.mark.parametrize("rel", ["outputs/.stage_timings.json", "work/unknown_file.parquet",
+@pytest.mark.parametrize("rel", ["outputs/.stage_timings.json",
+                                 "outputs/person_household_conflicts_v3_full.parquet", "work/unknown_file.parquet",
                                  "raw/genesis/table.csv"])
 def test_links_the_tool_cannot_prove_safe_are_refused(tmp_path, golden, rel):
     with pytest.raises(SystemExit):

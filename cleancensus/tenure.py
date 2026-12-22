@@ -1,8 +1,14 @@
 """Derive and harmonize household tenure (owner/renter) as a synthetic 2-category
 topic from the Eigentuemerquote ratio, anchored to the harmonized household totals.
 
-Port of tenure_v3.py, parameterized by Config instead of module constants.
-Numerics are IDENTICAL to the legacy script.
+Universe: the quote is the share of owner-occupied dwellings among the occupied dwellings in
+residential buildings, without dormitories and homes. Where a cell has clearly more households
+than dwellings in the rooms table, the households beyond that count are taken out before the
+quote is applied, at 1 km and at 100 m, and are added to the renters at the end. Reasons,
+assumptions and national size: docs/METHOD.md, "Households beyond the rooms table".
+
+Port of tenure_v3.py, parameterized by Config instead of module constants. Squares without
+such households, in 10 km groups without them, get the numbers of the legacy script.
 
 In the new pipeline, tenure extends the SAME version files (cfg.out_1 / cfg.out_100)
 rather than writing separate v3 outputs.
@@ -14,6 +20,7 @@ rather than writing separate v3 outputs.
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -23,6 +30,7 @@ from cleancensus.harmonization import (
 )
 from cleancensus.logsetup import get_logger
 from cleancensus.stages import DOWNSCALE_KW
+from cleancensus.vacancy import DWG_ADJ_100
 
 log = get_logger("tenure")
 
@@ -31,6 +39,8 @@ QUOTE_1 = "Eigentuemerquote_Eigentuemerquote_1km-Gitter"
 QUOTE_100 = "Eigentuemerquote_Eigentuemerquote_100m-Gitter"
 HH_ADJ_1 = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_1km-Gitter_adj"
 HH_ADJ_100 = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Gitter_adj"
+HH_100, DWG_100 = HH_ADJ_100.removesuffix("_adj"), DWG_ADJ_100.removesuffix("_adj")
+COUNT_COLS = [HH_ADJ_100, DWG_ADJ_100, HH_100, DWG_100]
 OWN_1, RENT_1 = "EigentuemerHH_Tenure_1km-Gitter", "MieterHH_Tenure_1km-Gitter"
 OWN_100, RENT_100 = "EigentuemerHH_Tenure_100m-Gitter", "MieterHH_Tenure_100m-Gitter"
 
@@ -43,12 +53,48 @@ SPEC = TopicSpec(
     blend=BLEND_STD,
 )
 
+# Households a cell must have beyond its dwellings before the rule applies. Smaller differences
+# are noise: the published counts are perturbed, and counts below 3 are not published.
+MIN_HH_BEYOND = 10.0
+_INSIDE = "_households_in_dwellings"
 
-def build_parent_tenure(df1: pd.DataFrame) -> pd.DataFrame:
+
+def households_beyond_dwellings(cells: pd.DataFrame) -> pd.Series:
+    """Harmonized households beyond the dwellings of the rooms table, 0 below MIN_HH_BEYOND.
+
+    The published counts must show the difference, too: scaling to the 1 km total alone can
+    create one in a cell without any. Needs COUNT_COLS.
+    """
+    counts = cells[COUNT_COLS].apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    beyond = counts[HH_ADJ_100] - counts[DWG_ADJ_100]
+    published = counts[HH_100] - counts[DWG_100]
+    return beyond.where((beyond >= MIN_HH_BEYOND) & (published >= MIN_HH_BEYOND), 0.0)
+
+
+def _inside_by_square(cells: pd.DataFrame) -> pd.Series:
+    """Households within the rooms table by 1km square, for the squares with others beyond it."""
+    cells = cells[~cells["is_orphan"].astype(bool)]
+    beyond = households_beyond_dwellings(cells)
+    pids = cells["GITTER_ID_1km"]
+    mixed = pids.isin(set(pids[beyond > 0]))
+    total = pd.to_numeric(cells[HH_ADJ_100], errors="coerce").fillna(0.0)
+    dwellings = pd.to_numeric(cells[DWG_ADJ_100], errors="coerce").fillna(0.0)
+    inside = total.where(beyond == 0, dwellings.astype(total.dtype))
+    return inside[mixed].astype(float).groupby(pids[mixed]).sum()
+
+
+def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None) -> pd.DataFrame:
     """Derive owner/renter counts at 1km. Missing quotes (==0) with households get
-    the HH-weighted mean quote of their 10km group (national mean as last resort)."""
+    the HH-weighted mean quote of their 10km group (national mean as last resort).
+
+    ``inside``: households within the rooms table, indexed by GITTER_ID_1km, for the squares
+    that also have households beyond it. The quote and its means use only these."""
     q = pd.to_numeric(df1[QUOTE_1], errors="coerce").fillna(0.0).clip(0.0, 100.0)
-    hh = pd.to_numeric(df1[HH_ADJ_1], errors="coerce").fillna(0.0)
+    total = pd.to_numeric(df1[HH_ADJ_1], errors="coerce").fillna(0.0)
+    hh = total
+    if inside is not None:
+        known = df1["GITTER_ID_1km"].map(inside)
+        hh = total.where(known.isna(), known.astype(total.dtype))
 
     missing = (q <= 0) & (hh > 0)
     have = (q > 0) & (hh > 0)
@@ -71,7 +117,68 @@ def build_parent_tenure(df1: pd.DataFrame) -> pd.DataFrame:
     )
 
     df1[OWN_1] = (q_eff / 100.0 * hh).astype(np.float32)
-    df1[RENT_1] = (hh - df1[OWN_1]).clip(lower=0).astype(np.float32)
+    df1[RENT_1] = (total - df1[OWN_1]).clip(lower=0).astype(np.float32)
+    return df1
+
+
+def _add_tenure(df1: pd.DataFrame, df100: pd.DataFrame, inside: pd.Series) -> pd.DataFrame:
+    """Add the tenure columns to both frames (df100 in place) and return the 1km frame.
+
+    df100 needs GITTER_ID_1km, is_orphan, QUOTE_100 and COUNT_COLS. ``inside`` is
+    _inside_by_square of all cells, also in subset mode: df1 holds all squares there.
+    """
+    df100["is_orphan"] = df100["is_orphan"] | ~df100["GITTER_ID_1km"].isin(
+        set(df1["GITTER_ID_1km"]))
+    ok = ~df100["is_orphan"]
+    q = pd.to_numeric(df100[QUOTE_100], errors="coerce").fillna(0.0).clip(0.0, 100.0)
+    total = pd.to_numeric(df100[HH_ADJ_100], errors="coerce").fillna(0.0)
+    dwellings = pd.to_numeric(df100[DWG_ADJ_100], errors="coerce").fillna(0.0)
+    beyond = households_beyond_dwellings(df100)
+    hh = total.where(beyond == 0, dwellings.astype(total.dtype))
+    df100[_INSIDE] = hh
+    log.info(
+        f"cells with households beyond the rooms table={int((beyond > 0).sum()):,} "
+        f"| these households (set to renters)={beyond.sum():,.0f} of {total.sum():,.0f}"
+    )
+    df1 = build_parent_tenure(df1, inside)
+
+    sig = q > 0
+    log.info(
+        f"inhabited={int((hh > 0).sum()):,} "
+        f"| local signal={int((sig & (hh > 0)).sum()):,} "
+        f"| no signal (parent-share fill)={int(((~sig) & (hh > 0)).sum()):,}"
+    )
+    df100[OWN_100] = np.where(sig, q / 100.0 * hh, 0.0).astype(np.float32)
+    df100[RENT_100] = np.where(sig, (hh - df100[OWN_100]).clip(lower=0), 0.0).astype(np.float32)
+
+    # The downscale sees only the households within the rooms table, at both levels.
+    spec = replace(SPEC, child_row_total_col=_INSIDE)
+    df100_ok = df100.loc[ok].copy()
+    df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
+    known = df1_ok["GITTER_ID_1km"].map(inside)
+    df1_ok[RENT_1] = df1_ok[RENT_1].where(
+        known.isna(), (known - df1_ok[OWN_1]).clip(lower=0))
+    res = downscale_topics_parallel(
+        parent_df=df1_ok,
+        child_df=df100_ok,
+        parent_id_col="GITTER_ID_1km",
+        child_parent_id_col="GITTER_ID_1km",
+        specs=[spec],
+        label="tenure/downscale",
+        **DOWNSCALE_KW,
+    )[spec.name]
+    for c in spec.child_cat_cols:
+        df100.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
+
+    impute_orphan_rows_100m(
+        df=df100,
+        specs=[spec],
+        orphan_flag_col="is_orphan",
+        dtype_out=np.float32,
+        verbose=True,
+    )
+    df100[RENT_100] = (df100[RENT_100] + beyond).astype(np.float32)
+    df100.drop(columns=_INSIDE, inplace=True)
     return df1
 
 
@@ -83,72 +190,34 @@ def run_tenure(cfg) -> None:
       - National mode: streams cfg.out_100 -> .tmp.parquet, then replaces in place.
       - Subset mode:   reads/mutates/overwrites the _SUBSET.parquet frame.
     """
-    # --- 1km ---
     df1 = pd.read_parquet(cfg.out_1)
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
-    df1 = build_parent_tenure(df1)
-    df1.to_parquet(cfg.out_1, index=False)
-    log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
-    # --- 100m ---
     if cfg.mode == "subset":
         subset_path = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
         # The SUBSET parquet only has the topic columns written by stage_b.
-        # QUOTE_100 and HH_ADJ_100 live in the original path_100; read them from there
+        # The columns read below live in the original path_100; read them from there
         # and align by row order (both are already filtered to the same parent set).
         df100 = pd.read_parquet(subset_path).reset_index(drop=True)
         df100["GITTER_ID_1km"] = df100["GITTER_ID_1km"].astype(str).str.strip()
         df100["is_orphan"] = df100["is_orphan"].astype(bool)
 
-        # QUOTE_100 and HH_ADJ_100 are not in the SUBSET parquet (stage_b only writes
-        # the topic columns it processed). Read them from the original path_100,
-        # filtered to the same parent set.
         # Row order is preserved: stage_b filtered path_100 to these parents in
         # parquet scan order; we replicate the same filter here.
+        source_cols = [QUOTE_100, *COUNT_COLS]
         p_1km_sub = set(df100["GITTER_ID_1km"].unique())
-        df_src = pd.read_parquet(cfg.resolved_path_100, columns=["GITTER_ID_1km", QUOTE_100, HH_ADJ_100])
+        df_src = pd.read_parquet(
+            cfg.resolved_path_100, columns=["GITTER_ID_1km", "is_orphan", *source_cols])
         df_src["GITTER_ID_1km"] = df_src["GITTER_ID_1km"].astype(str).str.strip()
+        inside = _inside_by_square(df_src)
         df_src = df_src[df_src["GITTER_ID_1km"].isin(p_1km_sub)].reset_index(drop=True)
         # Align by position (same scan order as stage_b)
-        df100[QUOTE_100] = df_src[QUOTE_100].values
-        df100[HH_ADJ_100] = df_src[HH_ADJ_100].values
+        for c in source_cols:
+            df100[c] = df_src[c].values
 
-        q = pd.to_numeric(df100[QUOTE_100], errors="coerce").fillna(0.0).clip(0.0, 100.0)
-        hh = pd.to_numeric(df100[HH_ADJ_100], errors="coerce").fillna(0.0)
-        sig = q > 0
-        n_nosig = int(((~sig) & (hh > 0)).sum())
-        log.info(
-            f"inhabited={int((hh > 0).sum()):,} "
-            f"| local signal={int((sig & (hh > 0)).sum()):,} "
-            f"| no signal (parent-share fill)={n_nosig:,}"
-        )
-        df100[OWN_100] = np.where(sig, q / 100.0 * hh, 0.0).astype(np.float32)
-        df100[RENT_100] = np.where(sig, (hh - df100[OWN_100]).clip(lower=0), 0.0).astype(np.float32)
-
-        p_1km = set(df1["GITTER_ID_1km"].unique())
-        df100["is_orphan"] = df100["is_orphan"] | ~df100["GITTER_ID_1km"].isin(p_1km)
-        df100_ok = df100.loc[~df100["is_orphan"]].copy()
-        df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
-
-        res = downscale_topics_parallel(
-            parent_df=df1_ok,
-            child_df=df100_ok,
-            parent_id_col="GITTER_ID_1km",
-            child_parent_id_col="GITTER_ID_1km",
-            specs=[SPEC],
-            label="tenure/downscale",
-            **DOWNSCALE_KW,
-        )[SPEC.name]
-        for c in SPEC.child_cat_cols:
-            df100.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
-
-        impute_orphan_rows_100m(
-            df=df100,
-            specs=[SPEC],
-            orphan_flag_col="is_orphan",
-            dtype_out=np.float32,
-            verbose=True,
-        )
+        df1 = _add_tenure(df1, df100, inside)
+        df1.to_parquet(cfg.out_1, index=False)
+        log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
         df100.to_parquet(subset_path, index=False)
         log.info(f"wrote subset {subset_path} (+2 cols, {len(df100):,} rows)")
         return
@@ -158,47 +227,14 @@ def run_tenure(cfg) -> None:
     import pyarrow.dataset as ds
     import pyarrow.parquet as pq
 
-    cols = ["GITTER_ID_1km", "is_orphan", QUOTE_100, HH_ADJ_100]
+    cols = ["GITTER_ID_1km", "is_orphan", QUOTE_100, *COUNT_COLS]
     df100 = pd.read_parquet(cfg.out_100, columns=cols).reset_index(drop=True)
     df100["GITTER_ID_1km"] = df100["GITTER_ID_1km"].astype(str).str.strip()
     df100["is_orphan"] = df100["is_orphan"].astype(bool)
 
-    q = pd.to_numeric(df100[QUOTE_100], errors="coerce").fillna(0.0).clip(0.0, 100.0)
-    hh = pd.to_numeric(df100[HH_ADJ_100], errors="coerce").fillna(0.0)
-    sig = q > 0
-    n_nosig = int(((~sig) & (hh > 0)).sum())
-    log.info(
-        f"inhabited={int((hh > 0).sum()):,} "
-        f"| local signal={int((sig & (hh > 0)).sum()):,} "
-        f"| no signal (parent-share fill)={n_nosig:,}"
-    )
-    df100[OWN_100] = np.where(sig, q / 100.0 * hh, 0.0).astype(np.float32)
-    df100[RENT_100] = np.where(sig, (hh - df100[OWN_100]).clip(lower=0), 0.0).astype(np.float32)
-
-    p_1km = set(df1["GITTER_ID_1km"].unique())
-    df100["is_orphan"] = df100["is_orphan"] | ~df100["GITTER_ID_1km"].isin(p_1km)
-    df100_ok = df100.loc[~df100["is_orphan"]].copy()
-    df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
-
-    res = downscale_topics_parallel(
-        parent_df=df1_ok,
-        child_df=df100_ok,
-        parent_id_col="GITTER_ID_1km",
-        child_parent_id_col="GITTER_ID_1km",
-        specs=[SPEC],
-        label="tenure/downscale",
-        **DOWNSCALE_KW,
-    )[SPEC.name]
-    for c in SPEC.child_cat_cols:
-        df100.loc[df100_ok.index, c] = res[c].values.astype(np.float32)
-
-    impute_orphan_rows_100m(
-        df=df100,
-        specs=[SPEC],
-        orphan_flag_col="is_orphan",
-        dtype_out=np.float32,
-        verbose=True,
-    )
+    df1 = _add_tenure(df1, df100, _inside_by_square(df100))
+    df1.to_parquet(cfg.out_1, index=False)
+    log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
     tmp_path = cfg.out_100.with_suffix(".tmp.parquet")
@@ -256,10 +292,17 @@ def check_tenure(cfg) -> int:
     senior_col = (
         "Insgesamt_Haushalte_Seniorenstatus_eines_privaten_Haushalts_100m-Gitter_adj"
     )
-    df = pd.read_parquet(
-        path_100,
-        columns=[OWN_100, RENT_100, HH_ADJ_100, senior_col, "is_orphan"],
-    )
+    import pyarrow.parquet as pq
+
+    rerun = "an output of an older version needs --from extend --force"
+    available = set(pq.ParquetFile(path_100).schema_arrow.names)
+    columns = [OWN_100, RENT_100, *COUNT_COLS, "is_orphan"]
+    missing = sorted(set(columns) - available)
+    if missing:
+        chk("tenure columns present", False, f"missing: {missing}; {rerun}")
+        return fail
+    has_senior = senior_col in available     # only with the topic HH_Seniorenstatus
+    df = pd.read_parquet(path_100, columns=columns + [senior_col] * has_senior)
 
     s = df[OWN_100] + df[RENT_100]
     d = (s - df[HH_ADJ_100]).abs()
@@ -269,21 +312,33 @@ def check_tenure(cfg) -> int:
         f"max|d|={d.max():.4f} cells>0.5={(d > 0.5).sum()}",
     )
 
-    # Seniorenstatus check: hard on non-orphan cells, info-only on orphan cells
-    is_orphan = df["is_orphan"].astype(bool)
-    d2_all = (s - df[senior_col]).abs()
-    d2_nonorphan = d2_all[~is_orphan]
-    n_orphan_dev = int((d2_all[is_orphan] > 0.5).sum())
-    if n_orphan_dev:
-        log.info(
-            f"[INFO] orphan cells with |owner+renter - Seniorenstatus_adj| > 0.5: "
-            f"{n_orphan_dev} (benign artifact, not counted as failure)"
-        )
+    beyond = households_beyond_dwellings(df) > 0
+    excess = (df[OWN_100] - df[DWG_ADJ_100].fillna(0.0))[beyond]
+    above = int((excess > 0.5).sum())
     chk(
-        "owner+renter == Seniorenstatus_adj (non-orphan)",
-        int((d2_nonorphan > 0.5).sum()) == 0,
-        f"max|d|={d2_nonorphan.max():.4f}",
+        "owner households <= dwellings where households go beyond the rooms table",
+        above == 0,
+        f"cells={int(beyond.sum()):,} above={above}" + (f"; {rerun}" if above else ""),
     )
+
+    # Seniorenstatus check: hard on non-orphan cells, info-only on orphan cells
+    if has_senior:
+        is_orphan = df["is_orphan"].astype(bool)
+        d2_all = (s - df[senior_col]).abs()
+        d2_nonorphan = d2_all[~is_orphan]
+        n_orphan_dev = int((d2_all[is_orphan] > 0.5).sum())
+        if n_orphan_dev:
+            log.info(
+                f"[INFO] orphan cells with |owner+renter - Seniorenstatus_adj| > 0.5: "
+                f"{n_orphan_dev} (benign artifact, not counted as failure)"
+            )
+        chk(
+            "owner+renter == Seniorenstatus_adj (non-orphan)",
+            int((d2_nonorphan > 0.5).sum()) == 0,
+            f"max|d|={d2_nonorphan.max():.4f}",
+        )
+    else:
+        log.info("[INFO] Seniorenstatus comparison left out: HH_Seniorenstatus is not in the run")
 
     if cfg.mode == "national":
         rate = float(df[OWN_100].sum() / max(df[HH_ADJ_100].sum(), 1e-9))

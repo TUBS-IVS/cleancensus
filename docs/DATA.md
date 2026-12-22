@@ -166,7 +166,31 @@ Two columns are added to both the 1 km and 100 m output files:
 | `EigentuemerHH_Tenure_100m-Gitter` | 100 m | Estimated number of owner-occupier households |
 | `MieterHH_Tenure_100m-Gitter` | 100 m | Estimated number of renter households |
 
-Values are stored as `float32`.
+Values are stored as `float32`. Households beyond the dwellings of the rooms table count as renters,
+see [METHOD.md](METHOD.md#households-beyond-the-rooms-table).
+
+### Unpublished household counts
+
+| Column | Level | Description |
+|---|---|---|
+| `hh_count_unpublished_100m-Gitter` | 100 m | bool; the cell has residents (`POP_TOTAL_100m_adj` > 0), but the census publishes no household count for it |
+
+The `extend` stage writes it. See the caveat [below](#fillna0-and-disclosure-suppression).
+
+### Contradictions between persons and household sizes
+
+The `sanity` stage writes `person_household_conflicts_<version_tag>.parquet` (subset runs:
+`..._SUBSET.parquet`) next to the outputs: the 100 m cells whose persons do not fit their households by
+size, by more than 0.5 persons. It is a report and never fails a run, because the published counts are
+perturbed and many small contradictions are expected.
+
+| Column | Description |
+|---|---|
+| `persons`, `households` | harmonized totals of the cell |
+| `households_published` | household count as published |
+| `persons_needed` | persons that the household sizes need; 6 for a household of 6 and more |
+| `missing_persons` | `persons_needed` above `persons` |
+| `surplus_persons` | `persons` above `persons_needed`, only in cells with less than half a household of 6 and more; residents outside private households count here too |
 
 ### Vacancy columns (when `derived_vacancy = true`)
 
@@ -215,6 +239,17 @@ Downstream models must treat zero as "missing or true zero" rather than "definit
 The official table writes "–" for "exactly zero or changed to zero", so a true zero and a value
 changed by the release are not distinguishable in the source. Topics that are not harmonized keep
 these zeros: a cell can report buildings and no building type. Only a harmonized topic closes the gap.
+
+For the household total the two can be told apart as far as the census allows. It publishes no
+household count below 3 and leaves such cells out of the household tables (554,938 cells with
+3.0 M residents in the 100 m tables). `hh_count_unpublished_100m-Gitter` marks these cells; a household
+count of 0 without the mark is a cell without residents, with one exception: if a cell has a published
+count but its 1 km square has none, the scaling sets the cell to 0 (734 cells with 2,236 households in
+the published tables). Those with residents are in the conflict report, with `households_published`
+above 0 and `households` 0. The mark is about the published count: the harmonized `_adj` count of a marked cell is
+mostly 0, but above 0 where no cell of the 1 km square has a published count, because the total of
+the square is then split equally over its cells. In a marked cell with many residents it is
+more likely that nobody lives in a private household (institutions); the census does not tell.
 
 The `Eigentuemerquote` column is an exception: it is **never published as 0** for inhabited
 cells. A zero `Eigentuemerquote` therefore unambiguously means the value is missing.
