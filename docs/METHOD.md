@@ -225,6 +225,22 @@ As a last resort (no cells in the group have a quote), the national HH-weighted 
 In the validated national run: 12,086 cells were filled from the 10 km group mean, 9 from the
 national mean.
 
+### Households outside of dwellings
+
+The quote is the share of owner-occupied dwellings among the occupied dwellings in residential
+buildings, without dormitories and homes. It says nothing about households outside of these dwellings.
+A 100 m cell with at least 10 more households than dwellings (rooms table,
+`Insgesamt_Wohnungen_Wohnungen_nach_Zahl_der_Raeume_*_adj`) is treated in three steps:
+
+1. The households beyond the dwellings are taken out of the cell and of its 1 km square.
+2. Quote, group means and downscaling use only the remaining households, at both levels. Capping
+   the 100 m cells alone would push the owners of the 1 km square into other cells.
+3. The households taken out are added to the renters.
+
+ASSUMPTION: households outside of dwellings rent; no census table gives their tenure. The rooms table
+also counts vacant dwellings and dwellings in non-residential buildings, so the rule corrects too
+little rather than too much. The threshold of 10 keeps perturbed and unpublished small counts out.
+
 ### 100 m downscaling
 
 The two tenure columns at 100 m are derived from the 100 m `Eigentuemerquote` where
