@@ -356,6 +356,8 @@ def shared_groups(own: np.ndarray, pop: np.ndarray, units: Sequence[str],
     included, so such a field would hand the target its own noise.  Equal values
     also occur by chance, about as often as values that differ by one.  What
     exceeds that is the share of cells in which both count the same group.
+    Only fields of the same unit are compared, although households, dwellings and
+    buildings can be the same group too (docs/METHOD.md, Known limits).
     ``targets`` and the result are column positions of ``own``; targets without
     such a field do not appear.
     """

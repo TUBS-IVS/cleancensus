@@ -16,7 +16,7 @@
 - `Durchschnittsalter_Durchschnittsalter` und `DurchschnHHGroesse_Durchschn_Haushaltsgroesse` sind nie Eingang der Schätzung. Am Durchschnittsalter wird gemessen, die Haushaltsgröße dient nur der Stimmigkeitsprüfung (Entwurf, Abschnitt 2).
 - Ein Zielfeld ist nie sein eigener Eingang.
 - Gleiche Eingaben und gleicher Startwert ergeben dasselbe Ergebnis, unabhängig von der Prozesszahl.
-- Rohspalten in den Ausgabedateien bleiben Rohwerte. Entrauschte Werte wirken nur über `AGE_*`, `M_AGE_*`, `F_AGE_*`, die Haushaltsgrößen und die `_adj`-Haushaltszahlen.
+- Die veröffentlichten Alterstabellen und Haushaltszahlen in den Ausgabedateien bleiben Rohwerte. Entrauschte Werte wirken über die Altersspalten und die Spalten aller Haushaltstabellen, Eigentum/Miete eingeschlossen (vollständige Liste: `docs/METHOD.md`, Abschnitt 7, Schritt 7).
 - Code, Tests, Logmeldungen und Commit-Texte englisch. Keine Zwischendateien im Repo-Wurzelordner.
 - Rauschmodell: Standardabweichung 1,385, höchstens ±4, Varianz `sd² + 1/12`, exakte Tabelle für veröffentlichte Werte 0 bis 8, wahre Werte 0 bis 24.
 - Commits nur lokal auf dem Branch des eigenen Arbeitsbaums. Kein Push ohne Freigabe.

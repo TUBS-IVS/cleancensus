@@ -276,6 +276,15 @@ def test_row_order_does_not_matter(small_pipeline):
     assert_close(shuffled.loc[in_order.index, AGE_COLS + results], in_order[AGE_COLS + results], rel=1e-3, abs=1e-4)
 
 
+def test_columns_that_change_with_the_switch(small_pipeline):
+    """The list in docs/METHOD.md, section 7 (tenure is not part of this small run)."""
+    off, on = (small_pipeline.tables(d)["extend"] for d in (None, ON))
+    household_tables = [s for s in SPECS if s.child_row_total_col in HOUSEHOLD_TOTALS]
+    expected = {*AGE_COLS, *(c for s in household_tables for c in s.child_cat_cols),
+                *(f"{s.child_row_total_col}_adj" for s in household_tables)}
+    assert {c for c in off if not on[c].equals(off[c])} == expected
+
+
 def test_raw_household_totals_stay_raw(small_pipeline):
     out, _ = small_pipeline(denoise=ON)
     pd.testing.assert_frame_equal(out[HOUSEHOLD_TOTALS], small_pipeline.merged[HOUSEHOLD_TOTALS])

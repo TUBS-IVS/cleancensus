@@ -238,7 +238,9 @@ derselben Zelle sagen ihn voraus, ohne sein Rauschen zu kennen. Vorhersage und R
 ihrer Genauigkeit gemittelt.
 
 **Zielfelder.** Neun 10-Jahres-Gruppen, fünf Altersklassen, sechs Haushaltsgrößen, Haushaltszahl.
-Alle anderen Tabellen bleiben, wie sie heute sind.
+Alle anderen Tabellen werden nicht entrauscht. Die übrigen Haushaltstabellen (Senioren, Familientyp,
+Lebensform, Eigentum/Miete) ändern sich trotzdem, weil sie an die entrauschte Haushaltszahl angepasst
+werden.
 
 **Schritt 1 · Vorhersage aus den übrigen Tabellen.**
 

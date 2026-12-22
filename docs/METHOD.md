@@ -307,8 +307,8 @@ because the result is compared with them (see *Acceptance*). A target is never a
 **3. Regressions.** One ridge regression per target and per size class of the cell's
 population (lower edges 3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200), ridge weight
 `20 + 0.002 · cells`. Fields that count the same group as the target are barred as inputs
-(`shared_groups`: two tables whose values are equal far more often than chance allows
-in cells with at least 30 inhabitants), and in small classes the ten-year and the five-class
+(`shared_groups`: two fields of the same unit whose values are equal far more often than chance
+allows in cells with at least 30 inhabitants), and in small classes the ten-year and the five-class
 age table bar each other. The prediction is
 `ŷ = max(expected + sqrt(σ² + expected) · z·β, 0)`. The regressions are learned on the cells
 of a random share `learn_share` of the km squares (one random number per square, in the
@@ -332,8 +332,16 @@ published values. Household sizes and total are not made to add up here; the IPF
 **7. Use in the IPF steps.** `ages_100m` fits to the denoised age classes and `topics8_100m` to the
 denoised household sizes, both with the full weight 1 for the cell values (a trust threshold of
 0 resp. `TrustBlend(w_min=1.0)`). All household tables of `topics8_100m` and `extend_100m` share the
-denoised household total. Raw columns in the output files stay raw; the denoised values act only
-through `AGE_*`, `M_AGE_*`, `F_AGE_*`, the household sizes and the `_adj` household totals.
+denoised household total. In the 100 m files these columns change:
+
+- `AGE_*`, `M_AGE_*`, `F_AGE_*` and their aggregates,
+- the category columns of all household tables: sizes, senior status, family type and life form,
+- the `_adj` household totals,
+- with `derived_tenure` the owner and renter households, which are fitted to the `_adj` household total.
+
+The published ten-year and five-class age tables and the household totals without `_adj` stay raw.
+All other tables (persons by marital status or country of birth, buildings, dwellings, vacancy) do not
+change.
 
 **Measuring the result.** The remaining variance of an estimate is measured on *hidden values*:
 cells that were not learned from, in cells with at least 30 inhabitants and an expected count of
@@ -346,7 +354,8 @@ the same group, and the stage stops with `SharedNoiseError`.
 runs the whole procedure on the raw tables with a large area left out of learning, then both
 IPF steps in three test areas once with the published and once with the denoised values, and
 scores them with `cleancensus/yardstick.py`. M1, the error of the mean age, is independent of the
-estimate, and so are the hidden values. M2, the difference in persons per household, is a consistency
+estimate. The hidden values are measured on cells that were not learned from; for the household fields
+their error is somewhat too small (see *Known limits*). M2, the difference in persons per household, is a consistency
 check without a limit: the published mean household size is inhabitants divided by households, and
 the estimate uses both. M2 shows whether sizes and inhabitants fit together, not whether the estimate
 is closer to the truth. A field with too few hidden values and an area without a score count as
@@ -360,9 +369,20 @@ Its exit code is 0 if all limits hold. The limits and areas are in `tools/denois
   value, and the km value has its own noise, so a weak trace of the cell's own noise reaches its
   prediction. Adding up the other cells of the square instead would bring in far more noise in
   dense squares.
-- **Tables that count the same group.** Below 30 inhabitants two household tables can count the
-  same group and carry the same altered number (`shared_groups` looks only at larger cells).
-  The estimate then stays closer to the published value.
+- **Tables that count the same group.** Such tables carry the same altered number. Two cases stay
+  inputs, and the estimate then stays closer to the published value:
+  - Below 30 inhabitants two household tables can count the same group (`shared_groups` looks only
+    at larger cells).
+  - Fields of another unit are never compared, although households, dwellings and buildings can be
+    the same group in larger cells too. The clearest input of this kind is the number of buildings
+    with one dwelling: in 379,747 cells with at least 30 inhabitants and both values at least 8, it
+    equals the household total in 12.6 % of the cells, but lies one above or below it in only 2.3 %
+    and 4.2 %. Dwellings in detached one-family houses do the same more weakly (7.6 % against 1.3 %
+    and 4.1 %). The hidden-value error of the household fields is therefore somewhat too small. In the
+    review of 22.12.2026, with all suspicious fields of other units barred (more than necessary), the
+    error variance rose from 1.70 to 1.86 for the household total and from 1.98 to 2.48 for
+    2-person households; the remaining variances of 0.96 and 1.11 are still below the limit of 1.5.
+    The mean-age error M1 does not depend on this.
 - **Small learning samples.** The error ratios are measured on the learning cells themselves. With
   fewer than 100,000 learning cells they come out too optimistic, and shared groups may stay
   undetected (a warning is logged). Size classes with fewer than 300 learning cells are not
