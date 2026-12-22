@@ -50,7 +50,36 @@ def test_remaining_variance_limits_differ_for_the_age_group_18_to_29():
 
 def test_a_value_that_could_not_be_measured_breaks_its_limit():
     assert dc.verdict({**OK_BOXES, "city": float("nan")}, remaining={"Unter18": None}) == [
-        "city: M1 nan > 1.25", "remaining variance Unter18: not measured"]
+        "city: M1 not measured", "remaining variance Unter18: not measured"]
+    assert dc.verdict({**OK_BOXES, "city": None}, remaining={}) == ["city: M1 not measured"]
+
+
+def _hidden(n=5000, error_variance=2.0, remaining_variance=1.0):
+    return {"n": n, "error_variance": error_variance, "remaining_variance": remaining_variance}
+
+
+def test_a_field_that_was_not_reliably_measured_breaks_its_limit():
+    def broken(**record):
+        return dc.verdict(OK_BOXES, remaining={"Unter18": _hidden(**record)})
+
+    assert broken() == [] and broken(n=150) == []
+    assert broken(remaining_variance=1.6) == ["remaining variance Unter18: 1.60 > 1.50"]
+    assert broken(n=149) == ["remaining variance Unter18: only 149 cells compared, at least 150 needed"]
+    assert broken(n=0, error_variance=None, remaining_variance=None) == [
+        "remaining variance Unter18: only 0 cells compared, at least 150 needed"]
+    for missing in (None, float("nan")):
+        assert broken(error_variance=missing) == ["remaining variance Unter18: not measured"]
+    # a negative variance counts as 0 in the remaining variance, so it would pass the limit
+    assert broken(error_variance=-0.3, remaining_variance=0.0) == [
+        "remaining variance Unter18: the error variance -0.30 is negative"]
+
+
+@pytest.mark.parametrize("pair", [(float("nan"), 4.6), (4.5, float("nan")), (float("nan"), float("nan"))])
+def test_a_pooled_selection_that_could_not_be_measured_is_broken(pair):
+    assert dc.verdict(OK_BOXES, remaining={}, without_households=pair) == [
+        "all areas together: M1 without published households not measured"]
+    assert dc.single_area_notes({"city": pair}) == [
+        "note: city: M1 without published households not measured (one area, not a limit)"]
 
 
 def test_cells_without_households_are_judged_over_the_three_areas_together():
@@ -65,9 +94,10 @@ def test_cells_without_households_are_judged_over_the_three_areas_together():
         "all areas together: M1 without published households 4.70 > raw 4.60"]
 
 
-def _cells(ages, persons, census_age):
+def _cells(ages, persons, census_age, first_id=0):
     n = len(ages)
     return pd.DataFrame({
+        "GITTER_ID_100m": [f"cell{first_id + i}" for i in range(n)],
         "census_age": census_age, "census_persons": persons, "census_households": 0.0,
         "census_size": np.nan, "mean_age": ages, "persons": persons, "households": 0.0})
 
@@ -76,10 +106,36 @@ def test_pooled_m1_is_one_call_over_all_cells_with_one_common_offset():
     # area A: model is 5 years too old everywhere, area B: exact. Per area the offset is
     # removed (M1 0 each); pooled there is one offset, so the error does not vanish.
     a = _cells(np.array([45.0, 55.0]), np.array([10.0, 10.0]), np.array([40.0, 50.0]))
-    b = _cells(np.array([30.0, 40.0]), np.array([10.0, 10.0]), np.array([30.0, 40.0]))
+    b = _cells(np.array([30.0, 40.0]), np.array([10.0, 10.0]), np.array([30.0, 40.0]), first_id=2)
     pooled = dc.pooled_m1({"a": a, "b": b})
     assert dc.pooled_m1({"a": a}) == pytest.approx(0.0)
     assert pooled == pytest.approx(2.5)  # offset -2.5, errors 2.5 in every cell
+
+
+def test_a_cell_in_two_overlapping_boxes_counts_once():
+    a = _cells(np.array([45.0, 50.0]), np.array([10.0, 30.0]), np.array([40.0, 52.0]))
+    b = _cells(np.array([50.0, 41.0]), np.array([30.0, 20.0]), np.array([52.0, 40.0]), first_id=1)
+    both = _cells(np.array([45.0, 50.0, 41.0]), np.array([10.0, 30.0, 20.0]), np.array([40.0, 52.0, 40.0]))
+    assert dc.pool({"a": a, "b": b})["GITTER_ID_100m"].tolist() == ["cell0", "cell1", "cell2"]
+    assert dc.pooled_m1({"a": a, "b": b}) == pytest.approx(dc.pooled_m1({"both": both}))
+
+
+def test_bootstrap_gives_the_chance_spread_of_the_difference():
+    rng = np.random.default_rng(0)
+    n = 400
+    census, persons = rng.normal(45, 8, n), np.full(n, 10.0)
+    raw = _cells(census + rng.normal(0, 6, n), persons, census)
+    new = _cells(census + rng.normal(0, 4, n), persons, census)
+    out = dc.bootstrap_difference(raw, new, draws=200)
+    assert out["difference"] == pytest.approx(dc.pooled_m1({"a": new}) - dc.pooled_m1({"a": raw}))
+    assert out["low"] < out["difference"] < out["high"] < 0
+    # independent errors: sd of the mean absolute error is 0.603 * sigma / sqrt(n)
+    assert out["sd"] == pytest.approx(0.603 * np.hypot(6, 4) / np.sqrt(n), rel=0.2)
+    assert out == dc.bootstrap_difference(raw, new, draws=200)  # seeded
+    same = dc.bootstrap_difference(raw, raw, draws=20)
+    assert same["sd"] == same["difference"] == 0  # both variants get the same drawn cells
+    empty = dc.bootstrap_difference(raw[:0], new[:0], draws=20)
+    assert empty["cells"] == 0 and all(np.isnan(empty[k]) for k in ("difference", "sd", "low", "high"))
 
 
 def test_limits_cover_the_cells_the_brief_lists():
@@ -117,6 +173,17 @@ def test_household_parents_fill_missing_values():
     assert out["sizes"][0].sum() == pytest.approx(60.0)
     assert out["sizes"][1] == pytest.approx(np.full(6, 40 / 6))  # all missing: 0.5 each, scaled
     assert out["sizes"][0, 2] > 0  # a missing size next to published ones gets 0.5, not 0
+
+
+def test_a_box_without_cells_is_not_measured():
+    from tests._synthetic_census import make_census
+
+    _, cells, parents = make_census(5, n_squares=4)
+    out = dc.evaluate_box("empty", np.array([], dtype=int), cells, parents, None, None, None)
+    assert out["cells"] == 0 and np.isnan(out["denoised"]["m1"])
+    frames = out["_frames"]
+    assert np.isnan(dc.pooled_m1({"empty": frames["raw"]}))
+    assert dc.verdict({"city": out["denoised"]["m1"]}, remaining={}) == ["city: M1 not measured"]
 
 
 def test_a_box_is_scored_with_raw_today_and_denoised_values(monkeypatch):

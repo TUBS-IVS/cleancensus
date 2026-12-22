@@ -5,8 +5,9 @@ Reads the raw tables column by column (z22data parquets and four Destatis ZIPs),
 denoises all 3.1 million 100 m cells with the learning area left out, runs the age
 and household-size IPF steps once with the published values (as today) and once with
 the denoised values in three test areas, and scores both against the published
-average age and household size.  The limits are those of the plan; the procedure is
-in docs/METHOD.md.
+average age (M1).  Persons per household (M2) is a consistency check without a limit:
+the published average size follows from inhabitants and households, which the estimate
+uses.  The limits are those of the plan; the procedure is in docs/METHOD.md.
 
     PYTHONPATH=. python -m tools.denoise_check --raw data/raw --out data/outputs/denoise-check
 
@@ -91,6 +92,8 @@ REMAINING_LIMITS = {
 # the class "6 persons and more" that the plan's prototype used.
 PERSONS_PER_HOUSEHOLD_SIZE = np.array([1, 2, 3, 4, 5, 6.35])
 _AGES = np.arange(101) + 0.5  # age midpoints; a constant offset is removed by the yardstick
+_MIN_COMPARED = 150  # hidden values a field needs before its error variance counts as measured
+_BOOTSTRAP_DRAWS, _BOOTSTRAP_SEED = 1000, 4
 _READ_THREADS = 6  # raw files read at a time
 _RAKE_ROUNDS = 40  # alternating rounds over the ten-year and five-class tables
 
@@ -101,30 +104,55 @@ def in_box(x, y, box):
     return (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
 
 
-def verdict(m1: dict[str, float], remaining: dict[str, float | None], *,
+def _measured(*values) -> bool:
+    return all(v is not None and np.isfinite(v) for v in values)
+
+
+def _remaining_problem(measured: float | dict | None, limit: float) -> str | None:
+    """Why a field misses its limit, None if it holds."""
+    value = measured
+    if isinstance(measured, dict):
+        value, error = measured["remaining_variance"], measured["error_variance"]
+        if measured["n"] < _MIN_COMPARED:
+            return f"only {measured['n']} cells compared, at least {_MIN_COMPARED} needed"
+        if not _measured(error):
+            return "not measured"
+        if error < 0:
+            return f"the error variance {error:.2f} is negative"
+    if not _measured(value):
+        return "not measured"
+    return f"{value:.2f} > {limit:.2f}" if value > limit else None
+
+
+def verdict(m1: dict[str, float], remaining: dict[str, float | dict | None], *,
             without_households: tuple[float, float] | None = None) -> list[str]:
     """The broken limits, one text each; empty if all hold.
 
     ``m1`` is the denoised M1 by box and ``remaining`` the remaining variance by
     short field key (see REMAINING_LIMITS); boxes or keys that are not given are not
-    checked.  ``without_households`` is the pair (denoised, raw) of M1 over the cells
-    without published households of all boxes together (see ``pooled_m1``).
+    checked.  Instead of the bare variance a field can have its whole record of
+    ``hidden_value_error``; then the limit is also broken if too few cells were
+    compared or the error variance is missing or negative.  ``without_households`` is
+    the pair (denoised, raw) of M1 over the cells without published households of all
+    boxes together (see ``pooled_m1``).  What was not measured is a broken limit.
     """
     broken = []
     for box, limit in M1_LIMITS.items():
-        if box in m1 and not m1[box] <= limit:  # also catches NaN
+        if box not in m1:
+            continue
+        if not _measured(m1[box]):
+            broken.append(f"{box}: M1 not measured")
+        elif m1[box] > limit:
             broken.append(f"{box}: M1 {m1[box]:.2f} > {limit:.2f}")
     for key, (_, limit) in REMAINING_LIMITS.items():
-        if key not in remaining:
-            continue
-        value = remaining[key]
-        if value is None or np.isnan(value):
-            broken.append(f"remaining variance {key}: not measured")
-        elif value > limit:
-            broken.append(f"remaining variance {key}: {value:.2f} > {limit:.2f}")
+        problem = _remaining_problem(remaining[key], limit) if key in remaining else None
+        if problem:
+            broken.append(f"remaining variance {key}: {problem}")
     if without_households is not None:
         denoised, raw = without_households
-        if not denoised <= raw:
+        if not _measured(denoised, raw):
+            broken.append("all areas together: M1 without published households not measured")
+        elif denoised > raw:
             broken.append(f"all areas together: M1 without published households "
                           f"{denoised:.2f} > raw {raw:.2f}")
     return broken
@@ -136,15 +164,51 @@ def single_area_notes(without_households: dict[str, tuple[float, float]]) -> lis
     A note is information, not a limit: for a few hundred cells the difference of two
     estimates is dominated by chance (docs/superpowers/specs, section 7).
     """
-    return [f"note: {box}: M1 without published households {denoised:.2f} > raw {raw:.2f} "
-            f"(one area, not a limit)"
-            for box, (denoised, raw) in without_households.items() if not denoised <= raw]
+    notes = []
+    for box, (denoised, raw) in without_households.items():
+        text = f"{denoised:.2f} > raw {raw:.2f}" if _measured(denoised, raw) else "not measured"
+        if not denoised <= raw:
+            notes.append(f"note: {box}: M1 without published households {text} "
+                         f"(one area, not a limit)")
+    return notes
+
+
+def pool(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """The cells of all boxes, each cell once: the boxes city and south_east overlap."""
+    return (pd.concat(list(frames.values()), ignore_index=True)
+            .drop_duplicates("GITTER_ID_100m", ignore_index=True))
 
 
 def pooled_m1(frames: dict[str, pd.DataFrame]) -> float:
     """M1 over the cells of all boxes in one yardstick call: one weighting, one common offset."""
-    pooled = pd.concat(list(frames.values()), ignore_index=True)
-    return yardstick.score(pooled, scope="targets").m1
+    return yardstick.score(pool(frames), scope="targets").m1
+
+
+def bootstrap_difference(raw: pd.DataFrame, denoised: pd.DataFrame, *,
+                         draws: int = _BOOTSTRAP_DRAWS, seed: int = _BOOTSTRAP_SEED) -> dict:
+    """M1 denoised minus raw, and how far chance moves it.
+
+    Both frames hold the same cells in the same order.  Each draw takes as many
+    cells with replacement, the same ones for both.  ``sd`` is the standard deviation
+    of the difference over the draws, ``low`` and ``high`` hold 95 % of them.
+    """
+    if raw["GITTER_ID_100m"].tolist() != denoised["GITTER_ID_100m"].tolist():
+        raise ValueError("bootstrap_difference: the two frames hold different cells")
+    raw, denoised = (f.drop(columns="GITTER_ID_100m") for f in (raw, denoised))
+
+    def difference(at) -> float:
+        new, old = (yardstick.score(f.iloc[at], scope="targets").m1 for f in (denoised, raw))
+        return new - old
+
+    n = len(raw)
+    result = dict.fromkeys(("difference", "sd", "low", "high"), float("nan"))
+    if n:
+        rng = np.random.default_rng(seed)
+        drawn = np.array([difference(rng.integers(0, n, n)) for _ in range(draws)])
+        low, high = np.quantile(drawn, [0.025, 0.975])
+        result = {"difference": difference(np.arange(n)), "sd": float(drawn.std(ddof=1)),
+                  "low": float(low), "high": float(high)}
+    return {**result, "cells": n, "draws": draws}
 
 
 # ---------------------------------------------------------------------------
@@ -352,11 +416,24 @@ def _scores(ages: np.ndarray, sizes: np.ndarray, census: pd.DataFrame) -> dict:
     """M1, M1 small, M2 and slope of one variant; ages (cells, 101), sizes (cells, 6)."""
     frame = _age_frame(ages, census).assign(households=sizes.sum(axis=1))
     ages_score = yardstick.score(frame, scope="targets")
-    # M2 counts the persons living in the households, which the age table does not know.
+    # M2, the consistency check, counts the persons living in the households, which the age
+    # table does not know.
     sizes_score = yardstick.score(
         frame.assign(persons=sizes @ PERSONS_PER_HOUSEHOLD_SIZE), scope="targets")
     return {"m1": ages_score.m1, "m1_small": ages_score.m1_small, "m2": sizes_score.m2,
             "slope": ages_score.slope, "cells": ages_score.n_cells}
+
+
+def _unmeasured_box() -> dict:
+    """The result of a box without cells: every score NaN, which breaks its limit."""
+    nan = float("nan")
+    scores = {"m1": nan, "m1_small": nan, "m2": nan, "slope": nan, "cells": 0}
+    empty = pd.DataFrame({c: pd.Series(dtype=float) for c in (
+        "census_age", "census_persons", "census_households", "census_size",
+        "mean_age", "persons", "households")}).assign(GITTER_ID_100m=pd.Series(dtype=object))
+    return {"squares": 0, "cells": 0, "raw": scores, "today": scores, "denoised": scores,
+            "without_households": {"raw": nan, "denoised": nan, "cells": 0},
+            "_frames": {"raw": empty, "denoised": empty}}
 
 
 def raw_ages(ten_year: np.ndarray, national: np.ndarray, ranges10) -> np.ndarray:
@@ -376,6 +453,8 @@ def evaluate_box(name: str, rows: np.ndarray, cells: pd.DataFrame, parents: pd.D
     parent_population = parents[column(POPULATION, "1km")].to_numpy()
     keep = (square >= 0) & ~np.isnan(parent_population[np.maximum(square, 0)])
     rows, square = rows[keep], square[keep]
+    if not len(rows):
+        return _unmeasured_box()
     used, local = np.unique(square, return_inverse=True)
     par = parents.iloc[used].reset_index(drop=True)
 
@@ -415,7 +494,9 @@ def evaluate_box(name: str, rows: np.ndarray, cells: pd.DataFrame, parents: pd.D
         frame["POP_TOTAL_100m"] = cell_values([column(POPULATION, "100m")])[:, 0]
         return frame
 
-    census = pd.DataFrame({  # unpublished averages stay NaN and fail every validity test
+    census = pd.DataFrame({
+        "GITTER_ID_100m": cells["GITTER_ID_100m"].to_numpy()[rows],
+        # unpublished averages stay NaN and fail every validity test
         "census_age": published["age"][rows].astype(np.float64),
         "census_persons": cell_values([column(POPULATION, "100m")])[:, 0],
         "census_households": own_total,
@@ -490,6 +571,7 @@ def _say(text: str = "") -> None:
 
 def _print_box(name: str, r: dict) -> None:
     _say(f"== {name}: {r['cells']:,} cells in {r['squares']:,} km squares")
+    _say("   M1: average age, years; M2: persons per household, % (consistency check, no limit)")
     _say(f"   {'':16s}{'M1':>7s}{'M1 small':>10s}{'M2 %':>8s}{'slope':>8s}{'cells':>10s}")
     for label in ("raw", "today", "denoised"):
         s = r[label]
@@ -526,11 +608,14 @@ def run(raw: Path, out: Path) -> int:
         _print_box(name, boxes[name])
 
     table = {r["field"]: r for r in result.report["hidden_values"]}
-    remaining = {key: table[base]["remaining_variance"] for key, (base, _) in REMAINING_LIMITS.items()}
+    remaining = {key: table.get(base) for key, (base, _) in REMAINING_LIMITS.items()}
     _say("== remaining variance of the hidden values (learning area left out)")
     _say(f"   {'field':14s}{'cells':>9s}{'error var.':>12s}{'remaining':>11s}{'limit':>7s}")
-    for key, (base, limit) in REMAINING_LIMITS.items():
-        r = table[base]
+    for key, (_, limit) in REMAINING_LIMITS.items():
+        r = remaining[key]
+        if r is None:
+            _say(f"   {key:14s}{'n/a':>9s}{'n/a':>12s}{'n/a':>11s}{limit:7.2f}")
+            continue
         shown = "n/a" if r["remaining_variance"] is None else f"{r['remaining_variance']:.2f}"
         error = "n/a" if r["error_variance"] is None else f"{r['error_variance']:.2f}"
         _say(f"   {key:14s}{r['n']:9,d}{error:>12s}{shown:>11s}{limit:7.2f}")
@@ -541,18 +626,22 @@ def run(raw: Path, out: Path) -> int:
 
     # Cells without published households: judged over all boxes together, because for a few
     # hundred cells the difference of two estimates is dominated by chance (design, section 7).
-    pooled = {
-        "raw": pooled_m1({n: f["raw"] for n, f in frames.items()}),
-        "denoised": pooled_m1({n: f["denoised"] for n, f in frames.items()}),
-        "cells": sum(r["without_households"]["cells"] for r in boxes.values()),
-    }
+    by_variant = {v: {n: f[v] for n, f in frames.items()} for v in ("raw", "denoised")}
+    pooled = {v: pooled_m1(by_variant[v]) for v in by_variant}
+    pooled["cells"] = len(pool(by_variant["raw"]))
+    bootstrap = {n: bootstrap_difference(f["raw"], f["denoised"]) for n, f in frames.items()}
+    bootstrap["pooled"] = bootstrap_difference(*(pool(by_variant[v]) for v in ("raw", "denoised")))
     singles = {n: (r["without_households"]["denoised"], r["without_households"]["raw"])
                for n, r in boxes.items()}
     notes = single_area_notes(singles)
     _say(f"== cells without published households, all areas together ({pooled['cells']:,}): "
          f"M1 raw {pooled['raw']:.2f}, denoised {pooled['denoised']:.2f}")
-    for n, (denoised, raw) in singles.items():
-        _say(f"   {n:12s}raw {raw:.2f}, denoised {denoised:.2f}")
+    _say(f"   (each cell once; spread of the difference from {_BOOTSTRAP_DRAWS:,} bootstrap "
+         f"draws of the cells, information only)")
+    for n, b in bootstrap.items():
+        denoised, raw = singles.get(n, (pooled["denoised"], pooled["raw"]))
+        _say(f"   {n:12s}raw {raw:.2f}, denoised {denoised:.2f}, difference {b['difference']:+.3f}, "
+             f"sd {b['sd']:.3f}, 95 % {b['low']:+.2f} to {b['high']:+.2f} ({b['cells']:,} cells)")
     for line in notes:
         _say(f"   {line}")
 
@@ -566,7 +655,8 @@ def run(raw: Path, out: Path) -> int:
     _say(f"runtime {runtime / 60:.1f} min, peak memory of the main process {peak:.1f} GB")
     out.mkdir(parents=True, exist_ok=True)
     (out / "denoise_check.json").write_text(json.dumps({
-        "boxes": boxes, "without_households_pooled": pooled, "notes": notes,
+        "boxes": boxes, "without_households_pooled": pooled,
+        "without_households_bootstrap": bootstrap, "notes": notes,
         "remaining_variance": result.report["hidden_values"],
         "excluded_pairs": pairs, "cells": result.report["cells"],
         "limits": {"m1": M1_LIMITS, "remaining": {k: v[1] for k, v in REMAINING_LIMITS.items()}},
