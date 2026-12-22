@@ -100,7 +100,7 @@ Angegeben ist die Fehlervarianz nach Verbinden mit dem Rohwert, der Rohwert alle
 | Haushaltszahl | 1,41 | 1,20 |
 
 Die Haushaltswerte rechts sind vorsichtig gerechnet, ohne die Tabellen der Haushaltstypen. Mit
-ihnen wären es 1,36 / 1,02 / 1,20 und 0,95. In rund 12 % der Zellen besteht aber die Gruppe der
+ihnen wären es 1,36 / 1,02 / 1,20 und 0,95. In rund 8 % der Zellen besteht aber die Gruppe der
 2-Personen-Haushalte aus denselben Haushalten wie „Paare ohne Kind" und trägt dann dieselbe
 veröffentlichte Zahl. Das lässt den Fehler zu klein aussehen.
 
@@ -263,11 +263,34 @@ werden.
 **Schritt 2 · Felder mit gemeinsamer Gruppe ausschließen.**
 
 - In Zellen unter 30 Einwohnern ist die jeweils andere Alterstabelle kein Eingang.
-- Für Feldpaare mit derselben Zähleinheit (Personen, Haushalte, Familien, Gebäude, Wohnungen) wird
-  aus Zellen ab 30 Einwohnern mit beiden Werten ab 8 geschätzt, wie oft beide dieselbe Gruppe zählen
-  (Anteil gleicher Werte minus Anteil benachbarter Werte). Ab 5 % und mindestens 300 Zellen ist das
-  eine Feld kein Eingang für das andere, in allen Größenklassen. An den Rohdaten trifft das genau
-  zwei Paare: 20–29 und 18–29 Jahre (25 %) sowie 2-Personen-Haushalte und Paare ohne Kind (12 %).
+- Haushalte, Familien, Gebäude und Wohnungen werden untereinander verglichen, Personen nur mit
+  Personen. Aus Zellen ab 30 Einwohnern mit beiden Werten ab 8 (mindestens 300 Zellen) wird
+  geschätzt, in welchem Anteil beide Felder dieselbe Gruppe zählen. Ab 5 % und drei Standardfehlern
+  ist das Feld kein Eingang für das Zielfeld, in allen Größenklassen. Rechenweg:
+  [METHOD.md, Abschnitt 7](../../METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
+- Bei Haushaltszielen fällt zusätzlich jedes Feld weg, das nach derselben Prüfung mit einem direkt
+  ausgeschlossenen Feld die Gruppe teilt. Das ist ein einziger Schritt.
+- Ergebnis im Abnahmelauf vom 22.12.2026. Die genaue Liste hängt von der Lernstichprobe ab und steht
+  im Modell und im Bericht:
+
+| Zielfeld | direkt ausgeschlossen (Anteil) | zusätzlich |
+|---|---|---|
+| 20–29 und 18–29 Jahre | jeweils das andere (21 %) | – |
+| 2-Personen-Haushalte | Paare ohne Kind (8 %) | – |
+| Haushaltszahl | Gebäude mit einer Wohnung (9 %), Gebäude von 2011 bis 2019 (7 %) | Gebäude insgesamt, Gebäude von 1991 bis 2000 und von 2001 bis 2010, freistehende Einfamilienhäuser, Doppelhaushälften und Reihenhäuser als Gebäude und als Wohnungen |
+| übrige Zielfelder | – | – |
+
+- *Geändert am 22.12.2026, Zähleinheiten:* Die erste Fassung verglich nur Felder mit derselben
+  Zähleinheit. Das war zu eng. Haushaltszahl und Gebäude mit einer Wohnung sind in 12,6 % von
+  379.747 Zellen gleich, unterscheiden sich aber nur in 2 bis 4 % um eins. Sie tragen also oft
+  dasselbe Rauschen. Der Projektverantwortliche hat die strengere Trennung freigegeben.
+- *Geändert am 22.12.2026, Statistik:* Der Abnahmelauf mit den neuen Zähleinheiten verfehlte eine
+  Grenze (Restvarianz der 3-Personen-Haushalte 1,504 gegen 1,50). Danach wurde die Schätzung des
+  Zufallsanteils geändert, die Grenzen nicht. Der Grund ist eine Gegenprobe mit Paaren, die keine
+  Gruppe teilen können (Altersgruppen gegen Familien, Gebäude und Wohnungen): Die alte Schätzung
+  meldete dort 27 von 965 Paaren, die neue keines. Die alte nahm an, dass gleiche Werte zufällig nur
+  5 % häufiger sind als Werte, die um eins abweichen. Bei steil abfallenden Verteilungen sind sie
+  deutlich häufiger.
 
 **Schritt 3 · Mit dem Rohwert verbinden.**
 
@@ -410,7 +433,7 @@ Einwohnerzahl je Zelle besser trifft.
 | Baustein | Fertig, wenn |
 |---|---|
 | 1 | M1 und M2 ergeben für den archivierten Lauf 2,30 Jahre und 6,1 % (Stadt) sowie 4,61 Jahre und 9,7 % (beide Umland-Rechtecke). |
-| 2a | M1 der Zielwerte höchstens 1,25 / 2,80 / 2,55 Jahre (Stadt-Rechteck, Raum Gifhorn, Südosten; heute 1,81 / 3,81 / 3,52). M3: keine negative Fehlervarianz, Restvarianz bei unter 18, 30–49, 50–64, ab 65, den 1- bis 3-Personen-Haushalten und der Haushaltszahl höchstens 1,5, bei 18–29 höchstens 2,0 (dort schließen sich die beiden Alterstabellen gegenseitig aus). In Zellen ohne veröffentlichte Haushalte (mit mindestens einer veröffentlichten Zehnjahresklasse) M1 nicht schlechter als mit dem Rohwert, auf denselben Zellen, **über die Zellen der drei Gebiete zusammen** gerechnet (ein Aufruf des Maßstabs, gleiche Gewichtung mit Einwohnern, ein gemeinsamer Versatz). Die drei Einzelwerte werden immer ausgewiesen; liegt ein Gebiet über dem Rohwert, ist das ein Hinweis, keine verletzte Grenze. Ausgeschaltet byte-gleich. *Geändert nach dem ersten Abnahmelauf am 22.12.2026:* Die ursprüngliche Regel galt je Gebiet und wurde im Südosten um 0,008 Jahre verfehlt (4,54 gegen 4,53, 484 Zellen). Der zufällige Streuanteil der Differenz zweier Schätzungen liegt bei so wenigen Zellen bei etwa 0,28 Jahren (Standardabweichung aus einem einmaligen Bootstrap auf den gespeicherten Prototypwerten dieser 484 Zellen; seitdem rechnet `tools/denoise_check.py` die Streuung bei jedem Lauf selbst). Ein Vergleich zweier Schätzungen je Gebiet ohne Toleranz lässt sich deshalb nicht entscheiden; über alle drei Gebiete zusammen ist die Stichprobe größer. *Wiederholung am 22.12.2026, jede Zelle einmal gezählt (Stadt und Südosten überlappen sich):* 1.533 Zellen, Rohwert 5,04, entrauscht 4,72 Jahre, Differenz −0,32 mit Streuung 0,14 (Bootstrap über Zellen, 1.000 Ziehungen, 95 % zwischen −0,60 und −0,06). Im Südosten allein +0,01 mit Streuung 0,22. |
+| 2a | M1 der Zielwerte höchstens 1,25 / 2,80 / 2,55 Jahre (Stadt-Rechteck, Raum Gifhorn, Südosten; heute 1,81 / 3,81 / 3,52). M3: keine negative Fehlervarianz, Restvarianz bei unter 18, 30–49, 50–64, ab 65, den 1- bis 3-Personen-Haushalten und der Haushaltszahl höchstens 1,5, bei 18–29 höchstens 2,0 (dort schließen sich die beiden Alterstabellen gegenseitig aus). In Zellen ohne veröffentlichte Haushalte (mit mindestens einer veröffentlichten Zehnjahresklasse) M1 nicht schlechter als mit dem Rohwert, auf denselben Zellen, **über die Zellen der drei Gebiete zusammen** gerechnet (ein Aufruf des Maßstabs, gleiche Gewichtung mit Einwohnern, ein gemeinsamer Versatz). Die drei Einzelwerte werden immer ausgewiesen; liegt ein Gebiet über dem Rohwert, ist das ein Hinweis, keine verletzte Grenze. Ausgeschaltet byte-gleich. *Geändert nach dem ersten Abnahmelauf am 22.12.2026:* Die ursprüngliche Regel galt je Gebiet und wurde im Südosten um 0,008 Jahre verfehlt (4,54 gegen 4,53, 484 Zellen). Der zufällige Streuanteil der Differenz zweier Schätzungen liegt bei so wenigen Zellen bei etwa 0,28 Jahren (Standardabweichung aus einem einmaligen Bootstrap auf den gespeicherten Prototypwerten dieser 484 Zellen; seitdem rechnet `tools/denoise_check.py` die Streuung bei jedem Lauf selbst). Ein Vergleich zweier Schätzungen je Gebiet ohne Toleranz lässt sich deshalb nicht entscheiden; über alle drei Gebiete zusammen ist die Stichprobe größer. *Wiederholung am 22.12.2026, jede Zelle einmal gezählt (Stadt und Südosten überlappen sich):* 1.533 Zellen, Rohwert 5,04, entrauscht 4,72 Jahre, Differenz −0,32 mit Streuung 0,14 (Bootstrap über Zellen, 1.000 Ziehungen, 95 % zwischen −0,60 und −0,06). Im Südosten allein +0,01 mit Streuung 0,22. *Lauf mit der geänderten Ausschlussregel (6.2, Schritt 2) am 22.12.2026:* Alle Grenzen gehalten, Restvarianz 1,33 / 0,99 / 1,30 für 1-, 2- und 3-Personen-Haushalte und 0,96 für die Haushaltszahl. M1 ist unverändert, weil bei den Alterszielen dieselben Felder ausgeschlossen sind wie vorher. |
 | 2b | Geschätzte Haushalte in Zellen ohne veröffentlichte Haushalte. Summe der Personen je Kilometerquadrat unverändert. M1 und M2 der übrigen Zellen nicht schlechter als mit 2a. |
 | 3 | Wiederholung auf dem archivierten Lauf mit den Vorgabe-Gewichten: Stadt M1 höchstens 1,70 und M2 höchstens 3,5 %, Umland M1 höchstens 3,40 und M2 höchstens 6,0 %. Die drei Selbstprüfungen halten. Zwei Läufe mit verschiedener Prozesszahl sind gleich. Ausgeschaltet byte-gleich. |
 | 4 | Laufprotokoll mit allen Armen und der Entscheidung nach der Regel. |
@@ -434,7 +457,8 @@ Er prüft die Rechenschritte, nicht die Güte.
 - **Rauschparameter sind geschätzt.** M3 hängt an der Varianz 2, M1 und M2 nicht. Der Tausch wird
   nur an M1 und M2 beurteilt, und nur M1 ist davon unabhängig (Abschnitt 2).
 - **Gemeinsame Gruppen** lassen M3 zu gut aussehen. Dagegen stehen die Ausschlussregel in Schritt 2
-  und der Alarm bei negativer Fehlervarianz.
+  und der Alarm bei negativer Fehlervarianz. Was die Regel nicht findet, steht in
+  [METHOD.md, Known limits](../../METHOD.md#known-limits).
 - **PopulationSim mit entrauschten Zielwerten ist noch nicht gelaufen.** Alle Zahlen zum Tausch
   gehen von der heutigen PopulationSim-Auswahl aus.
 - **Dünn besiedelte Quadrate** bieten wenig Tauschpartner. Im Umland liegt der Median bei

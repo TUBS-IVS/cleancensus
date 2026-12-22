@@ -269,6 +269,7 @@ Für den letzten Test darf `build_features` mit weniger als 126 Feldern umgehen:
 
 Rechenregeln:
 - `shared_groups` vergleicht nur Felder derselben `unit`. Mit `d = Ziel − Feld` in Zellen mit beiden Werten ≥ 8: `share = P(d=0) − 1,05·(P(d=1) + P(d=−1))/2`. Ausgeschlossen ab 0,05 und mindestens 300 Zellen. Erwartet an den Rohdaten: genau 20–29 ↔ 18–29 (0,25) und 2-Personen-Haushalte ← `Paare_ohneKind` (0,12).
+  - **Berichtigt am 22.12.2026:** Der Vergleich nur innerhalb derselben `unit`, die Formel für `share` und die Erwartung „genau“ zwei Paare gelten nicht mehr, ebenso die Signatur von `shared_groups` oben und der Test `test_shared_groups_needs_the_same_unit` unten. Maßgeblich ist der [Entwurf, Abschnitt 6.2, Schritt 2](../specs/2026-12-22-census-denoising-and-household-swap-design.md#62-baustein-2--entrauschen-in-cleancensus).
 - Je Klasse und Zielfeld Ridge-Regression von `z[:, Ziel]` auf alle übrigen Spalten außer den ausgeschlossenen. In Klassen unter 30 Einwohnern sind zusätzlich alle Felder der anderen Alterstabelle ausgeschlossen. Regularisierung `20 + 0,002·Lernzellen der Klasse` auf der Diagonalen. Eine Gram-Matrix je Klasse, daraus je Zielfeld der passende Ausschnitt.
 - Vorhersage: `max(expected + scale·(z·β), 0)`.
 - `error_ratio`: je Klasse und Zielfeld `max(Σ((Vorhersage − Wert)² − 2·(1 − exp(−expected))) / Σ expected, 0,02)` auf den Lernzellen, mit `noise.variance` statt der 2. Fehlervarianz einer Zelle: `error_ratio·expected`.

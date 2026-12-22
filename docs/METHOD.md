@@ -306,13 +306,50 @@ because the result is compared with them (see *Acceptance*). A target is never a
 
 **3. Regressions.** One ridge regression per target and per size class of the cell's
 population (lower edges 3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200), ridge weight
-`20 + 0.002 · cells`. Fields that count the same group as the target are barred as inputs
-(`shared_groups`: two fields of the same unit whose values are equal far more often than chance
-allows in cells with at least 30 inhabitants), and in small classes the ten-year and the five-class
-age table bar each other. The prediction is
+`20 + 0.002 · cells`. Fields that count the same group as the target are barred as inputs (see
+*Shared groups* below), and in small classes the ten-year and the five-class age table bar each
+other. The prediction is
 `ŷ = max(expected + sqrt(σ² + expected) · z·β, 0)`. The regressions are learned on the cells
 of a random share `learn_share` of the km squares (one random number per square, in the
 order of the sorted IDs, so the draw does not depend on row order or on excluded cells).
+
+**Shared groups** (`shared_groups`, `same_group`). Two fields that count the same group carry the
+same altered number, so one would hand the other its noise.
+
+- *What is compared.* Households, families, buildings and dwellings can be the same group (one
+  family in one dwelling in one building) and are compared with each other. Persons are compared
+  only with persons.
+- *Which cells.* Learning cells with at least 30 inhabitants in which both published values are at
+  least 8. At least 300 of them are needed.
+- *Chance.* Equal values also occur by chance, and more often than values that differ by one,
+  because the differences of two counts peak at 0. The height of this peak is derived from how often
+  the values differ by one and by two.
+- *Decision.* A field is barred if the share of cells with the same group is at least 5 % and at
+  least three standard errors.
+- *One further step.* A household target also loses every field that passes the same test with one
+  of its barred fields, because that field can carry the noise too. This is not repeated, and it
+  does not apply to age targets.
+
+The share, with `m` the smaller of both values and `d` their absolute difference:
+
+| Symbol | Meaning |
+|---|---|
+| `n0` | cells with `d = 0` and `m ≥ 9` |
+| `n1` | half of the cells with `d = 1`, those with `m = 8` counted half |
+| `n2` | half of the cells with `d = 2` |
+| `c` | `(n1 / n2)^(1/3)`, at least 1 and at most `K0 / K1`; without cells with `d = 2` it is `K0 / K1` |
+| `D` | all cells, without those with `d = 0` and `m = 8` and half of those with `d = 1` and `m = 8` |
+
+`share = (n0 − c · n1) / D`, standard error `sqrt(n0 + c² · n1 / 2) / D`.
+
+`c · n1` is the number of equal values to expect by chance: for a peak of normal shape `ln(p0 / p1)`
+is a third of `ln(p1 / p2)`. `K0` and `K1` are the probabilities that two independent shifts of the
+noise model differ by 0 and by +1; with the default noise `K0 / K1` is 1.133. The cells with `m = 8`
+are treated separately because equal pairs start at the mean 8, but pairs that differ by one only at
+8.5. Where counts get rare quickly, this alone would look like a shared group.
+
+Which fields are barred depends on the learning sample. The list is stored in the model (`excluded`)
+and in the report (`excluded_pairs`).
 
 **4. Error variance.** Per size class and target, `e = max(Σ((ŷ − p)² − σ²(1 − exp(−expected))) / Σ expected, 0.02)`
 over the learning cells (`p` the published value); the prediction's error variance is
@@ -355,12 +392,15 @@ runs the whole procedure on the raw tables with a large area left out of learnin
 IPF steps in three test areas once with the published and once with the denoised values, and
 scores them with `cleancensus/yardstick.py`. M1, the error of the mean age, is independent of the
 estimate. The hidden values are measured on cells that were not learned from; for the household fields
-their error is somewhat too small (see *Known limits*). M2, the difference in persons per household, is a consistency
+their error can be somewhat too small (see *Known limits*). M2, the difference in persons per household, is a consistency
 check without a limit: the published mean household size is inhabitants divided by households, and
 the estimate uses both. M2 shows whether sizes and inhabitants fit together, not whether the estimate
 is closer to the truth. A field with too few hidden values and an area without a score count as
 broken limits. For the cells without published households the tool also gives the chance spread
-of the difference between denoised and published values (bootstrap, information only).
+of the difference between denoised and published values (bootstrap, information only). As a control
+of the shared-group test it applies the test to pairs that cannot share a group, the age groups against
+families, buildings and dwellings, and prints the number of pairs and hits and the mean share
+(information only; on 22.12.2026 no hit in 965 pairs, mean share −0.2 %).
 Its exit code is 0 if all limits hold. The limits and areas are in `tools/denoise_check.py`.
 
 ### Known limits
@@ -369,20 +409,16 @@ Its exit code is 0 if all limits hold. The limits and areas are in `tools/denois
   value, and the km value has its own noise, so a weak trace of the cell's own noise reaches its
   prediction. Adding up the other cells of the square instead would bring in far more noise in
   dense squares.
-- **Tables that count the same group.** Such tables carry the same altered number. Two cases stay
-  inputs, and the estimate then stays closer to the published value:
-  - Below 30 inhabitants two household tables can count the same group (`shared_groups` looks only
-    at larger cells).
-  - Fields of another unit are never compared, although households, dwellings and buildings can be
-    the same group in larger cells too. The clearest input of this kind is the number of buildings
-    with one dwelling: in 379,747 cells with at least 30 inhabitants and both values at least 8, it
-    equals the household total in 12.6 % of the cells, but lies one above or below it in only 2.3 %
-    and 4.2 %. Dwellings in detached one-family houses do the same more weakly (7.6 % against 1.3 %
-    and 4.1 %). The hidden-value error of the household fields is therefore somewhat too small. In the
-    review of 22.12.2026, with all suspicious fields of other units barred (more than necessary), the
-    error variance rose from 1.70 to 1.86 for the household total and from 1.98 to 2.48 for
-    2-person households; the remaining variances of 0.96 and 1.11 are still below the limit of 1.5.
-    The mean-age error M1 does not depend on this.
+- **Tables that count the same group.** What the test for shared groups does not find stays an input.
+  The estimate then stays closer to the published value, and the hidden-value error of the household
+  fields comes out somewhat too small. The mean-age error M1 does not depend on this. Not found are:
+  - Shared groups that occur only below 30 inhabitants or at values below 8.
+  - Pairs with fewer than 300 cells, a share below 5 % or below three standard errors. Example:
+    dwellings in buildings with 13 or more dwellings are the same group as the household total in
+    about 3 % of the cells.
+  - Part of the share where values from 8 on get rare quickly, as for large households. The test
+    errs on this side: in exact calculations for independent counts the share came out between
+    −9 % (steepest case) and +0.1 % instead of 0.
 - **Small learning samples.** The error ratios are measured on the learning cells themselves. With
   fewer than 100,000 learning cells they come out too optimistic, and shared groups may stay
   undetected (a warning is logged). Size classes with fewer than 300 learning cells are not
