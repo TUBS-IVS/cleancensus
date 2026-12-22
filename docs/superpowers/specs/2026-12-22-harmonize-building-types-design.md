@@ -65,6 +65,10 @@ Produktionsdatei angefasst wird oder wenn der Gewinn nur daher kommt, dass Häus
 - Ein Test verlangt, dass jede `config_*.toml` mit angeglichenen Wohnungen auch die Gebäude angleicht.
   Er schlägt damit auch an, sobald `config_denoise.toml` ohne die Gebäude dazukommt.
 - Die Doku nennt heute die falsche Produktionskonfiguration (`config_tier1_2.toml`). Das wird berichtigt.
+- Die neue Datei wird nicht nur an Summen geprüft. Vertauschte Typen oder überall dieselbe Mischung
+  würden jede Summenprüfung bestehen. Deshalb kommen zwei Vergleiche mit veröffentlichten Werten dazu:
+  die Typen je 10-km-Quadrat gegen die amtliche 10-km-Tabelle und der häufigste Typ in den Zellen,
+  deren Typen schon vollständig veröffentlicht sind.
 
 **eqasim-bs**
 
@@ -79,21 +83,28 @@ Angleichen. Die Doku sagt das künftig ausdrücklich.
 
 ## 5. Messung
 
-Drei Varianten, gleicher Code (`55ad7eeb2`), gleicher Startwert, gleiche Haushalte und Häuser:
+Vier Varianten, gleicher Code (`55ad7eeb2`), gleicher Startwert, gleiche Haushalte und Häuser:
 
 1. **Heute:** Produktionsdatei. Zugleich die ausstehende Wiederholung der 88,24 %, die noch mit einem
    früheren Stand des Codes gemessen wurden.
 2. **Neu:** neue Zelldatei.
 3. **Neu mit Höhenregel:** wie 2, aber in Zellen ganz ohne veröffentlichte Typen entscheidet
    weiterhin die Gebäudehöhe. Dort könnte das Angleichen schaden, weil es die Höhe nicht kennt.
+4. **Nur Lücken füllen:** neue Typen nur dort, wo veröffentlichte Typen fehlen oder lückenhaft sind.
+   Vollständige Zellen behalten ihre veröffentlichten Werte.
+
+Die vierte Variante kam nach der Prüfung der neuen Datei dazu, bevor mit dieser Datei gemessen wurde.
+Der Anlass: Das Angleichen ändert auch die 640.407 Zellen, deren Typen schon vollständig waren. Dort
+wechselt im Median 23 % der Gebäude den Typ, hin zum Mittel des Kilometerquadrats.
 
 Berichtet werden für jede Variante: passende Haushalte gesamt, je Haustyp, für Stadt und Umland und
 nach Vollständigkeit der Typangabe, bessere und schlechtere Zellen, Wohnungen ohne Haus ihres Typs,
 Überbelegung, ergänzte Mehrfamilienhäuser, Umzüge und Personenfehler auf 100 m und 1 km, dazu die
 Verschiebung bei den Wohnungen je Haus, die als Gewicht für private Besuche dienen.
 
-**Zwei Maßstäbe, die nicht aus der Zelldatei stammen.** Der passende Haustyp allein beweist wenig,
-weil die neue Tabelle auch die Typen der Häuser bestimmt.
+**Zwei Maßstäbe, die nicht aus der Zelldatei stammen.** Der passende Haustyp allein beweist wenig:
+Die neue Tabelle bestimmt auch die Typen der Häuser, und beide Tabellen werden zum selben Mittel des
+Kilometerquadrats gezogen.
 
 - **Gemeindetabelle des Zensus** (113 Gemeinden, 305.936 Gebäude): Gebäude gesamt, anderer
   Gebäudetyp, Zahl der Wohnungen je Gebäude. Sie geht in das Angleichen nicht ein. Mehrfamilienhäuser
@@ -114,9 +125,16 @@ gegenüber heute alle fünf Punkte gelten:
    die es schon waren, als an denen, die Ein- oder Zweifamilienhaus bleiben. Das ist notwendig, aber
    nicht hinreichend: Die Zuordnung wählt ohnehin immer das größte Haus der Zelle.
 
-Variante 3 wird Variante 2 nur vorgezogen, wenn sie mehr als 0,1 Prozentpunkte besser ist, denn sie
-braucht zusätzlich eine Kennzeichnung in der Zelldatei. Über die Umstellung entscheidet der
-Projektverantwortliche.
+Variante 2 ist der Regelfall, denn 3 und 4 brauchen zusätzlich eine Kennzeichnung in der Zelldatei.
+Vorgezogen wird stattdessen
+
+- Variante 3 nur, wenn sie mehr als 0,1 Prozentpunkte besser ist (**Festlegung**),
+- Variante 4 nur, wenn sie alle fünf Punkte erfüllt und an beiden Maßstäben besser ist: kleinerer
+  Abstand zur Gemeindetabelle bei den Mehrfamilienhäusern und mehr Häuser mit mindestens drei
+  Geschossen unter den neuen Mehrfamilienhäusern (**Festlegung**).
+
+Erfüllt keine Variante alle fünf Punkte, bleibt es bei der heutigen Datei. Über die Umstellung
+entscheidet der Projektverantwortliche.
 
 ## 6. Randbedingungen
 
