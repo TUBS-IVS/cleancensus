@@ -212,12 +212,12 @@ def _synthetic_cells(seed=0, n=6000):
         profile=np.tile(share, (n, 1)), parent_pop_of_cell=np.full(n, 900.0),
         noise=Noise(), targets=(0, 2, 3),
     )
-    return {"features": features, "own": own, "truth": truth, "learn": rng.random(n) < 0.6}
+    return {"features": features, "own": own, "truth": truth, "learn": rng.random(n) < 0.8}
 
 
-def _fit(cells, units=UNITS, **changed):
+def _fit(cells, units=UNITS, min_class_cells=300, **changed):
     c = {**cells, **changed}
-    return fit(c["features"], c["own"], c["learn"], units, Noise())
+    return fit(c["features"], c["own"], c["learn"], units, Noise(), min_class_cells=min_class_cells)
 
 
 @pytest.fixture(scope="module")
@@ -398,7 +398,7 @@ def test_alarm_when_a_shared_field_is_an_input(cells):
 
 def test_other_age_table_is_excluded_in_small_cells():
     rng = np.random.default_rng(3)
-    n, k = 2200, len(COUNT_FIELDS)
+    n, k = 3300, len(COUNT_FIELDS)
     pop = np.repeat(np.array(SIZE_CLASS_EDGES, dtype=float), n // 11)
     profile = np.full((n, k), 0.2)
     own = rng.poisson(pop[:, None] * profile).astype(float)
@@ -423,7 +423,7 @@ def test_size_class_without_learning_cells_uses_the_profile(cells, caplog):
     empty = np.isin(size_class(f.pop), (0, 6, 9, 10))
     with caplog.at_level(logging.WARNING, logger="cleancensus.denoise"):
         model = _fit(cells, learn=cells["learn"] & ~empty)
-    assert "7 of 11 size classes" in caplog.text
+    assert "7 of 11 size classes" in caplog.text and "0 (0), 6 (0), 9 (0), 10 (0)" in caplog.text
     assert (model.coefficients[[0, 6, 9, 10]] == 0).all() and (model.coefficients[[1, 5, 7, 8]] != 0).any(axis=(1, 2)).all()
     assert np.isfinite(model.error_ratio).all() and (model.error_ratio > 0).all()
     # without coefficients the prediction is the profile, whose error exceeds that of a regression
@@ -431,6 +431,54 @@ def test_size_class_without_learning_cells_uses_the_profile(cells, caplog):
     value, variance = predict(model, f)
     np.testing.assert_array_equal(value[empty], f.expected[empty][:, f.target_columns])
     assert np.isfinite(variance).all()
+
+
+def test_thinly_learned_size_class_is_treated_like_an_empty_one(cells, caplog):
+    classes = size_class(cells["features"].pop)
+    def keep(count):
+        learn = cells["learn"].copy()
+        learn[np.flatnonzero(learn & (classes == 10))[count:]] = False
+        return learn
+    with caplog.at_level(logging.WARNING, logger="cleancensus.denoise"):
+        thin = _fit(cells, learn=keep(299))
+    assert "10 of 11 size classes" in caplog.text and "10 (299)" in caplog.text
+    empty = _fit(cells, learn=keep(0))
+    assert (thin.coefficients[10] == 0).all()
+    np.testing.assert_array_equal(thin.coefficients, empty.coefficients)
+    np.testing.assert_array_equal(thin.error_ratio, empty.error_ratio)
+    assert _fit(cells, learn=keep(300)).coefficients[10].any()
+    assert _fit(cells, learn=keep(299), min_class_cells=299).coefficients[10].any()
+
+
+def test_no_size_class_reaches_the_minimum(cells):
+    model = _fit(cells, min_class_cells=5000)
+    assert (model.coefficients == 0).all() and (model.error_ratio == 1).all()
+
+
+def test_warning_when_few_cells_are_learned_from(cells, caplog, monkeypatch):
+    with caplog.at_level(logging.WARNING, logger="cleancensus.denoise"):
+        _fit(cells)
+        assert [r.levelname for r in caplog.records] == ["WARNING"]
+        assert f"{cells['learn'].sum():,} learning cells" in caplog.text
+        caplog.clear()
+        monkeypatch.setattr(denoise, "_FEW_LEARNING_CELLS", 1000)
+        _fit(cells)
+        assert not caplog.records
+
+
+def test_model_keeps_what_it_was_learned_with(cells, tmp_path):
+    f = cells["features"]
+    model = fit(f, cells["own"], cells["learn"], UNITS, Noise(sd=1.5))
+    model.save(tmp_path / "m.npz")
+    for m in (model, LinearModel.load(tmp_path / "m.npz")):
+        assert m.size_class_edges == SIZE_CLASS_EDGES and m.noise_variance == Noise(sd=1.5).variance
+
+
+def test_predict_rejects_a_model_with_other_size_classes(fitted, tmp_path):
+    model, f = fitted
+    replace(model, size_class_edges=(3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 250)).save(tmp_path / "m.npz")
+    with pytest.raises(ValueError, match="size class"):
+        predict(LinearModel.load(tmp_path / "m.npz"), f)
 
 
 def test_no_learning_cells_at_all(cells):
@@ -481,3 +529,12 @@ def test_hidden_value_error_table():
     assert t["error_variance"][2] == pytest.approx(-nv) and t["remaining_variance"][2] == 0
     with pytest.raises(ValueError, match="shape"):
         hidden_value_error(prediction, own[:, :2], expected, pop, Noise(), fields=("a", "b", "c"))
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_hidden_value_error_rejects_predictions_that_are_not_finite(bad):
+    values = np.full((200, 2), 20.0)
+    prediction = values + 3; prediction[7, 1] = bad
+    with pytest.raises(ValueError, match="finite.*second") as error:
+        hidden_value_error(prediction, values, values, np.full(200, 60.0), Noise(), fields=("first", "second"))
+    assert not isinstance(error.value, SharedNoiseError)

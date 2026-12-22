@@ -9,7 +9,6 @@ how each target value follows from all other tables of the same cell.
 """
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from math import erf, sqrt
 from pathlib import Path
@@ -330,6 +329,7 @@ def build_features(own: np.ndarray, averages: np.ndarray, parent_averages: np.nd
 # Lower edges of the size classes; each class has its own regressions.
 SIZE_CLASS_EDGES = (3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200)
 _BLOCK = 50_000  # cells held as float64 at a time
+_FEW_LEARNING_CELLS = 100_000  # fit warns below; a national run has about 270,000
 
 
 def size_class(pop: np.ndarray) -> np.ndarray:
@@ -386,6 +386,9 @@ class LinearModel:
     inputs and the target itself have the coefficient 0.  ``error_ratio``
     (11, T) is the error variance per expected count.  ``excluded`` lists by
     target the fields that count the same group (see ``shared_groups``).
+    ``size_class_edges`` and ``noise_variance`` are those the model was learned
+    with.  ``predict`` checks the edges; it does not know the noise model, so
+    whoever loads a model has to compare the noise variance.
     """
 
     names: tuple[str, ...]
@@ -393,13 +396,17 @@ class LinearModel:
     coefficients: np.ndarray
     error_ratio: np.ndarray
     excluded: dict[str, tuple[str, ...]]
+    size_class_edges: tuple[int, ...]
+    noise_variance: float
 
     def save(self, path: str | Path) -> None:
         pairs = [(target, field) for target, fields in self.excluded.items() for field in fields]
         with open(path, "wb") as fh:  # an open file keeps numpy from changing the name
             np.savez(fh, names=np.array(self.names), targets=np.array(self.targets),
                      coefficients=self.coefficients, error_ratio=self.error_ratio,
-                     excluded=np.array(pairs, dtype=np.str_).reshape(-1, 2))
+                     excluded=np.array(pairs, dtype=np.str_).reshape(-1, 2),
+                     size_class_edges=np.array(self.size_class_edges),
+                     noise_variance=np.array(self.noise_variance))
 
     @classmethod
     def load(cls, path: str | Path) -> LinearModel:
@@ -408,7 +415,8 @@ class LinearModel:
             for target, field in data["excluded"].tolist():
                 excluded[target] = excluded.get(target, ()) + (field,)
             return cls(tuple(data["names"].tolist()), tuple(data["targets"].tolist()),
-                       data["coefficients"], data["error_ratio"], excluded)
+                       data["coefficients"], data["error_ratio"], excluded,
+                       tuple(data["size_class_edges"].tolist()), float(data["noise_variance"]))
 
 
 def _barred_inputs(names: Sequence[str], columns: np.ndarray,
@@ -438,16 +446,21 @@ def _linear_prediction(features: Features, rows: np.ndarray,
 
 
 def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[str],
-        noise: Noise) -> LinearModel:
+        noise: Noise, *, min_class_cells: int = 300) -> LinearModel:
     """Learn each target field from all other features, on the cells ``learn`` (bool).
 
     One ridge regression per size class and target.  ``own`` are the published
     counts (n, K) and ``units`` their units, in the order of the count fields.
 
-    A size class without learning cells gets the coefficients 0: its prediction
-    is the local profile, and its error ratio is that of the profile (not of the
-    more precise regression) in the nearest class with learning cells.  Without
-    any learning cell the ratio is 1, the variance of a Poisson count.
+    A size class with fewer than ``min_class_cells`` learning cells is not
+    learned: about 160 inputs would fit so few cells almost exactly and the error
+    ratio would come out far too small.  It gets the coefficients 0, so its
+    prediction is the local profile, and the error ratio of the profile (not of
+    the more precise regression) in the nearest learned class.  If no class is
+    learned the ratio is 1, the variance of a Poisson count.
+
+    The error ratios are measured on the learning cells themselves, which is
+    accurate only for many cells; a warning is logged below 100,000.
     """
     own, learn = np.asarray(own), np.asarray(learn)
     n, k = features.expected.shape
@@ -466,7 +479,8 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
     coefficients = np.zeros(barred.shape)
     error_ratio = np.ones(barred.shape[:2])
     profile_ratio = np.ones(barred.shape[:2])
-    for b in np.flatnonzero(cells):
+    learned = np.flatnonzero(cells >= max(min_class_cells, 1))
+    for b in learned:
         rows = np.flatnonzero(learn & (classes == b))
         gram = np.zeros((len(names), len(names)))
         for block in _blocks(rows):
@@ -492,26 +506,46 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
         error_ratio[b] = np.maximum(squared / total, 0.02)
         profile_ratio[b] = np.maximum(profile_squared / total, 0.02)
 
-    learned = np.flatnonzero(cells)
-    for b in np.flatnonzero(cells == 0):
-        if len(learned):
+    not_learned = np.setdiff1d(np.arange(len(cells)), learned)
+    if len(learned):
+        for b in not_learned:
             distance = np.abs(learned - b)
             error_ratio[b] = profile_ratio[learned[distance == distance.min()]].max(axis=0)
     excluded = {names[c]: tuple(names[f] for f in fields) for c, fields in shared.items()}
-    log.log(
-        logging.INFO if len(learned) == len(cells) else logging.WARNING,
-        f"learned from {cells.sum():,} cells; {len(learned)} of {len(cells)} size classes "
-        f"have learning cells, the others use the local profile only; "
-        f"fields left out for counting the same group: {excluded or 'none'}",
+    log.info(
+        f"learned from {cells.sum():,} cells; "
+        f"fields left out for counting the same group: {excluded or 'none'}"
     )
-    return LinearModel(names, tuple(names[c] for c in columns), coefficients, error_ratio, excluded)
+    if len(not_learned):
+        log.warning(
+            f"{len(learned)} of {len(cells)} size classes learned, the others use the local "
+            f"profile only; fewer than {min_class_cells} learning cells in class (cells): "
+            + ", ".join(f"{b} ({cells[b]:,})" for b in not_learned)
+        )
+    if cells.sum() < _FEW_LEARNING_CELLS:
+        log.warning(
+            f"only {cells.sum():,} learning cells (fewer than {_FEW_LEARNING_CELLS:,}): the error "
+            f"ratios are too optimistic, and fields that count the same group may stay undetected"
+        )
+    return LinearModel(names, tuple(names[c] for c in columns), coefficients, error_ratio,
+                       excluded, SIZE_CLASS_EDGES, noise.variance)
 
 
 def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndarray]:
     """Predicted target values and their error variances, both (n, T).
 
-    A published target value has no influence on its own prediction.
+    The published value of a target is not an input of its own prediction, but a
+    trace of its noise is.  The local profile subtracts the value from a km total
+    that has noise of its own, so the value's noise enters ``expected`` and the
+    ``_profile_x30`` input of the target with a minus sign, and the regression
+    partly adds it back.  This known, small approximation comes with the
+    specified profile; without the profile inputs the measured error is larger.
     """
+    if model.size_class_edges != SIZE_CLASS_EDGES:
+        raise ValueError(
+            f"predict: the model was learned with the size class edges "
+            f"{model.size_class_edges}, not {SIZE_CLASS_EDGES}"
+        )
     columns = features.target_columns
     if tuple(features.names) != model.names:
         different = [f"{a} / {b}" for a, b in zip(model.names, features.names) if a != b][:3]
@@ -546,11 +580,13 @@ def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndar
 def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.ndarray,
                        pop: np.ndarray, noise: Noise, *,
                        fields: Sequence[str] = tuple(t.base for t in TARGETS)) -> pd.DataFrame:
-    """Error variance of predictions, measured against published values they never saw.
+    """Error variance of predictions, measured against the published values left out of them.
 
     All arrays are (n, T) over the target ``fields``, ``pop`` is (n,).  The
-    noise of a hidden value is independent of its prediction, so the mean
-    squared difference is the error variance plus the noise variance.
+    noise of a hidden value is taken as independent of its prediction, so the
+    mean squared difference is the error variance plus the noise variance.  This
+    is a close approximation: a small trace of the noise reaches the prediction
+    through the local profile (see ``predict``).
     ``remaining_variance`` is what is left once the published value is combined
     with the prediction.  Uses cells with at least 30 inhabitants and an
     expected count of at least 8.
@@ -566,6 +602,10 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
             f"hidden_value_error: expected the shape {shape} (cells, fields), got prediction "
             f"{prediction.shape}, own {own.shape}, expected {expected.shape}"
         )
+    finite = np.isfinite(prediction)
+    if not finite.all():
+        bad = [field for field, ok in zip(fields, finite.all(axis=0)) if not ok]
+        raise ValueError(f"hidden_value_error: predictions that are not finite in {', '.join(bad)}")
     nv = noise.variance
     rows = []
     for j, field in enumerate(fields):
