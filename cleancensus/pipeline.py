@@ -382,6 +382,28 @@ _ANCESTORS = _ancestors(REGISTRY)
 
 # --- planning & execution --------------------------------------------------
 
+def _output_100m(name: str, cfg: Config):
+    """The file whose existence the completeness check of a 100 m stage looks at."""
+    if name in ("extend_100m", "tenure", "vacancy"):
+        return _final_100m_path(cfg)
+    return names.resolve(cfg.work_dir, names.work(name.removesuffix("_100m"), "100m"))
+
+
+def _outdated_by_denoise(name: str, cfg: Config, denoise_action: str | None) -> bool:
+    """Whether a finished stage was made from other denoised values than those of this run.
+
+    That is so for every stage behind ``denoise`` if denoise itself has to run, or if the
+    output of the stage is older than the denoised values.
+    """
+    if denoise_action in (None, "skip-disabled") or "denoise" not in _ANCESTORS.get(name, ()):
+        return False
+    if denoise_action == "run":
+        return True
+    values = cfg.work_dir / names.work("denoise", "100m")
+    return (values.exists()
+            and _output_100m(name, cfg).stat().st_mtime_ns < values.stat().st_mtime_ns)
+
+
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
          *, registry=None) -> list[dict]:
     """Return the resolved execution plan: one entry per stage with its action.
@@ -397,6 +419,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     from_idx = stage_names.index(from_stage) if from_stage else 0
 
     out = []
+    denoise_action = None
     for i, s in enumerate(registry):
         if not s.enabled(cfg):
             action = "skip-disabled"
@@ -404,10 +427,13 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             action = "skip-cached"  # before the --from window: treated as already done
         elif not s.implemented:
             action = "planned"
-        elif not force and s.is_complete(cfg):
+        elif (not force and s.is_complete(cfg)
+              and not _outdated_by_denoise(s.name, cfg, denoise_action)):
             action = "skip-cached"
         else:
             action = "run"
+        if s.name == "denoise":
+            denoise_action = action
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     return out
 

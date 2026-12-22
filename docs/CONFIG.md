@@ -95,13 +95,14 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | Flag | Description |
 |---|---|
 | `--dry-run` | Print the resolved execution plan and exit; no I/O |
-| `--force` | Re-run stages even if their outputs already exist (bypass cache) |
+| `--force` | Re-run stages even if their outputs already exist (bypass cache). With `[denoise]` see also [Interrupted runs](#denoise) |
 | `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
 
 ### `[denoise]`
 
-Census denoising (optional): the age and household-size IPF steps use denoised 100 m cell values.
+Census denoising (optional): the IPF steps for ages and for all household tables use denoised 100 m
+cell values.
 Procedure: [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise). Off by default;
 off, every result is byte-identical with a run without the section. It is a switch of its own,
 not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, `topics8_100m` and
@@ -109,7 +110,7 @@ not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, 
 
 | Key | Type | Default | Validation | Effect |
 |---|---|---|---|---|
-| `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
+| `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` and the stages named below must be on; a tag ending in `_dn` is refused without the switch | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
 | `noise_sd` | float | `1.385` | `> 0` | Standard deviation of the shift of a published count (noise model) |
 | `noise_max_shift` | int | `4` | `>= 0` | Largest shift in either direction |
 | `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
@@ -119,13 +120,19 @@ not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, 
 An unknown key raises a `ValueError` at config load.
 
 **Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
-`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`. The stage
-`denoise` reads the output of `merge`; prepared files from `data/inputs/` are not enough.
+`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`,
+otherwise the config is refused. With prepared files from `data/inputs/` the outputs would mix
+denoised and raw values. Finished stages are skipped anyway, so they need not be switched off.
 
-**Changed values.** Finished stages are not redone when a value in `[denoise]` changes: a stage
-counts as finished when its files exist in `data/work_denoise/`. The run then
-logs a warning that names the changed values. Run with `--force` after a change. The same holds for
-a new `version_tag`: without `--force` no model and no report are written under the new tag.
+**Changed values.** A finished `denoise` stage is not redone when a value in `[denoise]` changes. The
+run then logs a warning that names the changed values, and the manifest names the values that were
+used. Run with `--force` after a change. The same holds for a new `version_tag`: without `--force`
+no model and no report are written under the new tag.
+
+**Interrupted runs.** Every stage behind `denoise` (`ages_100m`, `gemeinde`, `gender`, `topics8_100m`,
+`aggs`, `regiostar`, `extend_100m`, `tenure`, `vacancy`) is redone without `--force` when its file is older than `09_denoise_100m.parquet`, or when
+`denoise` itself has to run. A `--force` run that broke off can therefore be resumed without
+`--force`. Stages before a `--from` window stay skipped.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is

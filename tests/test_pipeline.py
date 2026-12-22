@@ -1,7 +1,10 @@
+import os
 import textwrap
 
+import pandas as pd
 import pytest
 
+from cleancensus import names
 from cleancensus.config import load_config, PRODUCER_STAGES
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
 
@@ -96,3 +99,83 @@ def test_denoise_is_skipped_without_the_switch(tmp_path):
     by_name = {s.name: s for s in REGISTRY}
     for name in ("ages_100m", "topics8_100m", "extend_100m"):
         assert "denoise" in by_name[name].deps
+
+
+AFTER_DENOISE = ("ages_100m", "gemeinde", "gender", "topics8_100m", "aggs", "regiostar", "extend_100m",
+                 "tenure", "vacancy")
+NOT_AFTER_DENOISE = ("merge", "totals", "ages_1km", "topics8_1km", "extend_1km")
+
+
+def _finished_run(tmp_path, *, denoise=True):
+    """Config of a full run and its output files by name, the later the stage, the newer the file."""
+    cfg = _cfg(tmp_path, f"""
+        [data]
+        version_tag = "{'v4_dn' if denoise else 'v4'}"
+        [harmonize]
+        derived_tenure = true
+        derived_vacancy = true
+        [denoise]
+        enabled = {str(denoise).lower()}
+        [stages]
+        """ + "\n".join(f"        {s} = true" for s in PRODUCER_STAGES))
+    cfg.work_dir.mkdir(parents=True)
+    cfg.outputs_dir.mkdir(parents=True)
+    work = [names.work(s, level) for s, levels in (
+        ("merge", names.LEVELS), ("denoise", ("100m",)), ("totals", names.LEVELS), ("ages", names.LEVELS),
+        ("gemeinde", ("100m",)), ("gender", ("100m",)), ("topics8", ("1km", "100m")),
+        ("aggs", ("100m",)), ("regiostar", ("100m",))) for level in levels]
+    files = [cfg.work_dir / n for n in work] + [cfg.out_1, cfg.out_100]
+    columns = ["M_AGE_0_9_agg", "RegioStaR2", "EigentuemerHH_Tenure_100m-Gitter", "BewohntWhg_Leerstand_100m-Gitter"]
+    for i, path in enumerate(files):
+        pd.DataFrame({c: [1] for c in columns}).to_parquet(path)
+        os.utime(path, (1_000_000 + i, 1_000_000 + i))
+    for name in ("09_denoise_model.npz", "09_denoise_report.json"):
+        (cfg.work_dir / name).touch()
+    return cfg
+
+
+def _actions(cfg, **kw):
+    return {s["name"]: s["action"] for s in plan(cfg, **kw) if s["name"] != "sanity"}  # never cached
+
+
+def _touch(path, seconds):
+    os.utime(path, (1_000_000 + seconds,) * 2)
+
+
+def test_finished_denoised_run_stays_cached(tmp_path):
+    assert set(_actions(_finished_run(tmp_path)).values()) == {"skip-cached"}
+
+
+def test_stages_older_than_the_denoised_values_are_redone(tmp_path):
+    cfg = _finished_run(tmp_path)
+    _touch(cfg.work_dir / names.work("denoise", "100m"), 500)
+    actions = _actions(cfg)
+    assert {n for n, a in actions.items() if a == "run"} == set(AFTER_DENOISE)
+    assert {n for n, a in actions.items() if a == "skip-cached"} == {"denoise", *NOT_AFTER_DENOISE}
+    # the run broke off after ages_100m: only the stages behind it are still old
+    _touch(cfg.work_dir / names.work("ages", "100m"), 501)
+    assert {n for n, a in _actions(cfg).items() if a == "run"} == set(AFTER_DENOISE) - {"ages_100m"}
+    # stages before the --from window are left alone, as ever
+    actions = _actions(cfg, from_stage="aggs")
+    assert {n for n, a in actions.items() if a == "run"} == {
+        "aggs", "regiostar", "extend_100m", "tenure", "vacancy"}
+
+
+def test_old_final_output_is_redone(tmp_path):
+    cfg = _finished_run(tmp_path)
+    _touch(cfg.out_100, 0)
+    assert {n for n, a in _actions(cfg).items() if a == "run"} == {"extend_100m", "tenure", "vacancy"}
+
+
+def test_stages_after_a_denoise_stage_that_has_to_run_are_redone(tmp_path):
+    cfg = _finished_run(tmp_path)
+    (cfg.work_dir / "09_denoise_report.json").unlink()  # a rerun that broke off while renaming
+    assert {n for n, a in _actions(cfg).items() if a == "run"} == {"denoise", *AFTER_DENOISE}
+
+
+def test_file_ages_are_not_looked_at_without_the_switch(tmp_path):
+    cfg = _finished_run(tmp_path, denoise=False)
+    _touch(cfg.work_dir / names.work("denoise", "100m"), 500)
+    actions = _actions(cfg)
+    assert actions.pop("denoise") == "skip-disabled"
+    assert set(actions.values()) == {"skip-cached"}
