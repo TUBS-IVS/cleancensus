@@ -55,3 +55,8 @@ def test_unknown_level_raises():
 
 def test_denoise_workfile_name():
     assert names.work("denoise", "100m") == "09_denoise_100m.parquet"
+
+
+def test_denoise_files_next_to_the_outputs_carry_the_version_tag():
+    assert names.denoise_model("v4_dn") == "denoise_model_v4_dn.npz"
+    assert names.denoise_report("v4_dn") == "denoise_report_v4_dn.json"

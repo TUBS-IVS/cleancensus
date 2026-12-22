@@ -2,8 +2,10 @@
 
 Reads the merged 100 m and 1 km tables (only the columns the estimate needs, as
 float32), runs ``denoise_cells`` and writes three files to ``cfg.work_dir``:
-the denoised values, the learned model and a JSON report.  The raw columns of
-all other tables are untouched; later stages take the denoised values through
+the denoised values, the model and a JSON report.  Copies of the model and the
+report go to ``cfg.outputs_dir`` under the version tag, so that a run can be
+traced and repeated without learning.  The raw columns of all other tables are
+untouched; later stages take the denoised values through
 ``apply_denoised``.
 """
 from __future__ import annotations
@@ -64,12 +66,15 @@ def _read(path: Path, id_column: str, level: str) -> pd.DataFrame:
             data[name] = col.to_numpy().astype(np.float32)
     del table
     frame = pd.DataFrame(data)
-    return add_parent_ids_for_level(frame, level) if level == "100m" else frame
+    if level == "100m" and not with_parent:
+        frame = add_parent_ids_for_level(frame, level).drop(columns="GITTER_ID_10km")
+    return frame
 
 
 def run_denoise(cfg) -> None:
-    d, work = cfg.denoise, cfg.work_dir
+    d, work, outputs = cfg.denoise, cfg.work_dir, cfg.outputs_dir
     work.mkdir(parents=True, exist_ok=True)
+    outputs.mkdir(parents=True, exist_ok=True)
     cells = _read(names.resolve(work, names.work("merge", "100m")), "GITTER_ID_100m", "100m")
     parents = _read(names.resolve(work, names.work("merge", "1km")), "GITTER_ID_1km", "1km")
     log.info(f"denoise: {len(cells):,} cells, {len(parents):,} km squares")
@@ -81,14 +86,23 @@ def run_denoise(cfg) -> None:
                            model=model)
     del cells, parents
 
-    # All three files count for denoise_complete: write under temporary names, rename last.
-    tmp = {n: work / f"{n}.tmp" for n in (_VALUES, _MODEL, _REPORT)}
-    result.values.to_parquet(tmp[_VALUES], index=False)
-    result.model.save(tmp[_MODEL])
-    tmp[_REPORT].write_text(json.dumps(result.report, indent=1), encoding="utf-8")
-    for n, path in tmp.items():
-        os.replace(path, work / n)
-    log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}")
+    report = json.dumps(result.report | {"parameters": d.parameters()}, indent=1)
+    model_copy = outputs / names.denoise_model(cfg.version_tag)
+    report_copy = outputs / names.denoise_report(cfg.version_tag)
+
+    # Write everything under temporary names and rename last.  The three files in work_dir
+    # count for denoise_complete, so they come after the copies.
+    tmp = {p: p.with_name(f"{p.name}.tmp") for p in
+           (model_copy, report_copy, work / _VALUES, work / _MODEL, work / _REPORT)}
+    result.values.to_parquet(tmp[work / _VALUES], index=False)
+    for path in (model_copy, work / _MODEL):
+        result.model.save(tmp[path])
+    for path in (report_copy, work / _REPORT):
+        tmp[path].write_text(report, encoding="utf-8")
+    for path, temporary in tmp.items():
+        os.replace(temporary, path)
+    log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}; "
+             f"{model_copy.name}, {report_copy.name} to {outputs}")
 
 
 def denoise_complete(cfg) -> bool:

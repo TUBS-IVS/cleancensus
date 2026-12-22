@@ -114,9 +114,20 @@ not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, 
 | `noise_max_shift` | int | `4` | `>= 0` | Largest shift in either direction |
 | `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
 | `seed` | int | `4` | — | Seed of the draw of the learning squares; same inputs and seed give the same result for any number of processes |
-| `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model (`09_denoise_model.npz` of an earlier run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
+| `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model of an earlier run (`denoise_model_<version_tag>.npz` in `outputs_dir`, also under the tag of the new run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
 
-An unknown key raises a `ValueError` at config load. A national run needs about 46 GB of main
+An unknown key raises a `ValueError` at config load.
+
+**Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
+`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`. With
+prepared files from `data/inputs/` the ages and household sizes would stay without denoising.
+
+**Changed values.** Finished stages are not redone when a value in `[denoise]` changes: a stage
+counts as finished when its files exist in `data/work_denoise/`. Run with `--force` after a
+change. The same holds for a new `version_tag`: without `--force` no model and no report are
+written under the new tag.
+
+A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is
 the national profile. `python -m tools.denoise_check` checks the method on the raw data.
 

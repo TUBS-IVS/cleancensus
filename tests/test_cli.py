@@ -1,3 +1,4 @@
+import json
 import textwrap
 
 import pytest
@@ -43,3 +44,31 @@ def test_unknown_from_stage_errors(tmp_path):
     cfg = _write(tmp_path)
     with pytest.raises(ValueError, match="unknown stage"):
         main(["--config", str(cfg), "--dry-run", "--from", "nope"])
+
+
+def _manifest(tmp_path, monkeypatch, body):
+    monkeypatch.setattr("cleancensus.cli.run_pipeline", lambda cfg, **_: ({}, 0))
+    (tmp_path / "data/outputs").mkdir(parents=True)
+    assert main(["--config", str(_write(tmp_path, body))]) == 0
+    (path,) = (tmp_path / "data/outputs").glob("run_manifest_*.json")
+    return json.loads(path.read_text(encoding="utf-8"))["config_resolved"]
+
+
+def test_manifest_has_no_denoise_block_when_the_switch_is_off(tmp_path, monkeypatch):
+    resolved = _manifest(tmp_path, monkeypatch, "[denoise]\nseed = 5\n")
+    assert set(resolved) == {
+        "version_tag", "topics", "derived_tenure", "mode", "ars_prefixes", "sanity", "stages"}
+
+
+def test_manifest_names_the_denoise_parameters(tmp_path, monkeypatch):
+    resolved = _manifest(tmp_path, monkeypatch, """
+        [data]
+        version_tag = "v4_dn"
+        [denoise]
+        enabled = true
+        seed = 5
+        model_path = "m/model.npz"
+    """)
+    assert resolved["denoise"] == {
+        "noise_sd": 1.385, "noise_max_shift": 4, "learn_share": 0.09, "seed": 5,
+        "model_path": str((tmp_path / "m/model.npz").resolve())}

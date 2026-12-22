@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ars_prefixes": cfg.ars_prefixes,
                 "sanity": cfg.sanity,
                 "stages": cfg.stages,
-            },
+            } | ({"denoise": cfg.denoise.parameters()} if cfg.denoise.enabled else {}),
             "started_utc": started,
             "finished_utc": datetime.now(timezone.utc).isoformat(),
             "timings_seconds": timings,

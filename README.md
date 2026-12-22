@@ -1,7 +1,7 @@
 # cleancensus
 
 **Analysis-ready German Zensus 2022 grid data at 100 m / 1 km / 10 km** — a reproducible
-12-stage pipeline that resolves disclosure perturbation, harmonizes categorical topics across
+pipeline of 12 stages and an optional denoising stage that resolves disclosure perturbation, harmonizes categorical topics across
 resolutions, and derives tenure and vacancy — producing consistent, zero-sanity-failure cell
 tables for synthetic-population generation.
 
@@ -278,7 +278,7 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 | 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
 | 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
 
-**Optional step `denoise`** (switch `[denoise]`, not one of the 12 stages): estimates the age and household
+**Optional stage `denoise`** (switch `[denoise]`, not counted in the 12 stages above): estimates the age and household
 values of each 100 m cell from all published tables of the cell, so that the IPF steps do not fit the
 disclosure noise. It runs after `merge`. See [`docs/METHOD.md`](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
 
@@ -366,7 +366,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 
 | Path | Description |
 |---|---|
-| `cleancensus/pipeline.py` | Stage registry (`REGISTRY`), `plan()`, `run_pipeline()` — orchestrates all 12 stages |
+| `cleancensus/pipeline.py` | Stage registry (`REGISTRY`), `plan()`, `run_pipeline()` — orchestrates the stages: 16 registry entries, which are the 12 stages above (`ages`, `topics8` and `extend` have two entries each) and the optional `denoise` |
 | `cleancensus/config.py` | `Config` dataclass and `load_config()` — single contract for all pipeline parameters |
 | `cleancensus/cli.py` | CLI entry point (`uv run cleancensus`) |
 | `cleancensus/z22.py` | `FEATURE_MAP` (160 entries, all 36 z22data features), `download_z22()`, `build_merged_table()` |
@@ -499,6 +499,7 @@ missing (the rate is never published as zero for inhabited cells).
 | `zensus2022_grid_1km_de_<version_tag>.parquet` | 212 758 | 1 km harmonized cell table |
 | `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
 | `run_manifest_<version_tag>.json` | — | Provenance: config hash, stage timestamps, output row counts |
+| `denoise_model_<version_tag>.npz`, `denoise_report_<version_tag>.json` | — | Only with `[denoise]`: the learned model and the report of the denoising, see [`docs/DATA.md`](docs/DATA.md) |
 
 ### Licence and attribution
 

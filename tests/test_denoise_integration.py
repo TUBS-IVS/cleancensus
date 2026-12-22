@@ -5,6 +5,7 @@ Only the 10 km steps are left out: the 1 km tables are built directly, with
 categories that add up to their totals.
 """
 import shutil
+from concurrent import futures
 from functools import cache
 from types import SimpleNamespace
 
@@ -14,6 +15,7 @@ import pytest
 
 from cleancensus import ages_stage, names, stages, topics8
 from cleancensus.config import DenoiseConfig
+from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import apply_denoised, run_denoise
 from cleancensus.harmonization import BLEND_STD, TrustBlend, build_topic_specs_for_level
 from cleancensus.topics import build_new_topic_specs
@@ -21,6 +23,7 @@ from tests._bitwise import assert_bitwise_equal
 from tests._synthetic_census import FIVE_CLASS_COLUMNS, SIZE_COLUMNS, TEN_YEAR_COLUMNS, make_census
 
 ON = DenoiseConfig(enabled=True)
+LEARN_FROM_ALL = DenoiseConfig(enabled=True, learn_share=1.0)
 POPULATION = "Einwohner_Bevoelkerungszahl_100m-Gitter"
 HH_TOTAL = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Gitter"
 HH_TOTAL_ADJ = f"{HH_TOTAL}_adj"
@@ -44,13 +47,15 @@ class SmallPipeline:
 
     ``merged`` holds the merged cells as all tables from the ages stage on carry
     them: 0 where nothing is published.  ``denoise=None`` runs a configuration
-    that has no such attribute.
+    that has no such attribute.  With the 20 squares of ``small_pipeline`` no
+    regression is learned and the estimate is the local profile; ``learned_pipeline``
+    has enough cells for some size classes.
     """
 
-    def __init__(self, directory):
+    def __init__(self, directory, n_squares=20):
         self._directory, self._runs = directory, 0
         self.tables = cache(self.run)
-        _, self._cells, self._parents = make_census(5, n_squares=20)
+        _, self._cells, self._parents = make_census(5, n_squares=n_squares)
         self._add_topics()
         self.merged = self._cells.fillna(0)
 
@@ -107,7 +112,7 @@ class SmallPipeline:
         work, outputs = self._directory / f"{self._runs}/work", self._directory / f"{self._runs}/outputs"
         work.mkdir(parents=True), outputs.mkdir()
         cfg = SimpleNamespace(
-            work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
+            work_dir=work, outputs_dir=outputs, version_tag="t_dn", out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [])
         if denoise is not None:
@@ -145,11 +150,12 @@ class SmallPipeline:
         parents.to_parquet(cfg.out_1, index=False)
         stages.run_stage_b(cfg)
         suffix = "_SUBSET" if subset else ""
+        on = denoise is not None and denoise.enabled
         return {"ages": pd.read_parquet(work / names.work("ages", "100m")),
                 "topics8": pd.read_parquet(work / f"06_topics8_100m{suffix}.parquet"),
                 "extend": pd.read_parquet(outputs / f"100m{suffix}.parquet"),
-                "denoised": pd.read_parquet(work / names.work("denoise", "100m"))
-                if denoise is not None and denoise.enabled else None}
+                "denoised": pd.read_parquet(work / names.work("denoise", "100m")) if on else None,
+                "model": LinearModel.load(outputs / names.denoise_model("t_dn")) if on else None}
 
 
 @pytest.fixture(scope="module")
@@ -157,6 +163,13 @@ def small_pipeline(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
         yield SmallPipeline(tmp_path_factory.mktemp("pipeline"))
+
+
+@pytest.fixture(scope="module")
+def learned_pipeline(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+        yield SmallPipeline(tmp_path_factory.mktemp("learned"), n_squares=100)
 
 
 def test_switched_off_is_bitwise_identical(small_pipeline):        # ages, topics8, extend on a small fixture
@@ -187,7 +200,36 @@ def test_ages_sum_to_the_population_without_any_published_class(small_pipeline):
     assert out[AGE_COLS].iloc[5].sum() == pytest.approx(out["POP_TOTAL_100m_adj"].iloc[5], rel=2e-4)
 
 
-def test_ipf_gets_the_denoised_values_of_its_own_cells(small_pipeline, monkeypatch):
+def test_margins_hold_with_learned_regressions(learned_pipeline):
+    tables = learned_pipeline.tables(LEARN_FROM_ALL)
+    out, parents = tables["extend"], learned_pipeline.parents
+    assert tables["model"].coefficients.any(axis=(1, 2)).sum() >= 2  # size classes
+    assert_close(out[AGE_COLS].sum(axis=1), out["POP_TOTAL_100m_adj"], rel=2e-4)
+    assert_close(out[SIZE_COLUMNS].sum(axis=1), out[HH_TOTAL_ADJ], rel=2e-4)
+    assert_close(out.groupby("GITTER_ID_1km")[AGE_COLS].sum(), parents[AGE_COLS], abs=1e-2)
+    assert_close(out.groupby("GITTER_ID_1km")[SIZE_COLUMNS].sum(), parents[SIZE_COLUMNS_1KM], abs=1e-2)
+    pd.testing.assert_frame_equal(out[AGE_TABLE_COLUMNS], learned_pipeline.merged[AGE_TABLE_COLUMNS])
+
+
+def test_number_of_processes_does_not_matter(learned_pipeline, monkeypatch):
+    one = learned_pipeline.tables(LEARN_FROM_ALL)
+    pools = []
+
+    class Recorded(futures.ProcessPoolExecutor):
+        def __init__(self, *args, **kwargs):
+            pools.append(kwargs["max_workers"])
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(futures, "ProcessPoolExecutor", Recorded)  # the steps import it when they run
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "2")
+    two = learned_pipeline.run(LEARN_FROM_ALL)
+    assert pools == [2, 2, 2]  # ages, topics8, extend
+    for name in ("denoised", "ages", "topics8", "extend"):
+        assert_bitwise_equal(two[name], one[name])
+
+
+@pytest.mark.parametrize("pipeline, config", [("small_pipeline", ON), ("learned_pipeline", LEARN_FROM_ALL)])
+def test_ipf_gets_the_denoised_values_of_its_own_cells(pipeline, config, monkeypatch, request):
     calls = {}
 
     def spy(module, name):
@@ -201,7 +243,8 @@ def test_ipf_gets_the_denoised_values_of_its_own_cells(small_pipeline, monkeypat
     spy(ages_stage, "downscale_single_years")
     spy(topics8, "downscale_topics_parallel")
     spy(stages, "downscale_topics_parallel")
-    tables = small_pipeline.run(ON, shuffle=True, orphans=True)
+    tables = request.getfixturevalue(pipeline).run(config, shuffle=True, orphans=True)
+    assert tables["model"].coefficients.any() == (pipeline == "learned_pipeline")
     denoised = tables["denoised"].set_index("GITTER_ID_100m")
     with_square = tables["ages"].loc[~tables["ages"]["is_orphan"], "GITTER_ID_100m"].tolist()
     assert len(with_square) == len(denoised) - 12 and with_square != sorted(with_square)

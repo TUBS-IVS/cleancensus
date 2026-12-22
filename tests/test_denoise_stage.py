@@ -7,20 +7,22 @@ import pytest
 
 from cleancensus import names
 from cleancensus.config import load_config
-from cleancensus.denoise_stage import apply_denoised, denoise_complete, run_denoise
+from cleancensus.denoise import LinearModel
+from cleancensus.denoise_stage import _read, apply_denoised, denoise_complete, run_denoise
 from tests._synthetic_census import SIZE_COLUMNS, make_census
 
 
 @pytest.fixture(scope="module")
 def census():
-    _, cells, parents = make_census(5, n_squares=60)
+    """Half of its 3,600 cells are enough to learn regressions in some size classes."""
+    _, cells, parents = make_census(5)
     return cells, parents
 
 
 @pytest.fixture
 def stage_cfg(tmp_path, census):
     p = tmp_path / "config.toml"
-    p.write_text('[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\n', encoding="utf-8")
+    p.write_text('[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\nlearn_share = 0.5\n', encoding="utf-8")
     cfg = load_config(p)
     cfg.work_dir.mkdir(parents=True)
     cells, parents = census
@@ -36,6 +38,49 @@ def test_stage_writes_its_three_files(stage_cfg):
     report = json.loads((stage_cfg.work_dir / "09_denoise_report.json").read_text(encoding="utf-8"))
     assert {"hidden_values", "excluded_pairs", "cells", "mixed_cells"} <= set(report)
     assert not list(stage_cfg.work_dir.glob("*.tmp"))
+    assert LinearModel.load(stage_cfg.work_dir / "09_denoise_model.npz").coefficients.any()
+
+
+def test_model_and_report_are_kept_with_the_outputs(stage_cfg):
+    run_denoise(stage_cfg)
+    out, work = stage_cfg.outputs_dir, stage_cfg.work_dir
+    assert sorted(p.name for p in out.iterdir()) == ["denoise_model_v4_dn.npz", "denoise_report_v4_dn.json"]
+    assert (out / names.denoise_model("v4_dn")).read_bytes() == (work / "09_denoise_model.npz").read_bytes()
+    assert (out / names.denoise_report("v4_dn")).read_bytes() == (work / "09_denoise_report.json").read_bytes()
+
+
+def test_kept_model_can_be_loaded_while_it_is_written_again(stage_cfg):
+    run_denoise(stage_cfg)
+    first = pd.read_parquet(stage_cfg.work_dir / "09_denoise_100m.parquet")
+    kept = stage_cfg.outputs_dir / names.denoise_model("v4_dn")
+    learned = LinearModel.load(kept)
+    again = replace(stage_cfg, denoise=replace(stage_cfg.denoise, model_path=kept))
+    run_denoise(again)
+    pd.testing.assert_frame_equal(first, pd.read_parquet(again.work_dir / "09_denoise_100m.parquet"))
+    np.testing.assert_array_equal(LinearModel.load(kept).coefficients, learned.coefficients)
+    report = json.loads((again.outputs_dir / names.denoise_report("v4_dn")).read_text(encoding="utf-8"))
+    assert report["parameters"]["model_path"] == str(kept) and report["cells"]["learned"] == 0
+
+
+def test_report_names_the_parameters(stage_cfg):
+    run_denoise(stage_cfg)
+    report = json.loads((stage_cfg.work_dir / "09_denoise_report.json").read_text(encoding="utf-8"))
+    assert report["parameters"] == {
+        "noise_sd": 1.385, "noise_max_shift": 4, "learn_share": 0.5, "seed": 4, "model_path": None}
+
+
+def test_only_needed_id_columns_are_read(stage_cfg):
+    cells = _read(stage_cfg.work_dir / names.work("merge", "100m"), "GITTER_ID_100m", "100m")
+    assert [c for c in cells if c.startswith("GITTER_ID")] == ["GITTER_ID_100m", "GITTER_ID_1km"]
+
+
+def test_square_ids_are_derived_when_the_merge_file_has_none(stage_cfg):
+    path = stage_cfg.work_dir / names.work("merge", "100m")
+    merged = pd.read_parquet(path)
+    merged.drop(columns="GITTER_ID_1km").to_parquet(path, index=False)
+    cells = _read(path, "GITTER_ID_100m", "100m")
+    assert [c for c in cells if c.startswith("GITTER_ID")] == ["GITTER_ID_100m", "GITTER_ID_1km"]
+    assert cells["GITTER_ID_1km"].str.match(r"CRS3035RES1000mN\d+E\d+$").all()
 
 
 def test_saved_model_gives_the_same_values(stage_cfg):
@@ -43,6 +88,7 @@ def test_saved_model_gives_the_same_values(stage_cfg):
     again = replace(stage_cfg, denoise=replace(stage_cfg.denoise, model_path=stage_cfg.work_dir / "09_denoise_model.npz"))
     run_denoise(again)
     pd.testing.assert_frame_equal(first, pd.read_parquet(again.work_dir / "09_denoise_100m.parquet"))
+    assert LinearModel.load(again.denoise.model_path).coefficients.any()  # a model of zeros would prove nothing
 
 
 def test_values_are_matched_by_id(stage_cfg):

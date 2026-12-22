@@ -18,6 +18,16 @@ class DenoiseConfig:
     seed: int = 4
     model_path: Path | None = None
 
+    def parameters(self) -> dict:
+        """The values a denoised run was made with, for its report and manifest (JSON types)."""
+        return {
+            "noise_sd": self.noise_sd,
+            "noise_max_shift": self.noise_max_shift,
+            "learn_share": self.learn_share,
+            "seed": self.seed,
+            "model_path": str(self.model_path) if self.model_path is not None else None,
+        }
+
 
 @dataclass(frozen=True)
 class Config:
@@ -202,15 +212,11 @@ def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str) -> Denois
         raise ValueError(
             f"[denoise] unknown key(s): {sorted(unknown)}; "
             f"valid: {list(DenoiseConfig.__dataclass_fields__)}")
-    model_raw = denoise.get("model_path", None)
-    d = DenoiseConfig(
-        enabled=bool(denoise.get("enabled", False)),
-        noise_sd=float(denoise.get("noise_sd", 1.385)),
-        noise_max_shift=int(denoise.get("noise_max_shift", 4)),
-        learn_share=float(denoise.get("learn_share", 0.09)),
-        seed=int(denoise.get("seed", 4)),
-        model_path=(repo_root / model_raw).resolve() if model_raw is not None else None,
-    )
+    convert = {
+        "enabled": bool, "noise_sd": float, "noise_max_shift": int, "learn_share": float,
+        "seed": int, "model_path": lambda p: (repo_root / p).resolve(),
+    }
+    d = DenoiseConfig(**{key: convert[key](value) for key, value in denoise.items()})
     if d.noise_sd <= 0:
         raise ValueError(f"[denoise] noise_sd must be > 0, got {d.noise_sd}")
     if d.noise_max_shift < 0:
