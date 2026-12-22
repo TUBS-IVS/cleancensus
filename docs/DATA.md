@@ -92,6 +92,15 @@ continue to resolve.
 | `07_aggs_100m.parquet` | `aggs` | + decade-binned age aggregates (`M_AGE_0_9_agg`…`F_AGE_80_plus_agg`, `AGE_*_agg`) |
 | `08_regiostar_100m.parquet` | `regiostar` | + RegioStaR columns (`RegioStaR2`, `RegioStaR4`, `RegioStaR17`, `RegioStaR7`, `RegioStaR5`, `RegioStaRGem7`, `RegioStaRGem5`) — this file is the final prepared input |
 
+With `[denoise] enabled` the pipeline works in `data/work_denoise/` (same file names as above) and
+the stage `denoise` writes three more files there. Keys: [CONFIG.md](CONFIG.md#denoise).
+
+| work_denoise file | Written by | Content |
+|---|---|---|
+| `09_denoise_100m.parquet` | `denoise` | `GITTER_ID_100m` and the 21 denoised target fields under their raw column names: ten-year and five-class age tables, household sizes, household total. Fractions, not counts. Later stages read it; the raw columns in the other files stay raw. |
+| `09_denoise_model.npz` | `denoise` | The learned linear models (coefficients, error ratios, fields left out), reusable through `model_path` |
+| `09_denoise_report.json` | `denoise` | Aggregates only: numbers of cells, error and remaining variances of the hidden values, fields left out, small cells that keep half of the published ages |
+
 ### Column naming convention
 
 Zensus grid columns carry the resolution suffix: `_10km-Gitter`, `_1km-Gitter`, or `_100m-Gitter`.

@@ -1,0 +1,118 @@
+"""The acceptance tool of the denoising (tools/denoise_check.py): limits, boxes, parents."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import denoise_check as dc  # noqa: E402
+
+from cleancensus.ages_stage import make_fiveclass_bins, make_tenyear_bins  # noqa: E402
+from cleancensus.denoise import FIVE_CLASS, SIZES, TEN_YEAR, column  # noqa: E402
+
+OK_BOXES = {"city": 1.16, "gifhorn": 2.58, "south_east": 2.37}
+
+
+def test_check_fails_when_a_limit_is_broken():
+    assert dc.verdict(OK_BOXES, remaining={"Unter18": 1.07}) == []
+    assert dc.verdict({"city": 1.40, "gifhorn": 2.58, "south_east": 2.37},
+                      remaining={"Unter18": 1.07}) == ["city: M1 1.40 > 1.25"]
+
+
+def test_box_selection_uses_cell_centres():
+    assert dc.in_box(x=4348050, y=3234050, box=dc.BOXES["city"])
+    assert not dc.in_box(x=4347950, y=3234050, box=dc.BOXES["city"])
+
+
+def test_box_selection_on_arrays():
+    x = np.array([4348050, 4347950, 4367950, 4368050])
+    y = np.full(4, 3234050)
+    assert dc.in_box(x, y, dc.BOXES["city"]).tolist() == [True, False, True, False]
+
+
+def test_every_box_lies_in_the_excluded_area():
+    corners = lambda b: [(b[0], b[2]), (b[1] - 1, b[3] - 1)]  # noqa: E731
+    for box in dc.BOXES.values():
+        assert all(dc.in_box(x, y, dc.EXCLUDED_AREA) for x, y in corners(box))
+
+
+def test_remaining_variance_limits_differ_for_the_age_group_18_to_29():
+    assert dc.verdict(OK_BOXES, remaining={"a18bis29": 1.9}) == []
+    assert dc.verdict(OK_BOXES, remaining={"a18bis29": 2.1}) == [
+        "remaining variance a18bis29: 2.10 > 2.00"]
+    assert dc.verdict(OK_BOXES, remaining={"a30bis49": 1.6}) == [
+        "remaining variance a30bis49: 1.60 > 1.50"]
+
+
+def test_a_value_that_could_not_be_measured_breaks_its_limit():
+    assert dc.verdict({**OK_BOXES, "city": float("nan")}, remaining={"Unter18": None}) == [
+        "city: M1 nan > 1.25", "remaining variance Unter18: not measured"]
+
+
+def test_cells_without_households_may_not_be_worse_than_the_raw_values():
+    kept = {"city": (1.9, 2.0), "gifhorn": (3.0, 3.0), "south_east": (2.0, 2.5)}
+    assert dc.verdict(OK_BOXES, remaining={}, without_households=kept) == []
+    broken = {**kept, "gifhorn": (3.2, 3.0)}
+    assert dc.verdict(OK_BOXES, remaining={}, without_households=broken) == [
+        "gifhorn: M1 without published households 3.20 > raw 3.00"]
+
+
+def test_limits_cover_the_cells_the_brief_lists():
+    assert set(dc.REMAINING_LIMITS) == {
+        "Unter18", "a18bis29", "a30bis49", "a50bis64", "a65undaelter",
+        "1_Person", "2_Personen", "3_Personen", "Haushalte"}
+    bases = {f.base for f in (*FIVE_CLASS, *SIZES)}
+    assert {base for base, _ in dc.REMAINING_LIMITS.values() if base != dc.HOUSEHOLDS.base} <= bases
+
+
+def test_parent_single_years_meet_the_published_classes():
+    nat = np.arange(1, 102, dtype=float)[::-1] ** 1.5
+    ten = [column(f.base, "1km") for f in TEN_YEAR]
+    five = [column(f.base, "1km") for f in FIVE_CLASS]
+    ranges10 = [make_tenyear_bins("1km").cols_to_ranges[c] for c in ten]
+    ranges5 = [make_fiveclass_bins("1km").cols_to_ranges[c] for c in five]
+    t10 = np.array([[30, 40, 50, 60, 70, 80, 90, 40, 20]] * 2, dtype=float)
+    t10[1, 3] = np.nan  # an unpublished class
+    t5 = np.array([[60, 70, 120, 140, 60]] * 2, dtype=float)
+    population = np.array([480.0, 500.0])
+    ages = dc.parent_single_years(nat, t10, t5, population, ranges10, ranges5)
+    assert ages.shape == (2, 101)
+    assert ages.sum(axis=1) == pytest.approx(population)
+    for lo, hi in ranges5:  # the last table raked is met almost exactly
+        want = t5[0] * population[0] / t5[0].sum()
+        got = [ages[0, a:b + 1].sum() for a, b in ranges5]
+        assert got == pytest.approx(want, rel=1e-3)
+    assert (ages[1, 30:40].sum() > 0)  # the unpublished class is not empty
+
+
+def test_household_parents_fill_missing_values():
+    sizes = np.array([[10.0, 20.0, 0.0, 0.0, 0.0, 0.0], [np.nan] * 6])
+    out = dc.parent_households(sizes, np.array([60.0, np.nan]), np.array([60.0, 40.0]))
+    assert out["total"].tolist() == [60.0, 40.0]  # the missing total is the cells' sum
+    assert out["sizes"][0].sum() == pytest.approx(60.0)
+    assert out["sizes"][1] == pytest.approx(np.full(6, 40 / 6))  # all missing: 0.5 each, scaled
+    assert out["sizes"][0, 2] > 0  # a missing size next to published ones gets 0.5, not 0
+
+
+def test_a_box_is_scored_with_raw_today_and_denoised_values(monkeypatch):
+    from cleancensus.denoise import POPULATION, YARDSTICK_BASES, Noise, denoise_cells
+    from tests._synthetic_census import make_census
+
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    _, cells, parents = make_census(5, n_squares=60)
+    result = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=1)
+    published = {k: cells[column(b, "100m")].to_numpy() for k, b in
+                 (("age", YARDSTICK_BASES[0]), ("size", YARDSTICK_BASES[1]))}
+    national = np.linspace(2.0, 1.0, 101)
+    rows = np.flatnonzero(cells[column(POPULATION, "100m")].notna().to_numpy())
+
+    out = dc.evaluate_box("synthetic", rows, cells, parents, result.values, published, national)
+
+    assert out["cells"] == len(rows) and out["squares"] <= len(parents)
+    for variant in ("raw", "today", "denoised"):
+        assert set(out[variant]) == {"m1", "m1_small", "m2", "slope", "cells"}
+        assert out[variant]["cells"] > 0 and np.isfinite(out[variant]["m1"])
+    assert set(out["without_households"]) == {"raw", "denoised", "cells"}

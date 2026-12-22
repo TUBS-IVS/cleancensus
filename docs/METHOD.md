@@ -273,3 +273,91 @@ universes (42.5 M vs 41.2 M); they must never be mixed as anchors for each other
 
 **Invariant:** within each universe, all topics sharing that universe have identical
 `*_adj` totals per cell.
+
+---
+
+## 7. Denoising of the 100 m cells (optional, `[denoise]`)
+
+**Goal:** the published Zensus 2022 grid counts carry a small random shift (statistical
+disclosure control). In a 100 m cell the age, household-size and household-total tables
+(21 fields in all, the *targets*) are therefore noisy, and the IPF steps above would fit the
+noise. With `[denoise] enabled` the stage `denoise` (after `merge`) replaces these values by
+an estimate that uses everything else the cells publish. Switched off, nothing changes.
+Keys: [CONFIG.md](CONFIG.md#denoise).
+
+**Noise model.** A published count is the true count plus a shift. A true 0 stays 0; a true 1
+or 2 is published as 3 (probability 1/3 and 2/3) or as 0; from a true 3 the shift is
+`round(N(0, sd))`, clipped to `±max_shift`, and a result below 3 is shown as 3. The noise
+variance is `σ² = sd² + 1/12`. For published values 0..8 the table
+`P(published | true)` is exact (true values 0..24); from 9 on the noise is taken as normal.
+`sd` and `max_shift` are config keys.
+
+**1. Local profile.** For a cell with population `n` and a count field `k`, the expected count is
+`n · s_k`, where `s_k` is the share per inhabitant in the *rest* of the cell's km square (the km
+value minus the cell's own published value), shrunk towards the rest of the 3×3 km area
+(weight 60 inhabitants) and that towards the national share (weight 300 inhabitants). The
+rest is floored at 0, because the km values carry noise of their own.
+
+**2. Features.** All count fields enter as `z = (own − expected) / sqrt(σ² + expected)`.
+Further inputs: the published averages minus those of the km square (clipped at ±60) with
+a missing flag, `log n`, `log(1 + population of the km square)`, 30 × the profile of the
+targets, and a constant. The two published averages, mean age and mean household size,
+are *yardsticks* and never inputs. A target is never an input of its own regression.
+
+**3. Regressions.** One ridge regression per target and per size class of the cell's
+population (lower edges 3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200), ridge weight
+`20 + 0.002 · cells`. Fields that count the same group as the target are barred as inputs
+(`shared_groups`: two tables whose values are equal far more often than chance allows
+in cells with at least 30 inhabitants), and in small classes the ten-year and the five-class
+age table bar each other. The prediction is
+`ŷ = max(expected + sqrt(σ² + expected) · z·β, 0)`. The regressions are learned on the cells
+of a random share `learn_share` of the km squares (one random number per square, in the
+order of the sorted IDs, so the draw does not depend on row order or on excluded cells).
+
+**4. Error variance.** Per size class and target, `e = max(Σ((ŷ − p)² − σ²(1 − exp(−expected))) / Σ expected, 0.02)`
+over the learning cells (`p` the published value); the prediction's error variance is
+`v = e · expected`.
+
+**5. Combination.** `v' = max(v, 0.05 + 0.1·ŷ)`. For a published value `p ≥ 9`:
+`estimate = (ŷ/v' + p/σ²) / (1/v' + 1/σ²)`. For `p < 9` and for unpublished values the estimate
+is the posterior mean over the true values `t = 0..24`, with weights
+`P(p | t) · exp(−(t − ŷ)² / (2v'))`.
+
+**6. Small cells and totals.** In cells with fewer than 6 inhabitants or without published
+households, the age tables are the mean of the estimate and the published values (both scaled to
+the population, the published ones with weight 0.5). Cells without published households get
+0 household sizes and total. Cells without inhabitants or without a km square keep the
+published values. Household sizes and total are not made to add up here; the IPF does that.
+
+**7. Use in the IPF steps.** `ages_100m` fits to the denoised age classes and `topics8_100m` to the
+denoised household sizes, both with the full weight 1 for the cell values (a trust threshold of
+0 resp. `TrustBlend(w_min=1.0)`). All household tables of `topics8_100m` and `extend_100m` share the
+denoised household total. Raw columns in the output files stay raw; the denoised values act only
+through `AGE_*`, `M_AGE_*`, `F_AGE_*`, the household sizes and the `_adj` household totals.
+
+**Measuring the result.** The remaining variance of an estimate is measured on *hidden values*:
+cells that were not learned from, in cells with at least 30 inhabitants and an expected count of
+at least 8. With `ê² = mean((ŷ − p)²) − σ²` (the published value's noise is taken as independent of the
+prediction) the remaining variance is `max(ê², 0) · σ² / (max(ê², 0) + σ²)`. If `ê²` is negative
+for 150 cells or more, the prediction follows the hidden value's noise, because an input counts
+the same group, and the stage stops with `SharedNoiseError`.
+
+**Acceptance.** `python -m tools.denoise_check --raw data/raw --out data/outputs/denoise-check`
+runs the whole procedure on the raw tables with a large area left out of learning, then both
+IPF steps in three test areas once with the published and once with the denoised values, and
+scores them with `cleancensus/yardstick.py` (M1 mean-age error, M2 household-size error).
+Its exit code is 0 if all limits hold. The limits and areas are in `tools/denoise_check.py`.
+
+### Known limits
+
+- **A weak trace of a cell's own noise.** The profile is the km value minus the cell's own published
+  value, and the km value has its own noise, so a weak trace of the cell's own noise reaches its
+  prediction. Adding up the other cells of the square instead would bring in far more noise in
+  dense squares.
+- **Tables that count the same group.** Below 30 inhabitants two household tables can count the
+  same group and carry the same altered number (`shared_groups` looks only at larger cells).
+  The estimate then stays closer to the published value.
+- **Small learning samples.** The error ratios are measured on the learning cells themselves. With
+  fewer than 100,000 learning cells they come out too optimistic, and shared groups may stay
+  undetected (a warning is logged). Size classes with fewer than 300 learning cells are not
+  learned: they fall back to the local profile, with a warning.

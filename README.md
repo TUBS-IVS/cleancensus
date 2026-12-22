@@ -278,6 +278,10 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 | 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
 | 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
 
+**Optional step `denoise`** (switch `[denoise]`, not one of the 12 stages): estimates the age and household
+values of each 100 m cell from all published tables of the cell, so that the IPF steps do not fit the
+disclosure noise. It runs after `merge`. See [`docs/METHOD.md`](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
+
 **Scheduling.** Each stage declares its input dependencies, and the runner starts a stage
 as soon as those dependencies complete. `ages`, `topics8`, and `extend` split into 1 km
 and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrently with
@@ -340,6 +344,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[run]` | `sanity` | `"fail"` / `"warn"` / `"skip"` | `"fail"` | Invariant-check behaviour: fail aborts (exit 1), warn prints, skip omits |
 | `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
 | `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
+| `[denoise]` | `enabled`, `noise_sd`, … | see [`docs/CONFIG.md`](docs/CONFIG.md#denoise) | off | Census denoising; needs a `version_tag` ending in `_dn` |
 | env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N) |
 
 ### CLI flags

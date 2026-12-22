@@ -1,0 +1,41 @@
+# National MiD-trio run with census denoising: config_mid_controls.toml plus [denoise].
+# The age and household-size IPF steps then use denoised cell values; published columns in
+# the output files stay raw. All intermediates go to work_denoise/, never to work/.
+# Method: docs/METHOD.md (Denoising). Keys: docs/CONFIG.md ([denoise]), which also gives the
+# memory a national run needs. Acceptance on raw data: python -m tools.denoise_check.
+#
+# Harmonization scope = the MiD-controllable trio only:
+#   Whg_Gebaeudetyp   -> building_type control (MiD haustyp)
+#   HH_Seniorenstatus -> validation reference (already _adj, kept for one complete file)
+#   HH_Familientyp    -> household_type 5-class control (MiD haushaltstyp)
+# (household_size / Lebensform / Geburtsland are already _adj via the topics8 stage.)
+
+[data]
+# [denoise] enabled requires a version_tag ending in "_dn"
+version_tag = "v4_midctrl_dn"
+
+[harmonize]
+topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]
+derived_tenure = true
+derived_vacancy = true
+
+[scope]
+mode = "national"
+
+[run]
+sanity = "fail"
+write_manifest = true
+
+[stages]
+merge     = true
+totals    = true
+ages      = true
+gemeinde  = true
+gender    = true
+topics8   = true
+aggs      = true
+regiostar = true
+extend    = true
+
+[denoise]
+enabled = true

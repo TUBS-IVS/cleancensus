@@ -99,6 +99,27 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
 
+### `[denoise]`
+
+Census denoising (optional): the age and household-size IPF steps use denoised 100 m cell values.
+Procedure: [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise). Off by default;
+off, every result is byte-identical with a run without the section. It is a switch of its own,
+not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, `topics8_100m` and
+`extend_100m` wait for it.
+
+| Key | Type | Default | Validation | Effect |
+|---|---|---|---|---|
+| `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
+| `noise_sd` | float | `1.385` | `> 0` | Standard deviation of the shift of a published count (noise model) |
+| `noise_max_shift` | int | `4` | `>= 0` | Largest shift in either direction |
+| `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
+| `seed` | int | `4` | — | Seed of the draw of the learning squares; same inputs and seed give the same result for any number of processes |
+| `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model (`09_denoise_model.npz` of an earlier run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
+
+An unknown key raises a `ValueError` at config load. A national run needs about 46 GB of main
+memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is
+the national profile. `python -m tools.denoise_check` checks the method on the raw data.
+
 ---
 
 ## Example configurations
