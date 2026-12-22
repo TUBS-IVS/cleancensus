@@ -52,6 +52,17 @@ HOUSEHOLD_COLUMN = column(HOUSEHOLDS.base, "100m")
 TARGET_COLUMNS = [column(t.base, "100m") for t in TARGETS]
 
 
+@pytest.fixture
+def caplog(caplog, monkeypatch):
+    """caplog on the module logger itself: after setup_logging in any earlier test the
+    ``cleancensus`` logger no longer passes records on to the root logger."""
+    logger = logging.getLogger("cleancensus.denoise")
+    monkeypatch.setattr(logger, "propagate", False)  # else a record could arrive twice
+    logger.addHandler(caplog.handler)
+    yield caplog
+    logger.removeHandler(caplog.handler)
+
+
 def test_field_registry():
     assert len(COUNT_FIELDS) == 126 and len(TARGETS) == 21 and len(AVERAGE_FIELDS) == 6
     assert len({f.base for f in COUNT_FIELDS}) == 126
