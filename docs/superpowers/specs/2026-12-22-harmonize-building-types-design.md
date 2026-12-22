@@ -1,0 +1,129 @@
+# Gebäude nach Gebäudetyp mitharmonisieren
+
+**Kurzentwurf · 22.12.2026 · CleanCensus `f2246cf` · eqasim-bs `55ad7eeb2`**
+
+Der Projektverantwortliche hat am 22.12.2026 dem Weg zugestimmt: Tabelle harmonisieren, neue
+Zelldatei neben der bisherigen, Messung an den archivierten Haushalten. Alles, was unten als
+**Festlegung** markiert ist, hat die umsetzende Sitzung entschieden.
+
+## 1. Worum es geht
+
+Zwei Zensustabellen beschreiben denselben Bestand: Wohnungen nach Gebäudetyp und Gebäude nach
+Gebäudetyp. CleanCensus gleicht in der Produktionsdatei nur die erste an die Kilometerquadrate an.
+Die zweite steht dort roh, mit allen durch die Geheimhaltung veränderten Werten.
+
+eqasim-bs nutzt beide. PopulationSim wählt die Haushalte nach den angeglichenen Wohnungen, die
+Wohnortzuordnung bestimmt die Typen der Häuser aus den rohen Gebäuden. In vielen Zellen entstehen
+so Haushalte für Mehrfamilienhäuser, obwohl die Gebäudetabelle dort keines zeigt.
+
+Stand der Produktionsdatei, 100-m-Zellen:
+
+| | 8 Kreise | Deutschland |
+|---|---:|---:|
+| Zellen | 43.598 | 3.148.482 |
+| Gebäude vorhanden, aber kein Typ ausgewiesen | 4.786 | 379.443 |
+| Summe der Typen / veröffentlichte Gebäudezahl | 278.324 / 299.056 | 17.524.331 / 19.116.274 |
+
+Von den 558.195 archivierten Haushalten leben 46.650 in Zellen ganz ohne Typangabe und 192.640 in
+Zellen mit lückenhafter Typangabe.
+
+## 2. Ziel
+
+- Beide Tabellen sind nach demselben Verfahren an die Kilometerquadrate angeglichen.
+- Eine neue nationale Zelldatei liegt neben der bisherigen. Sie unterscheidet sich nur in der
+  Gebäudetabelle.
+- Gemessen ist, wie viele der 558.195 archivierten Haushalte ein Haus des passenden Typs bekommen,
+  heute und mit der neuen Datei, beides mit dem endgültigen Code der Wohnortzuordnung.
+- Fehlende Typangaben zählen nicht mehr still als null.
+
+**Nicht-Ziele:** Umstellung der Produktion, neue PopulationSim-Läufe, Kopplung von Gebäuden und
+Wohnungen, Entrauschen der Gebäudetabelle, weitere Gebäudetabellen (Baujahr, Heizung, Zahl der
+Wohnungen).
+
+**Es wäre ein Fehlschlag, wenn** sich eine andere Spalte der Zelldatei ändert, wenn die
+Produktionsdatei angefasst wird oder wenn der Gewinn nur daher kommt, dass Häuser umbenannt werden.
+
+## 3. Wege
+
+| Weg | Bewertung |
+|---|---|
+| **A · Nur die Gebäudetabelle angleichen und an die vorhandene Datei anfügen** | **Gewählt.** CleanCensus kann das heute schon (nur Stufe `extend`, ein Thema). Alle anderen Spalten werden unverändert kopiert, der gemessene Unterschied gehört also allein zur Gebäudetabelle. |
+| B · Nationaler Lauf aus den Rohdaten mit erweiterter Themenliste | Bis 46 GB Arbeitsspeicher. Neuere Rohdaten könnten andere Spalten verschieben und den Vergleich vermischen. Bleibt der Weg für die nächste reguläre Datei. |
+| C · Gebäude und Wohnungen gekoppelt anpassen | Im Pilot 24.036 statt 23.966 passende Haushalte von 26.203, dafür mehr Wohnungen ohne Gebäude desselben Typs (6.733 statt 5.423 in der Stadt). Kaum Gewinn, neue Widersprüche. |
+
+## 4. Umsetzung
+
+**CleanCensus**
+
+- `Geb_Gebaeudetyp` kommt in die Themenliste von `config_mid_controls.toml`. **Festlegung:** neue
+  Kennung `v5_midctrl`, weil `v4_midctrl_dn` schon für die entrauschte Datei ohne Gebäude vergeben ist.
+- **Festlegung:** Die Vorgabe ohne Themenliste (`MID_CONTROLLABLE_DEFAULT`) bleibt. Sie nennt nur
+  Merkmale, die MiD-Haushalte bedienen können.
+- Ein Test verlangt, dass jede `config_*.toml` mit angeglichenen Wohnungen auch die Gebäude angleicht.
+  Er schlägt damit auch an, sobald `config_denoise.toml` ohne die Gebäude dazukommt.
+- Die Doku nennt heute die falsche Produktionskonfiguration (`config_tier1_2.toml`). Das wird berichtigt.
+
+**eqasim-bs**
+
+- Die Spaltennamen bleiben gleich, die neue Datei läuft ohne Codeänderung.
+- Die Wohnortzuordnung zählt und meldet Haushalte in Zellen, die Gebäude, aber keine oder zu wenige
+  Typen ausweisen. Zugeordnete Häuser und Punkte bleiben unverändert.
+
+**Fehlende Werte.** Die amtliche Tabelle schreibt „–" für „Genau Null oder auf Null geändert". Echte
+Nullen und veränderte Werte lassen sich also schon in der Quelle nicht trennen. Erkennbar ist nur der
+Fall, dass die Typen zusammen weniger ergeben als die Gebäudezahl. Genau diese Lücke füllt das
+Angleichen. Die Doku sagt das künftig ausdrücklich.
+
+## 5. Messung
+
+Drei Varianten, gleicher Code (`55ad7eeb2`), gleicher Startwert, gleiche Haushalte und Häuser:
+
+1. **Heute:** Produktionsdatei. Zugleich die ausstehende Wiederholung der 88,24 %, die noch mit einem
+   früheren Stand des Codes gemessen wurden.
+2. **Neu:** neue Zelldatei.
+3. **Neu mit Höhenregel:** wie 2, aber in Zellen ganz ohne veröffentlichte Typen entscheidet
+   weiterhin die Gebäudehöhe. Dort könnte das Angleichen schaden, weil es die Höhe nicht kennt.
+
+Berichtet werden für jede Variante: passende Haushalte gesamt, je Haustyp, für Stadt und Umland und
+nach Vollständigkeit der Typangabe, bessere und schlechtere Zellen, Wohnungen ohne Haus ihres Typs,
+Überbelegung, ergänzte Mehrfamilienhäuser, Umzüge und Personenfehler auf 100 m und 1 km, dazu die
+Verschiebung bei den Wohnungen je Haus, die als Gewicht für private Besuche dienen.
+
+**Zwei Maßstäbe, die nicht aus der Zelldatei stammen.** Der passende Haustyp allein beweist wenig,
+weil die neue Tabelle auch die Typen der Häuser bestimmt.
+
+- **Gemeindetabelle des Zensus** (113 Gemeinden, 305.936 Gebäude): Gebäude gesamt, anderer
+  Gebäudetyp, Zahl der Wohnungen je Gebäude. Sie geht in das Angleichen nicht ein. Mehrfamilienhäuser
+  sind dort nur als Spanne ablesbar, weil „anderer Gebäudetyp" auch Häuser mit drei und mehr
+  Wohnungen enthält.
+- **Gebäudehöhe und Grundfläche** der Häuser, deren Typ sich ändert.
+
+**Regel für die Empfehlung, vor der Messung festgelegt.** Die neue Datei wird nur empfohlen, wenn
+gegenüber heute alle fünf Punkte gelten:
+
+1. Mehr Haushalte haben ein passendes Haus, in der Stadt und im Umland.
+2. Kein Haushalt liegt über der Kapazität (heute keiner).
+3. Der Personenfehler nach den Umzügen steigt auf 100 m und auf 1 km um höchstens 1 %.
+   **Festlegung**, kein Literaturwert.
+4. Die Abweichung von der Gemeindetabelle sinkt für alle Gebäude und für „anderer Gebäudetyp", bei
+   Mehrfamilienhäusern gemessen am Abstand zur zulässigen Spanne.
+5. Häuser, die neu als Mehrfamilienhaus gelten, liegen in der mittleren Höhe näher an den Häusern,
+   die es schon waren, als an denen, die Ein- oder Zweifamilienhaus bleiben. Das ist notwendig, aber
+   nicht hinreichend: Die Zuordnung wählt ohnehin immer das größte Haus der Zelle.
+
+Variante 3 wird Variante 2 nur vorgezogen, wenn sie mehr als 0,1 Prozentpunkte besser ist, denn sie
+braucht zusätzlich eine Kennzeichnung in der Zelldatei. Über die Umstellung entscheidet der
+Projektverantwortliche.
+
+## 6. Randbedingungen
+
+- Der Projektserver wird geteilt. Der laufende Vergleich mit entrauschtem Zensus hat Vorrang.
+- MiD-Einzeldaten bleiben auf dem Server, zurück kommen nur Summen und Anteile.
+- Geschrieben wird dort nur in einen eigenen Laufordner, nie in den Ordner der Produktionsdatei.
+- Kein Push, kein Pull Request und kein Issue ohne ausdrückliches Ja.
+
+## 7. Danach offen
+
+- Umstellung von `cells_100m_path` in der Produktion samt Entscheidungsvermerk.
+- Dieselbe Ergänzung für die entrauschte Datei. Sie ist unabhängig vom Entrauschen, weil das Thema
+  nur seine eigenen Spalten liest.
