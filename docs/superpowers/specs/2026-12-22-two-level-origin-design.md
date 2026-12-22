@@ -59,8 +59,8 @@ abbricht.
   trennt Regeln, die nach dem Angleichen gelten müssen, von Widersprüchen zwischen getrennt
   veröffentlichten Tabellen. Nur die erste Art erzeugt eine Warnung im Protokoll.
 - Verglichen werden 100 m und 1 km, nicht 10 km: Die 10-km-Datei bleibt roh.
-- Der Bericht legt keine Listen von Zellkennungen an. Mit ihnen belegte die Prüfung bundesweit über
-  45 GB.
+- Der Bericht rechnet in Blöcken ganzer Kilometerquadrate. Am Stück belegte die Prüfung bundesweit
+  über 45 GB.
 
 ## 5. Wie die Korrektur in die Zelldatei kommt
 
