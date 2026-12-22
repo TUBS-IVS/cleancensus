@@ -95,7 +95,7 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | Flag | Description |
 |---|---|
 | `--dry-run` | Print the resolved execution plan and exit; no I/O |
-| `--force` | Re-run stages even if their outputs already exist (bypass cache). With `[denoise]` see also [Interrupted runs](#denoise) |
+| `--force` | Re-run stages even if their outputs already exist (bypass cache). Resuming a broken-off run with denoising: see [`[denoise]`](#denoise) |
 | `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
 
@@ -124,15 +124,21 @@ An unknown key raises a `ValueError` at config load.
 otherwise the config is refused. With prepared files from `data/inputs/` the outputs would mix
 denoised and raw values. Finished stages are skipped anyway, so they need not be switched off.
 
-**Changed values.** A finished `denoise` stage is not redone when a value in `[denoise]` changes. The
-run then logs a warning that names the changed values, and the manifest names the values that were
-used. Run with `--force` after a change. The same holds for a new `version_tag`: without `--force`
-no model and no report are written under the new tag.
+**Several tags, changed values.** All `_dn` tags share `data/work_denoise/`. The stage `denoise` counts as
+finished only if its report names exactly the `[denoise]` values of the config. With other values a
+plain run redoes `denoise` and every stage behind it (`ages_100m`, `gemeinde`, `gender`, `topics8_100m`,
+`aggs`, `regiostar`, `extend_100m`, `tenure`, `vacancy`); switching between two tags with different
+values therefore costs a new calculation each time. A stage behind `denoise` is also redone when
+`denoise` or a stage in between runs or has a newer file.
 
-**Interrupted runs.** Every stage behind `denoise` (`ages_100m`, `gemeinde`, `gender`, `topics8_100m`,
-`aggs`, `regiostar`, `extend_100m`, `tenure`, `vacancy`) is redone without `--force` when its file is older than `09_denoise_100m.parquet`, or when
-`denoise` itself has to run. A `--force` run that broke off can therefore be resumed without
-`--force`. Stages before a `--from` window stay skipped.
+**`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
+made with other values; `--from sanity` only reads and is always allowed. Otherwise `--from` takes the
+files of the skipped stages as they are, even if they are older than the denoised values. The next
+run without `--from` puts that right.
+
+**Interrupted `--force` runs.** They can be resumed without `--force` if `denoise` had finished or if
+`[denoise]` values were changed. After changed raw data that is not enough: if the run broke off
+before `denoise` had finished, `--force` is needed again.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is

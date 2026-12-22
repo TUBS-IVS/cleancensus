@@ -101,8 +101,9 @@ the stage `denoise` writes three more files there. Keys: [CONFIG.md](CONFIG.md#d
 | `09_denoise_model.npz` | `denoise` | The learned linear models (coefficients, error ratios, fields left out), reusable through `model_path` |
 | `09_denoise_report.json` | `denoise` | Aggregates only: the parameters used (`parameters`), numbers of cells, error and remaining variances of the hidden values, fields left out, small cells that keep half of the published ages |
 
-The stage writes the model and the report also to `outputs_dir`, as `denoise_model_<version_tag>.npz`
-and `denoise_report_<version_tag>.json`. They belong to the output files of the same tag: with the
+When `extend_100m` has written the 100 m output, the model and the report are copied to `outputs_dir`,
+as `denoise_model_<version_tag>.npz` and `denoise_report_<version_tag>.json`, also if `denoise` itself was
+skipped. They describe the output files of the same tag, while `work_denoise` is shared by all tags. With the
 model as `model_path` a run gives the same values without learning. With a loaded model
 `parameters.model_path` names its file, and `learn_share` and `seed` only choose the cells of the
 hidden values.
@@ -297,7 +298,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the files were made with, from `09_denoise_report.json`. If the config has other values, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |

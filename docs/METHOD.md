@@ -334,7 +334,7 @@ denoised household sizes, both with the full weight 1 for the cell values (a tru
 0 resp. `TrustBlend(w_min=1.0)`). All household tables of `topics8_100m` and `extend_100m` share the
 denoised household total. In the 100 m files these columns change:
 
-- `AGE_*`, `M_AGE_*`, `F_AGE_*` and their aggregates,
+- `AGE_*`, `M_AGE_*`, `F_AGE_*`, their aggregates and the sums `M_TOTAL` and `F_TOTAL`,
 - the category columns of all household tables: sizes, senior status, family type and life form,
 - the `_adj` household totals,
 - with `derived_tenure` the owner and renter households, which are fitted to the `_adj` household total.

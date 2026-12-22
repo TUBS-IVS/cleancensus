@@ -28,9 +28,10 @@ Dates are the date the run was validated or the version was released.
 - **`tools/denoise_check.py`:** acceptance check on the raw tables (exit code 0 if all limits hold).
   It measures the average age and hidden values; persons per household is a consistency check only.
 - **Traceable runs:** a denoised run keeps its model and report next to the output files, and the run
-  manifest names the parameters the files were made with, and the config's values where they
+  manifest names the parameters the output was made with, and the config's values where they
   differ. Without the switch the manifest is unchanged.
-- **Resuming:** stages behind `denoise` are redone when their files are older than the denoised values.
+- **Several denoised tags:** `denoise` and the stages behind it are redone when the `[denoise]` values
+  differ from those of the shared work files; `--from` refuses to build on foreign values.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
