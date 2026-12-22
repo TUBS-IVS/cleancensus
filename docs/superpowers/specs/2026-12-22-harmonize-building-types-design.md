@@ -57,6 +57,9 @@ Produktionsdatei angefasst wird oder wenn der Gewinn nur daher kommt, dass Häus
 
 - `Geb_Gebaeudetyp` kommt in die Themenliste von `config_mid_controls.toml`. **Festlegung:** neue
   Kennung `v5_midctrl`, weil `v4_midctrl_dn` schon für die entrauschte Datei ohne Gebäude vergeben ist.
+- Die hier gemessene Datei heißt `v3_midctrl_geb`: alle Spalten der bisherigen Datei, dazu die
+  angeglichenen Gebäude. Ein voller Lauf mit dem neuen Rezept hat einen anderen Inhalt und deshalb
+  einen anderen Namen.
 - **Festlegung:** Die Vorgabe ohne Themenliste (`MID_CONTROLLABLE_DEFAULT`) bleibt. Sie nennt nur
   Merkmale, die MiD-Haushalte bedienen können.
 - Ein Test verlangt, dass jede `config_*.toml` mit angeglichenen Wohnungen auch die Gebäude angleicht.
