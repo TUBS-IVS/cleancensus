@@ -1,10 +1,12 @@
 """Tests for the census denoising module: registry, noise, profile, features, models."""
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from cleancensus import denoise
@@ -12,6 +14,8 @@ from cleancensus.denoise import (
     AVERAGE_FIELDS,
     COUNT_FIELDS,
     FIVE_CLASS,
+    HOUSEHOLDS,
+    POPULATION,
     SIZE_CLASS_EDGES,
     SIZES,
     TARGETS,
@@ -21,14 +25,31 @@ from cleancensus.denoise import (
     Noise,
     SharedNoiseError,
     build_features,
+    column,
+    combine,
+    denoise_cells,
     fit,
     hidden_value_error,
     local_profile,
+    mix_small_cells,
     predict,
     published_given_true,
     shared_groups,
     size_class,
 )
+from tests._synthetic_census import (
+    FIVE_CLASS_COLUMNS,
+    SIZE_COLUMNS,
+    TEN_YEAR_COLUMNS,
+    U10,
+    U18,
+    make_census,
+    rmse,
+)
+
+POPULATION_COLUMN = column(POPULATION, "100m")
+HOUSEHOLD_COLUMN = column(HOUSEHOLDS.base, "100m")
+TARGET_COLUMNS = [column(t.base, "100m") for t in TARGETS]
 
 
 def test_field_registry():
@@ -538,3 +559,250 @@ def test_hidden_value_error_rejects_predictions_that_are_not_finite(bad):
     with pytest.raises(ValueError, match="finite.*second") as error:
         hidden_value_error(prediction, values, values, np.full(200, 60.0), Noise(), fields=("first", "second"))
     assert not isinstance(error.value, SharedNoiseError)
+
+
+def test_combine_weights_by_precision():
+    out = combine(np.array([[12.0]]), np.array([[3.4]]), np.array([[14.0]]), Noise())
+    assert out[0, 0] == pytest.approx(13.26, abs=0.01)
+
+
+def test_combine_small_values_stay_possible():
+    out = combine(np.array([[0.2, 1.0]]), np.array([[0.3, 0.5]]), np.array([[0.0, 3.0]]), Noise())
+    assert 0 <= out[0, 0] < 1 and 1 < out[0, 1] < 3
+
+
+def test_unpublished_never_exceeds_two():
+    assert combine(np.array([[9.0]]), np.array([[4.0]]), np.array([[0.0]]), Noise())[0, 0] <= 2
+
+
+def test_combine_matches_the_written_out_formula():
+    noise, table = Noise(), published_given_true(Noise())
+    prediction = np.array([[0.0, 2.5, 7.0], [30.0, 11.0, 4.0]])
+    variance = np.array([[0.0, 1.0, 9.0], [2.0, 0.3, 0.1]])  # the floor applies to some
+    published = np.array([[np.nan, 3.0, 8.0], [25.0, 9.0, 6.0]])
+    expected = np.empty((2, 3))
+    for at in np.ndindex(2, 3):
+        p, y = prediction[at], np.nan_to_num(published[at])
+        v = max(variance[at], 0.05 + 0.1 * p)
+        if y >= 9:
+            expected[at] = (p / v + y / noise.variance) / (1 / v + 1 / noise.variance)
+        else:
+            n = np.arange(25)
+            weight = table[int(y)] * np.exp(-(n - p) ** 2 / (2 * v))
+            expected[at] = (weight * n).sum() / weight.sum()
+    np.testing.assert_allclose(combine(prediction, variance, published, noise), expected, rtol=1e-12)
+
+
+def test_combine_is_finite_far_from_the_published_value():
+    prediction = np.array([[5000.0, 5000.0, 0.0, 0.0]])
+    out = combine(prediction, np.zeros((1, 4)), np.array([[0.0, 8.0, 8.0, 5000.0]]), Noise())
+    assert np.isfinite(out).all()
+    assert out[0, 0] == pytest.approx(2, abs=0.01) and out[0, 1] == pytest.approx(12, abs=0.2)
+
+
+def test_combine_rejects_values_that_are_never_published():
+    with pytest.raises(ValueError, match="published"):
+        combine(np.array([[2.0]]), np.array([[1.0]]), np.array([[1.0]]), Noise())
+
+
+def test_small_cells_are_mixed_half_and_half():
+    estimate = np.array([[1.0, 3.0], [1.0, 3.0], [1.0, 3.0], [1.0, 3.0]])
+    published = np.array([[3.0, np.nan], [3.0, 0.0], [np.nan, 0.0], [3.0, 3.0]])
+    pop, households = np.array([5.0, 8.0, 5.0, 6.0]), np.array([3.0, np.nan, 3.0, 3.0])
+    out = mix_small_cells(estimate, published, pop, households)
+    np.testing.assert_allclose(out[0], [(1.25 + 5) / 2, 3.75 / 2])  # fewer than 6 inhabitants
+    np.testing.assert_allclose(out[1], [(2 + 8) / 2, 6 / 2])  # no published households
+    np.testing.assert_array_equal(out[2:], estimate[2:])  # no published class; not small
+    np.testing.assert_allclose(
+        mix_small_cells(estimate, published, pop, households, below=9, raw_weight=1.0)[3], [3, 3])
+
+
+@pytest.fixture(scope="module")
+def census():
+    """A synthetic census and its denoised result; tests that change the tables copy them."""
+    truth, cells, parents = make_census(2)
+    return truth, cells, parents, denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4)
+
+
+def test_same_group_gets_the_same_number():
+    truth, cells, _ = make_census(1)   # cells where nobody is 10-17: "under 18" equals "under 10"
+    q = truth["none_10_to_17"]
+    assert q.sum() > 100
+    assert (cells.loc[q, U18] == cells.loc[q, U10]).all()
+
+
+def test_synthetic_census_covers_the_special_cases():
+    truth, cells, parents = make_census(1)
+    assert (cells[POPULATION_COLUMN] >= 3).all()
+    assert (cells[POPULATION_COLUMN] < 6).sum() > 100 and cells[HOUSEHOLD_COLUMN].isna().sum() > 50
+    counts = [column(f.base, "100m") for f in COUNT_FIELDS]
+    big = truth[counts].to_numpy() >= 10
+    shift = (cells[counts].to_numpy() - truth[counts].to_numpy())[big]
+    assert abs(shift.mean()) < 0.05 and shift.var() == pytest.approx(Noise().variance, abs=0.05)
+    # the km value is the noisy sum of the true counts, not the sum of the noisy cells
+    total = truth[POPULATION_COLUMN].groupby(cells["GITTER_ID_1km"]).sum()
+    published = parents.set_index("GITTER_ID_1km")[column(POPULATION, "1km")]
+    assert (published - total).abs().max() <= 4
+
+
+def test_denoising_moves_towards_the_truth(census):
+    truth, cells, parents, result = census
+    out = result.values
+    for cols in (SIZE_COLUMNS, TEN_YEAR_COLUMNS):
+        raw = rmse(cells[cols].fillna(0), truth[cols]); new = rmse(out[cols], truth[cols])
+        assert new < 0.9 * raw
+
+
+def test_result_has_the_rows_and_columns_of_the_cells():
+    _, cells, parents = make_census(3)
+    cells = cells.sample(frac=1, random_state=3)
+    out = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).values
+    assert out.columns.tolist() == ["GITTER_ID_100m"] + TARGET_COLUMNS
+    pd.testing.assert_series_equal(out["GITTER_ID_100m"], cells["GITTER_ID_100m"])
+    assert np.isfinite(out[TARGET_COLUMNS].to_numpy()).all() and (out[TARGET_COLUMNS] >= 0).all().all()
+
+
+def test_no_households_where_none_are_published(census):
+    _, cells, _, result = census
+    none = cells[HOUSEHOLD_COLUMN].isna()
+    assert (result.values.loc[none, SIZE_COLUMNS + [HOUSEHOLD_COLUMN]] == 0).all().all()
+    assert (result.values.loc[~none, HOUSEHOLD_COLUMN] > 0).all()
+
+
+def test_cell_without_square_keeps_its_raw_values():
+    _, cells, parents = make_census(3)
+    gone = cells["GITTER_ID_1km"].iloc[0]
+    out = denoise_cells(cells, parents[parents["GITTER_ID_1km"] != gone], Noise(), learn_share=0.5, seed=4).values
+    q = (cells["GITTER_ID_1km"] == gone).to_numpy()
+    np.testing.assert_array_equal(out.loc[q, TEN_YEAR_COLUMNS], cells.loc[q, TEN_YEAR_COLUMNS].fillna(0))
+
+
+@pytest.mark.parametrize("population", [np.nan, 0.0])
+def test_cell_without_population_keeps_its_raw_values(census, population):
+    _, cells, parents, before = census
+    cells = cells.copy()
+    q = cells.index[:40]
+    cells.loc[q, POPULATION_COLUMN] = population
+    result = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4)
+    np.testing.assert_array_equal(result.values.loc[q, TARGET_COLUMNS], cells.loc[q, TARGET_COLUMNS].fillna(0))
+    assert result.report["cells"]["without_population"] == 40
+    assert result.report["cells"]["predicted"] == len(cells) - 40
+    assert result.report["cells"]["learned"] < before.report["cells"]["learned"]
+
+
+def test_square_without_population_counts_as_empty():
+    _, cells, parents = make_census(3)
+    parents.loc[0, column(POPULATION, "1km")] = np.nan
+    out = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).values
+    assert np.isfinite(out[TARGET_COLUMNS].to_numpy()).all()
+
+
+def test_cell_without_any_published_class_gets_finite_ages():
+    _, cells, parents = make_census(3)
+    cells.loc[5, TEN_YEAR_COLUMNS + FIVE_CLASS_COLUMNS] = np.nan
+    out = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).values
+    row = out.loc[5, TEN_YEAR_COLUMNS].to_numpy(float)
+    assert np.isfinite(row).all() and row.sum() > 0
+
+
+def test_result_does_not_depend_on_row_order():
+    _, cells, parents = make_census(4)
+    a = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).values.set_index("GITTER_ID_100m")
+    b = denoise_cells(cells.sample(frac=1, random_state=1), parents, Noise(), learn_share=0.5, seed=4).values.set_index("GITTER_ID_100m")
+    pd.testing.assert_frame_equal(a.sort_index(), b.sort_index(), rtol=1e-9)
+
+
+def test_row_order_of_the_squares_does_not_matter(census):
+    _, cells, parents, result = census
+    other = denoise_cells(cells, parents.sample(frac=1, random_state=1), Noise(), learn_share=0.5, seed=4)
+    pd.testing.assert_frame_equal(other.values, result.values, rtol=1e-9)
+    assert other.report["cells"] == result.report["cells"]
+
+
+def test_blocks_do_not_change_the_denoised_values(census, monkeypatch):
+    _, cells, parents, result = census
+    monkeypatch.setattr(denoise, "_PREDICTION_BLOCK", 700)
+    other = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4)
+    pd.testing.assert_frame_equal(other.values, result.values, rtol=1e-9)
+
+
+def test_excluded_cells_are_not_learned_from_and_do_not_change_the_draw(census):
+    _, cells, parents, result = census
+    exclude = np.arange(len(cells)) < 1200
+    changed = cells.copy()
+    changed.loc[exclude, SIZE_COLUMNS] = 50.0
+    models = [
+        denoise_cells(c, parents, Noise(), learn_share=0.5, seed=4, exclude_from_learning=exclude)
+        for c in (cells, changed)
+    ]
+    np.testing.assert_array_equal(models[0].model.coefficients, models[1].model.coefficients)
+    # the draw is made per square: the other cells are the same ones as without the mask
+    drawn = np.random.default_rng(4).random(len(parents)) < 0.5
+    of_square = pd.Series(drawn, index=np.sort(parents["GITTER_ID_1km"]))
+    learned = cells["GITTER_ID_1km"].map(of_square).to_numpy()
+    assert result.report["cells"]["learned"] == learned.sum()
+    assert models[0].report["cells"]["learned"] == (learned & ~exclude).sum()
+
+
+def test_hidden_values_come_from_cells_outside_the_learning(census):
+    _, cells, parents, result = census
+
+    def most(report):
+        return max(r["n"] for r in report["hidden_values"])
+
+    big = (cells[POPULATION_COLUMN] >= 30).to_numpy()
+    sizes = result.report["cells"]
+    assert sizes["hidden"] == sizes["predicted"] - sizes["learned"]
+    assert 150 < most(result.report) <= big.sum()
+    exclude = np.arange(len(cells)) < 1200
+    masked = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4, exclude_from_learning=exclude)
+    assert masked.report["cells"]["hidden"] == 1200
+    assert 0 < most(masked.report) <= big[:1200].sum()
+
+
+def test_nothing_hidden_gives_an_empty_table(census):
+    _, cells, parents, _ = census
+    assert denoise_cells(cells, parents, Noise(), learn_share=1.0, seed=4).report["hidden_values"] == []
+
+
+def test_report_can_be_written_as_json(census):
+    report = census[3].report
+    assert {"hidden_values", "excluded_pairs", "cells", "mixed_cells"} <= set(report)
+    assert json.loads(json.dumps(report, allow_nan=False)) == report
+    assert [r["field"] for r in report["hidden_values"]] == [t.base for t in TARGETS]
+
+
+def test_mixed_cells_counts_small_cells_with_a_published_class(census):
+    _, cells, _, result = census
+    small = (cells[POPULATION_COLUMN] < 6) | cells[HOUSEHOLD_COLUMN].isna()
+    published = cells[TEN_YEAR_COLUMNS + FIVE_CLASS_COLUMNS].notna().any(axis=1)
+    assert result.report["mixed_cells"] == (small & published).sum() > 0
+
+
+def test_loaded_model_gives_the_same_values(census, tmp_path):
+    _, cells, parents, result = census
+    result.model.save(tmp_path / "model.npz")
+    again = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4, model=LinearModel.load(tmp_path / "model.npz"))
+    pd.testing.assert_frame_equal(again.values, result.values)
+    assert again.report["cells"]["learned"] == 0
+    assert again.report["hidden_values"] == result.report["hidden_values"]
+
+
+def test_model_with_another_noise_is_rejected(census):
+    _, cells, parents, result = census
+    with pytest.raises(ValueError, match="noise"):
+        denoise_cells(cells, parents, Noise(sd=2.0), learn_share=0.5, seed=4, model=result.model)
+
+
+def test_mask_must_fit_the_cells(census):
+    _, cells, parents, _ = census
+    for wrong in (np.ones(3, dtype=bool), np.arange(len(cells))):
+        with pytest.raises(ValueError, match="exclude_from_learning"):
+            denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4, exclude_from_learning=wrong)
+
+
+def test_yardsticks_do_not_enter_the_estimate(census):
+    _, cells, parents, result = census
+    without = [column(b, "100m") for b in YARDSTICK_BASES]
+    out = denoise_cells(cells.drop(columns=without), parents, Noise(), learn_share=0.5, seed=4)
+    pd.testing.assert_frame_equal(out.values, result.values)

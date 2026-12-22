@@ -5,7 +5,8 @@ module lists the grid fields that take part (the registry), gives the exact
 probability table "published value given true value" of the noise model, and
 turns the published values of a cell into standardised features: the deviation
 from what the surroundings of the cell let one expect.  Linear models then learn
-how each target value follows from all other tables of the same cell.
+how each target value follows from all other tables of the same cell, and
+``denoise_cells`` combines that prediction with the published value.
 """
 from __future__ import annotations
 
@@ -577,6 +578,9 @@ def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndar
     return value, variance
 
 
+_COMPARISON_MIN_POP = 30  # smaller cells are left out of the hidden-value comparison
+
+
 def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.ndarray,
                        pop: np.ndarray, noise: Noise, *,
                        fields: Sequence[str] = tuple(t.base for t in TARGETS)) -> pd.DataFrame:
@@ -609,7 +613,7 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
     nv = noise.variance
     rows = []
     for j, field in enumerate(fields):
-        q = (pop >= 30) & (expected[:, j] >= 8)
+        q = (pop >= _COMPARISON_MIN_POP) & (expected[:, j] >= 8)
         n = int(np.count_nonzero(q))
         v = np.mean((prediction[q, j] - _counts(own[q, j])) ** 2) - nv if n else np.nan
         # A variance estimated from few cells can fall below 0.
@@ -624,3 +628,244 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
             f"so an input counts the same group: {found}"
         )
     return table
+
+
+_POSTERIOR_BLOCK = 500_000  # values below gauss_from combined at a time (25 true values each)
+
+
+def combine(prediction: np.ndarray, variance: np.ndarray, published: np.ndarray,
+            noise: Noise) -> np.ndarray:
+    """Best estimate from a prediction and the published value, same shape as both.
+
+    The error variance is at least 0.05 + 0.1 * prediction.  From ``gauss_from``
+    on, the two are averaged with the inverse of their variances as weights.
+    Smaller published values, and unpublished ones (0), are noisy in an uneven
+    way: there the result is the mean over the possible true values, weighted by
+    the exact noise table and a normal curve around the prediction.
+    """
+    prediction = np.asarray(prediction, dtype=np.float64)
+    published = _counts(published)
+    variance = np.maximum(variance, 0.05 + 0.1 * prediction)
+    out = ((prediction / variance + published / noise.variance)
+           / (1 / variance + 1 / noise.variance))
+
+    with np.errstate(divide="ignore"):
+        log_table = np.log(published_given_true(noise))
+    true = np.arange(noise.grid_max + 1)
+    small = np.flatnonzero(published < noise.gauss_from)
+    for start in range(0, len(small), _POSTERIOR_BLOCK):
+        at = small[start:start + _POSTERIOR_BLOCK]
+        value = published.flat[at]
+        row = value.astype(np.int64)
+        if (row != value).any() or (row < 0).any() or np.isneginf(log_table[row]).all(axis=1).any():
+            raise ValueError("combine: published counts are 0 or whole numbers from 3")
+        # In logs, with the maximum subtracted: far from the prediction every
+        # weight would otherwise round to 0.
+        weight = true - prediction.flat[at][:, None]
+        weight **= 2
+        weight /= -2 * variance.flat[at][:, None]
+        weight += log_table[row]
+        weight -= weight.max(axis=1, keepdims=True)
+        np.exp(weight, out=weight)
+        out.flat[at] = weight @ true / weight.sum(axis=1)
+    return out
+
+
+_MIXED_BELOW = 6  # inhabitants
+
+
+def _is_mixed(published: np.ndarray, pop: np.ndarray, households: np.ndarray,
+              below: float) -> np.ndarray:
+    """Cells of an age table that ``mix_small_cells`` changes (bool)."""
+    small = (_counts(pop) < below) | (_counts(households) <= 0)
+    return small & (_counts(published).sum(axis=1) > 0)
+
+
+def mix_small_cells(estimate: np.ndarray, published: np.ndarray, pop: np.ndarray,
+                    households: np.ndarray, *, below: float = _MIXED_BELOW,
+                    raw_weight: float = 0.5) -> np.ndarray:
+    """One age table (n, classes) in which small cells keep part of the published values.
+
+    In cells with fewer than ``below`` inhabitants or without published
+    ``households`` the result is the mean of estimate and published values, both
+    scaled to ``pop`` and the latter with the weight ``raw_weight``.  Cells
+    without any published class keep the estimate.
+    """
+    out = np.array(estimate, dtype=np.float64)
+    rows = np.flatnonzero(_is_mixed(published, pop, households, below))
+    inhabitants = _counts(pop)[rows, None]
+
+    def scaled(values):
+        return values * (inhabitants / np.maximum(values.sum(axis=1, keepdims=True), 1e-9))
+
+    out[rows] = ((1 - raw_weight) * scaled(out[rows])
+                 + raw_weight * scaled(_counts(published)[rows]))
+    return out
+
+
+@dataclass(frozen=True)
+class DenoiseResult:
+    """Denoised target fields, the model behind them and a JSON-serialisable report.
+
+    ``values`` has the rows of the cells, GITTER_ID_100m and the 21 target
+    columns under their raw names.  ``report`` holds ``hidden_values`` (the
+    table of ``hidden_value_error`` as records), ``excluded_pairs`` (target,
+    field left out), ``cells`` (numbers of cells) and ``mixed_cells`` (small
+    cells that keep half of the published ages).
+    """
+
+    values: pd.DataFrame
+    model: LinearModel
+    report: dict
+
+
+_PREDICTION_BLOCK = 250_000  # cells predicted at a time
+
+
+def _matrix(frame: pd.DataFrame, columns: Sequence[str],
+            rows: np.ndarray | slice = slice(None)) -> np.ndarray:
+    """``columns`` of some ``rows`` as float32; counts are far below its limit of 2**24."""
+    first = frame[columns[0]].to_numpy()[rows]
+    out = np.empty((len(first), len(columns)), dtype=np.float32)
+    for j, name in enumerate(columns):
+        out[:, j] = frame[name].to_numpy()[rows]
+    return out
+
+
+def _km_position(ids: pd.Series) -> np.ndarray:
+    """Integer (east, north) in km of 1 km grid IDs such as CRS3035RES1000mN2689000E4337000."""
+    metres = ids.str.extract(r"N(?P<north>\d+)E(?P<east>\d+)$")[["east", "north"]]
+    return metres.astype(np.int64).to_numpy() // 1000
+
+
+def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
+                  learn_share: float, seed: int, model: LinearModel | None = None,
+                  exclude_from_learning: np.ndarray | None = None) -> DenoiseResult:
+    """Denoise the target fields of all 100 m cells.
+
+    ``cells`` and ``parents`` (km squares) carry the columns of the merge stage
+    and GITTER_ID_1km, ``cells`` also GITTER_ID_100m.
+
+    The regressions are learned on the cells of km squares drawn with the
+    probability ``learn_share``.  Each square has its own random number, in the
+    order of the sorted IDs, so neither the row order nor
+    ``exclude_from_learning`` (bool, rows of ``cells`` never learned from)
+    changes the draw.  With a ``model`` nothing is learned.
+
+    Cells without inhabitants or without a row for their km square keep the
+    published values, with 0 for unpublished ones.  Household sizes and total
+    are not made to add up here.
+
+    The hidden values of the report are out of sample: they are those of
+    ``exclude_from_learning`` if given, else those of the squares not drawn.
+    """
+    if model is not None and model.noise_variance != noise.variance:
+        raise ValueError(
+            f"denoise_cells: the model was learned with the noise variance "
+            f"{model.noise_variance}, not {noise.variance}"
+        )
+    n = len(cells)
+    if exclude_from_learning is not None:
+        exclude_from_learning = np.asarray(exclude_from_learning)
+        if exclude_from_learning.shape != (n,) or exclude_from_learning.dtype != bool:
+            raise ValueError(f"denoise_cells: exclude_from_learning must be a bool mask ({n},)")
+
+    counts_100m, averages_100m, target_names = (
+        [column(b, "100m") for b in bases]
+        for bases in ([f.base for f in COUNT_FIELDS], AVERAGE_FIELDS, [t.base for t in TARGETS])
+    )
+    square_ids = pd.Index(parents["GITTER_ID_1km"])
+    if not square_ids.is_unique:
+        raise ValueError("denoise_cells: parents has more than one row for a GITTER_ID_1km")
+    parent_counts = _matrix(parents, [column(f.base, "1km") for f in COUNT_FIELDS])
+    parent_averages = _matrix(parents, [column(b, "1km") for b in AVERAGE_FIELDS])
+    parent_pop = _counts(parents[column(POPULATION, "1km")])
+    parent_km = _km_position(parents["GITTER_ID_1km"])
+    national = np.nansum(parent_counts, axis=0, dtype=np.float64) / parent_pop.sum()
+
+    pop = _counts(cells[column(POPULATION, "100m")])
+    square = square_ids.get_indexer(cells["GITTER_ID_1km"])  # -1 without a square
+    predicted = (pop > 0) & (square >= 0)
+
+    order = np.argsort(square_ids.to_numpy())
+    drawn_squares = np.empty(len(square_ids), dtype=bool)
+    drawn_squares[order] = np.random.default_rng(seed).random(len(square_ids)) < learn_share
+    drawn = predicted.copy()
+    drawn[predicted] = drawn_squares[square[predicted]]
+    if exclude_from_learning is None:
+        learn, hidden = drawn, predicted & ~drawn
+    else:
+        learn, hidden = drawn & ~exclude_from_learning, predicted & exclude_from_learning
+
+    def published_and_features(rows: np.ndarray) -> tuple[np.ndarray, Features]:
+        own, at = _matrix(cells, counts_100m, rows), square[rows]
+        profile = local_profile(own, pop[rows], at, parent_counts, parent_pop, parent_km, national)
+        return own, build_features(own, _matrix(cells, averages_100m, rows), parent_averages[at],
+                                   pop[rows], profile, parent_pop[at], noise)
+
+    learned = 0
+    if model is None:
+        rows = np.flatnonzero(learn)
+        learned = len(rows)
+        own, features = published_and_features(rows)
+        model = fit(features, own, np.ones(learned, dtype=bool), [f.unit for f in COUNT_FIELDS], noise)
+        del own, features
+
+    values = np.empty((n, len(TARGETS)))
+    raw_rows = np.flatnonzero(~predicted)
+    values[raw_rows] = _counts(_matrix(cells, target_names, raw_rows))
+    ten_year = slice(0, len(TEN_YEAR))
+    five_class = slice(ten_year.stop, ten_year.stop + len(FIVE_CLASS))
+    household_fields = slice(five_class.stop, len(TARGETS))  # sizes, then the total
+    compared, mixed_cells = [], 0
+    predicted_rows = np.flatnonzero(predicted)
+    for start in range(0, len(predicted_rows), _PREDICTION_BLOCK):
+        rows = predicted_rows[start:start + _PREDICTION_BLOCK]
+        own, features = published_and_features(rows)
+        prediction, variance = predict(model, features)
+        own = own[:, features.target_columns]
+        expected = features.expected[:, features.target_columns]
+        del features
+
+        keep = hidden[rows] & (pop[rows] >= _COMPARISON_MIN_POP)
+        compared.append([a[keep].astype(np.float32) for a in (prediction, own, expected)]
+                        + [pop[rows][keep]])
+
+        estimate = combine(prediction, variance, own, noise)
+        households = _counts(own[:, -1])
+        mixed = np.zeros(len(rows), dtype=bool)
+        for table in (ten_year, five_class):
+            estimate[:, table] = mix_small_cells(estimate[:, table], own[:, table],
+                                                 pop[rows], households)
+            mixed |= _is_mixed(own[:, table], pop[rows], households, _MIXED_BELOW)
+        mixed_cells += int(np.count_nonzero(mixed))
+        estimate[households <= 0, household_fields] = 0
+        values[rows] = estimate
+
+    hidden_values = []
+    if hidden.any():
+        table = hidden_value_error(*(np.concatenate(part) for part in zip(*compared)), noise)
+        # None instead of NaN, which JSON does not know.
+        hidden_values = table.astype(object).where(table.notna(), None).to_dict("records")
+
+    numbers = {
+        "total": n,
+        "predicted": len(predicted_rows),
+        "without_population": int(np.count_nonzero(pop <= 0)),
+        "without_square": int(np.count_nonzero((pop > 0) & (square < 0))),
+        "learned": learned,
+        "hidden": int(np.count_nonzero(hidden)),
+    }
+    log.info(
+        f"denoised {numbers['predicted']:,} of {n:,} cells; raw values kept in "
+        f"{numbers['without_population']:,} cells without population and "
+        f"{numbers['without_square']:,} without a km square; "
+        f"{mixed_cells:,} small cells keep half of the published ages"
+    )
+    result = pd.DataFrame(values, index=cells.index, columns=target_names)
+    result.insert(0, "GITTER_ID_100m", cells["GITTER_ID_100m"])
+    pairs = [[target, field] for target, fields in model.excluded.items() for field in fields]
+    return DenoiseResult(result, model, {
+        "hidden_values": hidden_values, "excluded_pairs": pairs,
+        "cells": numbers, "mixed_cells": mixed_cells,
+    })
