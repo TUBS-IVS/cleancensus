@@ -50,6 +50,7 @@ def output(level, tag: str, *, subset: bool = False) -> str:
 _WORK_NUM = {
     "merge": "01", "totals": "02", "ages": "03", "gemeinde": "04",
     "gender": "05", "topics8": "06", "aggs": "07", "regiostar": "08",
+    "denoise": "09",
 }
 
 

@@ -51,3 +51,7 @@ def test_unknown_level_raises():
     import pytest
     with pytest.raises(ValueError):
         names.canonical_input("5km")
+
+
+def test_denoise_workfile_name():
+    assert names.work("denoise", "100m") == "09_denoise_100m.parquet"

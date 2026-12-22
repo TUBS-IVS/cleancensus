@@ -390,3 +390,39 @@ def test_resolved_path_100_ignores_work_when_stage_disabled(tmp_path):
     work_artifact.touch()
     assert not cfg.stages["regiostar"]
     assert cfg.resolved_path_100 == cfg.path_100
+
+
+def test_denoise_is_off_by_default(tmp_path):
+    cfg = load_config(_write(tmp_path, ""))
+    assert cfg.denoise.enabled is False
+    assert cfg.work_dir.name == "work"
+
+
+def test_denoise_uses_its_own_work_dir(tmp_path):
+    cfg = load_config(_write(tmp_path, '[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\n'))
+    assert cfg.work_dir.name == "work_denoise"
+    assert cfg.denoise.noise_sd == 1.385
+
+
+def test_denoise_needs_a_marked_version_tag(tmp_path):
+    with pytest.raises(ValueError, match="_dn"):
+        load_config(_write(tmp_path, '[data]\nversion_tag = "v3"\n[denoise]\nenabled = true\n'))
+
+
+def test_denoise_rejects_unknown_keys(tmp_path):
+    with pytest.raises(ValueError, match="noise_std"):
+        load_config(_write(tmp_path, "[denoise]\nnoise_std = 2\n"))
+
+
+@pytest.mark.parametrize("body", [
+    "noise_sd = 0", "noise_sd = -1", "noise_max_shift = -1",
+    "learn_share = 0", "learn_share = 1.5",
+])
+def test_denoise_rejects_impossible_values(tmp_path, body):
+    with pytest.raises(ValueError):
+        load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
+
+
+def test_denoise_model_path_is_relative_to_config(tmp_path):
+    cfg = load_config(_write(tmp_path, '[denoise]\nmodel_path = "m/model.json"\n'))
+    assert cfg.denoise.model_path == (tmp_path / "m" / "model.json").resolve()
