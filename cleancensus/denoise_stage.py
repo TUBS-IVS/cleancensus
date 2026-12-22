@@ -1,0 +1,126 @@
+"""Pipeline stage ``denoise``: denoised values of the 21 target fields of every 100 m cell.
+
+Reads the merged 100 m and 1 km tables (only the columns the estimate needs, as
+float32), runs ``denoise_cells`` and writes three files to ``cfg.work_dir``:
+the denoised values, the learned model and a JSON report.  The raw columns of
+all other tables are untouched; later stages take the denoised values through
+``apply_denoised``.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Sequence
+
+import numpy as np
+import pandas as pd
+import pyarrow.parquet as pq
+
+from . import names
+from .denoise import (
+    AVERAGE_FIELDS,
+    COUNT_FIELDS,
+    HOUSEHOLDS,
+    POPULATION,
+    TARGETS,
+    LinearModel,
+    Noise,
+    column,
+    denoise_cells,
+)
+from .ingest_totals import add_parent_ids_for_level
+from .logsetup import get_logger
+
+log = get_logger("denoise_stage")
+
+_VALUES = names.work("denoise", "100m")
+_MODEL = "09_denoise_model.npz"
+_REPORT = "09_denoise_report.json"
+_HOUSEHOLD_PREFIX = "Insgesamt_Haushalte_"
+_TARGET_COLUMNS = tuple(column(t.base, "100m") for t in TARGETS)
+
+
+def _needed_columns(level: str) -> list[str]:
+    bases = [POPULATION] + [f.base for f in COUNT_FIELDS] + list(AVERAGE_FIELDS)
+    return [column(b, level) for b in bases]
+
+
+def _read(path: Path, id_column: str, level: str) -> pd.DataFrame:
+    """The ID and the needed value columns of a merge file, values as float32."""
+    schema = set(pq.ParquetFile(path).schema_arrow.names)
+    wanted = [id_column] + _needed_columns(level)
+    missing = [c for c in wanted if c not in schema]
+    if missing:
+        raise KeyError(f"{path.name}: missing column {missing[0]!r} ({len(missing)} missing)")
+    with_parent = "GITTER_ID_1km" in schema and level == "100m"
+    table = pq.read_table(path, columns=wanted + (["GITTER_ID_1km"] if with_parent else []))
+    data = {}
+    for name in table.column_names:
+        col = table.column(name)
+        if name.startswith("GITTER_ID"):
+            data[name] = col.to_pandas().astype(str).str.strip()
+        else:
+            data[name] = col.to_numpy().astype(np.float32)
+    del table
+    frame = pd.DataFrame(data)
+    return add_parent_ids_for_level(frame, level) if level == "100m" else frame
+
+
+def run_denoise(cfg) -> None:
+    d, work = cfg.denoise, cfg.work_dir
+    work.mkdir(parents=True, exist_ok=True)
+    cells = _read(names.resolve(work, names.work("merge", "100m")), "GITTER_ID_100m", "100m")
+    parents = _read(names.resolve(work, names.work("merge", "1km")), "GITTER_ID_1km", "1km")
+    log.info(f"denoise: {len(cells):,} cells, {len(parents):,} km squares")
+
+    # Load before anything is written: model_path may be the file this stage writes.
+    model = LinearModel.load(d.model_path) if d.model_path is not None else None
+    noise = Noise(sd=d.noise_sd, max_shift=d.noise_max_shift)
+    result = denoise_cells(cells, parents, noise, learn_share=d.learn_share, seed=d.seed,
+                           model=model)
+    del cells, parents
+
+    # All three files count for denoise_complete: write under temporary names, rename last.
+    tmp = {n: work / f"{n}.tmp" for n in (_VALUES, _MODEL, _REPORT)}
+    result.values.to_parquet(tmp[_VALUES], index=False)
+    result.model.save(tmp[_MODEL])
+    tmp[_REPORT].write_text(json.dumps(result.report, indent=1), encoding="utf-8")
+    for n, path in tmp.items():
+        os.replace(path, work / n)
+    log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}")
+
+
+def denoise_complete(cfg) -> bool:
+    return all((cfg.work_dir / n).exists() for n in (_VALUES, _MODEL, _REPORT))
+
+
+def apply_denoised(frame: pd.DataFrame, cfg, columns: Sequence[str]) -> pd.DataFrame:
+    """Copy of ``frame`` where ``columns`` hold the denoised values, matched by GITTER_ID_100m.
+
+    Columns starting with ``Insgesamt_Haushalte_`` get the denoised household total.
+    Index, row order, column order and dtypes of ``frame`` are kept.
+    """
+    source = {}
+    for c in columns:
+        if c in _TARGET_COLUMNS:
+            source[c] = c
+        elif c.startswith(_HOUSEHOLD_PREFIX):
+            source[c] = column(HOUSEHOLDS.base, "100m")
+        else:
+            raise KeyError(f"apply_denoised: {c!r} is not a denoised column")
+    needed = sorted(set(source.values()))
+    values = pd.read_parquet(cfg.work_dir / _VALUES, columns=["GITTER_ID_100m"] + needed)
+    ids = pd.Index(values["GITTER_ID_100m"].astype(str).str.strip())
+    if not ids.is_unique:
+        raise ValueError(f"apply_denoised: {_VALUES} has duplicate GITTER_ID_100m")
+    wanted = frame["GITTER_ID_100m"].astype(str).str.strip()
+    at = ids.get_indexer(wanted)
+    if (at < 0).any():
+        raise KeyError(f"apply_denoised: {int((at < 0).sum())} GITTER_ID_100m not in the "
+                       f"denoised values, first: {wanted[at < 0].iloc[0]!r}")
+    out = frame.copy()
+    for c, s in source.items():
+        new = values[s].to_numpy()[at]
+        out[c] = new.astype(out[c].dtype) if c in out.columns else new
+    return out

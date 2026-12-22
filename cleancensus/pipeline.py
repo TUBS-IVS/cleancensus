@@ -3,7 +3,7 @@
 The pipeline is a dependency graph of stages spanning the whole path from the raw
 Zensus 2022 grid CSVs to the final prepared/harmonized cell table:
 
-    merge -> totals -> ages_1km -> ages_100m -> gemeinde -> gender -> topics8_100m
+    merge -> [denoise] -> totals -> ages_1km -> ages_100m -> gemeinde -> gender -> topics8_100m
                           |                                              ^
                           +-> topics8_1km -------------------------------+
                           |       |
@@ -28,6 +28,7 @@ only if a config actually enables them.
 
 Implemented raw->prepared stages (R3, R4, R5, R6):
   - merge       : ingest from z22data GitHub mirror (JsLth), build merged per-level tables (R3)
+  - denoise     : denoised age, household-size and household-total counts per 100m cell (optional)
   - totals      : collapse population total columns + proportional cross-level adjustment (R3)
   - ages_1km    : single-year ages: 10km fit + 10km->1km downscale (R4)
   - ages_100m   : single-year ages: 1km->100m downscale (R4)
@@ -38,6 +39,9 @@ Implemented raw->prepared stages (R3, R4, R5, R6):
   - aggs        : decade-binned gendered age aggregates + totals (reconstructed, R6)
   - regiostar   : BBSR RegioStaR 2022 municipality classification join (reconstructed, R6)
   - extend_1km / extend_100m : additional topics, stage_a (10km->1km) / stage_b (1km->100m)
+
+denoise (optional, ``[denoise].enabled``, not ``[stages]``) reads the merged tables and
+writes denoised 100 m values to work_dir; ages_100m, topics8_100m and extend_100m wait for it.
 
 tenure, vacancy and sanity are not "producer" stages: tenure is gated by
 ``[harmonize].derived_tenure``, vacancy by ``[harmonize].derived_vacancy``,
@@ -52,7 +56,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from cleancensus import names
-from cleancensus.config import Config
+from cleancensus.config import Config, DenoiseConfig
 from cleancensus.logsetup import get_logger
 
 log = get_logger("pipeline")
@@ -130,12 +134,14 @@ def _producer_enabled(name: str):
 REGISTRY: tuple[Stage, ...] = (
     Stage("merge", "z22data parquets -> merged per-level tables (10km/1km/100m)",
           _producer_enabled("merge"), None),
+    Stage("denoise", "denoised age and household counts of the 100m cells (switch [denoise])",
+          lambda cfg: getattr(cfg, "denoise", DenoiseConfig()).enabled, None, deps=("merge",)),
     Stage("totals", "collapse pop totals + proportional adjustment across levels",
           _producer_enabled("totals"), None, deps=("merge",)),
     Stage("ages_1km", "single-year ages AGE_0..AGE_100: 10km fit + 10km->1km (trust-mixed IPF)",
           _producer_enabled("ages"), None, deps=("totals",)),
     Stage("ages_100m", "single-year ages AGE_0..AGE_100: 1km->100m downscale",
-          _producer_enabled("ages"), None, deps=("ages_1km",)),
+          _producer_enabled("ages"), None, deps=("ages_1km", "denoise")),
     Stage("gemeinde", "join Gemeinde/Kreis/ARS attributes onto 100m cells",
           _producer_enabled("gemeinde"), None, deps=("ages_100m",)),
     Stage("gender", "male/female age split at 100m + orphan backfill",
@@ -143,7 +149,7 @@ REGISTRY: tuple[Stage, ...] = (
     Stage("topics8_1km", "8-topic categorical downscale 10km->1km",
           _producer_enabled("topics8"), None, deps=("ages_1km",)),
     Stage("topics8_100m", "8-topic categorical downscale 1km->100m + orphan imputation",
-          _producer_enabled("topics8"), None, deps=("gender", "topics8_1km")),
+          _producer_enabled("topics8"), None, deps=("gender", "topics8_1km", "denoise")),
     Stage("aggs", "M_AGE/F_AGE binned aggregate columns",
           _producer_enabled("aggs"), None, deps=("topics8_100m",)),
     Stage("regiostar", "join RegioStaR 2022 classification",
@@ -153,7 +159,7 @@ REGISTRY: tuple[Stage, ...] = (
           deps=("ages_1km", "topics8_1km")),
     Stage("extend_100m", "harmonize the additional topics, stage_b 1km->100m",
           _producer_enabled("extend"), None, _extend_100m_complete,
-          deps=("extend_1km", "regiostar")),
+          deps=("extend_1km", "regiostar", "denoise")),
     Stage("tenure", "derive owner/renter households from Eigentuemerquote",
           lambda cfg: cfg.derived_tenure, None, _tenure_complete, deps=("extend_100m",)),
     Stage("vacancy", "derive occupied/vacant dwellings from Leerstandsquote",
@@ -202,6 +208,16 @@ def _run_merge(cfg: Config):
 def _merge_complete(cfg: Config) -> bool:
     from cleancensus.z22 import merge_complete
     return merge_complete(cfg)
+
+
+def _run_denoise(cfg: Config):
+    from cleancensus.denoise_stage import run_denoise
+    run_denoise(cfg)
+
+
+def _denoise_complete(cfg: Config) -> bool:
+    from cleancensus.denoise_stage import denoise_complete
+    return denoise_complete(cfg)
 
 
 def _run_gemeinde(cfg: Config):
@@ -290,6 +306,7 @@ def _run_sanity(cfg: Config) -> int:
 # wire the implemented run callables (kept out of the literal to avoid import cost on import)
 _RUN = {
     "merge": _run_merge,
+    "denoise": _run_denoise,
     "totals": _run_totals,
     "ages_1km": _run_ages_1km,
     "ages_100m": _run_ages_100m,
@@ -307,6 +324,7 @@ _RUN = {
 }
 _IS_COMPLETE = {
     "merge": _merge_complete,
+    "denoise": _denoise_complete,
     "totals": _totals_complete,
     "ages_1km": _ages_1km_complete,
     "ages_100m": _ages_100m_complete,

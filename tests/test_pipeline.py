@@ -14,7 +14,7 @@ def _cfg(tmp_path, body=""):
 
 def test_registry_order_and_completeness():
     assert STAGE_NAMES == (
-        "merge", "totals", "ages_1km", "ages_100m", "gemeinde", "gender", "topics8_1km",
+        "merge", "denoise", "totals", "ages_1km", "ages_100m", "gemeinde", "gender", "topics8_1km",
         "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m", "tenure", "vacancy",
         "sanity",
     )
@@ -87,3 +87,12 @@ def test_producer_stages_constant_matches_registry():
     assert "tenure" not in PRODUCER_STAGES
     assert "vacancy" not in PRODUCER_STAGES
     assert "sanity" not in PRODUCER_STAGES
+
+
+def test_denoise_is_skipped_without_the_switch(tmp_path):
+    cfg = _cfg(tmp_path, "")
+    actions = {s["name"]: s["action"] for s in plan(cfg)}
+    assert actions["denoise"] == "skip-disabled"
+    by_name = {s.name: s for s in REGISTRY}
+    for name in ("ages_100m", "topics8_100m", "extend_100m"):
+        assert "denoise" in by_name[name].deps
