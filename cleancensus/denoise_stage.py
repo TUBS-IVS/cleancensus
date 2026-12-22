@@ -111,12 +111,32 @@ def denoise_complete(cfg) -> bool:
     return all((cfg.work_dir / n).exists() for n in (_VALUES, _MODEL, _REPORT))
 
 
+def _recorded_parameters(cfg) -> dict:
+    """The parameters the files in work_dir were made with; empty in reports of older runs."""
+    report = json.loads((cfg.work_dir / _REPORT).read_text(encoding="utf-8"))
+    return report.get("parameters", {})
+
+
+def manifest_block(cfg) -> dict:
+    """What the run manifest says about denoising: the parameters the files were made with.
+
+    The config's values are added under a name of their own where they differ, or
+    where the report does not tell what was used.
+    """
+    in_config = cfg.denoise.parameters()
+    exists = (cfg.work_dir / _REPORT).exists()
+    used = _recorded_parameters(cfg) if exists else {}
+    if not used:
+        reason = "names no parameters (older run)" if exists else "does not exist"
+        return {"parameters_unknown": f"{_REPORT} {reason}", "config_values": in_config}
+    return used if used == in_config else {**used, "config_values_not_used": in_config}
+
+
 def warn_if_parameters_changed(cfg) -> None:
     """Warn that a finished stage is kept although its files come from other [denoise] values."""
     if not denoise_complete(cfg):
         return
-    report = json.loads((cfg.work_dir / _REPORT).read_text(encoding="utf-8"))
-    used = report.get("parameters", {})  # reports of older runs have none
+    used = _recorded_parameters(cfg)
     changed = [f"{key} {used.get(key, 'not recorded')} -> {value}"
                for key, value in cfg.denoise.parameters().items()
                if used.get(key, "not recorded") != value]

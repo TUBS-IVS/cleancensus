@@ -97,7 +97,7 @@ the stage `denoise` writes three more files there. Keys: [CONFIG.md](CONFIG.md#d
 
 | work_denoise file | Written by | Content |
 |---|---|---|
-| `09_denoise_100m.parquet` | `denoise` | `GITTER_ID_100m` and the 21 denoised target fields under their raw column names: ten-year and five-class age tables, household sizes, household total. Fractions, not counts. Later stages read it; the raw columns in the other files stay raw. |
+| `09_denoise_100m.parquet` | `denoise` | `GITTER_ID_100m` and the 21 denoised target fields under their raw column names: ten-year and five-class age tables, household sizes, household total. Fractions, not counts. Later stages read it. Which columns of the other files change: [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise), step 7. |
 | `09_denoise_model.npz` | `denoise` | The learned linear models (coefficients, error ratios, fields left out), reusable through `model_path` |
 | `09_denoise_report.json` | `denoise` | Aggregates only: the parameters used (`parameters`), numbers of cells, error and remaining variances of the hidden values, fields left out, small cells that keep half of the published ages |
 
@@ -297,7 +297,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) as set in the config |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the files were made with, from `09_denoise_report.json`. If the config has other values, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |
