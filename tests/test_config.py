@@ -390,3 +390,12 @@ def test_resolved_path_100_ignores_work_when_stage_disabled(tmp_path):
     work_artifact.touch()
     assert not cfg.stages["regiostar"]
     assert cfg.resolved_path_100 == cfg.path_100
+
+
+def test_two_level_topics_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).two_level_topics is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        two_level_topics = false
+    """))
+    assert cfg.two_level_topics is False

@@ -114,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                 "version_tag": cfg.version_tag,
                 "topics": cfg.topics,
                 "derived_tenure": cfg.derived_tenure,
+                "two_level_topics": cfg.two_level_topics,
                 "mode": cfg.mode,
                 "ars_prefixes": cfg.ars_prefixes,
                 "sanity": cfg.sanity,

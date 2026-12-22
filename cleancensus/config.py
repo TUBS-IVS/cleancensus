@@ -38,6 +38,8 @@ class Config:
     # Both default to None — the stages resolve them via _resolve_vg250 / _resolve_1000a_csv.
     vg250_gpkg_path: Path | None = field(default=None, compare=False)
     gemeinde_age_csv_path: Path | None = field(default=None, compare=False)
+    # [harmonize] fit country of birth / citizenship groups as domestic-foreign, then groups.
+    two_level_topics: bool = True
 
     # canonical input file names — prefer new clean names, fall back to legacy names.
     @property
@@ -271,4 +273,5 @@ def load_config(path: str | Path) -> Config:
         regiostar_sheet=regiostar_sheet,
         vg250_gpkg_path=vg250_gpkg_path,
         gemeinde_age_csv_path=gemeinde_age_csv_path,
+        two_level_topics=bool(harmonize.get("two_level_topics", True)),
     )

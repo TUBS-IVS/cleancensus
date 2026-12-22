@@ -13,6 +13,21 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+### Country of birth values change
+
+- `Geburtsland` (and `Pers_StaatsangGruppen` when requested) are now fitted in two steps:
+  Deutschland/Ausland against the adjusted total, then the four groups inside Ausland
+  (`[harmonize] two_level_topics`, default `true`; method in `docs/METHOD.md`). Before, all six
+  columns were fitted side by side, so persons born abroad counted twice and every value shrank.
+- Share born in Germany, national run of this topic alone from the official table: published
+  81.15 % (10 km); before 69.04 % at 1 km and at 100 m; now 81.15 % at both levels. Deutschland +
+  Ausland equal the adjusted total and the four groups equal Ausland in every cell, and cells with
+  foreign-born persons but no published group get groups.
+- All other columns are unchanged. `two_level_topics = false` reproduces the former output exactly.
+- Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
+  only compute the additional topics on top of a finished file carry the old values over.
+- The built-in sanity check tests both levels of these topics.
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**

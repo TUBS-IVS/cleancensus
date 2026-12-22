@@ -23,9 +23,9 @@ from cleancensus.harmonization import (
     build_topic_specs_for_level,
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
-    downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
+from cleancensus.hierarchy import downscale_topics, fitting_specs
 from cleancensus import names
 from cleancensus.logsetup import get_logger
 from cleancensus.stages import DOWNSCALE_KW
@@ -37,11 +37,14 @@ log = get_logger("topics8")
 # 1km stage: 10km -> 1km
 # ---------------------------------------------------------------------------
 
-def run_topics8_1km(df10_path: str | Path, df1_path: str | Path, out_1_path: str | Path) -> None:
+def run_topics8_1km(
+    df10_path: str | Path, df1_path: str | Path, out_1_path: str | Path, *, two_level: bool = True,
+) -> None:
     """Port of the notebook 10km->1km block for the 8 original categorical topics.
 
     Reads the 10km and 1km pickles, applies the 8-topic harmonization, and writes
-    the enriched 1km parquet to out_1_path.
+    the enriched 1km parquet to out_1_path. ``two_level`` fits country of birth as
+    domestic/foreign first and the foreign groups second (see hierarchy.downscale_topics).
     """
     df10_path = Path(df10_path)
     df1_path = Path(df1_path)
@@ -75,7 +78,7 @@ def run_topics8_1km(df10_path: str | Path, df1_path: str | Path, out_1_path: str
 
     normalize_parent_categories_for_specs(
         parent_df=df10,
-        specs=specs,
+        specs=fitting_specs(specs, two_level=two_level),
         child_level="1km",
         verbose=True,
     )
@@ -92,12 +95,13 @@ def run_topics8_1km(df10_path: str | Path, df1_path: str | Path, out_1_path: str
     # Topics are independent (downscale_topics_parallel asserts that no topic reads a
     # column another one writes), so running them together and applying the results in
     # spec order equals the former one-topic-at-a-time loop.
-    results = downscale_topics_parallel(
+    results = downscale_topics(
         parent_df=df10,
         child_df=df1,
         parent_id_col="GITTER_ID_10km",
         child_parent_id_col="GITTER_ID_10km",
         specs=specs,
+        two_level=two_level,
         label="topics8/1km",
         **DOWNSCALE_KW,
     )
@@ -120,6 +124,8 @@ def run_topics8_100m(
     path_100: str | Path,
     out_100_path: str | Path,
     parents: Optional[set] = None,
+    *,
+    two_level: bool = True,
 ) -> None:
     """Port of the notebook 1km->100m block + inline happyorphans pass.
 
@@ -202,12 +208,13 @@ def run_topics8_100m(
     # Downscale each topic (parallel worker processes; results identical to
     # the sequential loop — topics are independent, disjoint column sets)
     log.info(f"downscaling {len(topics_100m)} topics (parallel workers) ...")
-    results = downscale_topics_parallel(
+    results = downscale_topics(
         parent_df=df1_ok,
         child_df=df100_ok,
         parent_id_col="GITTER_ID_1km",
         child_parent_id_col="GITTER_ID_1km",
         specs=topics_100m,
+        two_level=two_level,
         **DOWNSCALE_KW,
     )
     for spec in topics_100m:
@@ -225,7 +232,7 @@ def run_topics8_100m(
 
     impute_orphan_rows_100m(
         df=df100_min,
-        specs=topics_100m,
+        specs=fitting_specs(topics_100m, two_level=two_level),
         orphan_flag_col="is_orphan",
         dtype_out=np.float32,
         verbose=True,
@@ -316,7 +323,7 @@ def run_topics8_1km_stage(cfg) -> None:
     df1_path = names.resolve(work_dir, names.work("ages", "1km"))
     out_1 = work_dir / names.work("topics8", "1km")
     log.info("running 1km pass ...")
-    run_topics8_1km(df10_path, df1_path, out_1)
+    run_topics8_1km(df10_path, df1_path, out_1, two_level=cfg.two_level_topics)
 
 
 def run_topics8_100m_stage(cfg) -> None:
@@ -333,10 +340,10 @@ def run_topics8_100m_stage(cfg) -> None:
     if parents is not None:
         subset_out = out_100.with_name(out_100.stem + "_SUBSET.parquet")
         log.info(f"running 100m subset pass -> {subset_out}")
-        run_topics8_100m(out_1, path_100, subset_out, parents=parents)
+        run_topics8_100m(out_1, path_100, subset_out, parents=parents, two_level=cfg.two_level_topics)
     else:
         log.info("running 100m national pass ...")
-        run_topics8_100m(out_1, path_100, out_100, parents=None)
+        run_topics8_100m(out_1, path_100, out_100, parents=None, two_level=cfg.two_level_topics)
 
 
 def run_topics8(cfg) -> None:

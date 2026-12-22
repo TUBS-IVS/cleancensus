@@ -137,6 +137,7 @@ In addition, `cleancensus/harmonization.py` contains the original 8 topics
 (Familienstand, Energietraeger, Heizungsart, Haushaltsgroesse, Lebensform, Raeume,
 Wohnflaeche, Geburtsland) that were harmonized in the notebook era;
 their adjusted columns are present in `cells_1km_with_binneds.parquet` as inputs.
+In `Geburtsland` and `Pers_StaatsangGruppen`, `Ausland_Sonstige_*` is the sum of the four group columns (`EU27_Land_*`, `Sonstiges_Europa_*`, `Sonstige_Welt_*`, `Sonstige_*`), and `Deutschland_*` plus `Ausland_Sonstige_*` give the adjusted total (`two_level_topics = true`).
 
 ### Destatis-CSV supplement columns (7 tables, all gated EXACT)
 
@@ -317,7 +318,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity` |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `two_level_topics`, `mode`, `ars_prefixes`, `sanity` |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |

@@ -13,9 +13,9 @@ import pandas as pd
 from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
-    downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
+from cleancensus.hierarchy import downscale_topics, fitting_specs
 from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import HH_RAW, POP, UNPUBLISHED, household_count_unpublished
 from cleancensus.progress import progress_iter
@@ -132,7 +132,8 @@ def run_stage_a(cfg) -> None:
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
 
     normalize_parent_categories_for_specs(
-        parent_df=df10, specs=specs, child_level="1km", verbose=True
+        parent_df=df10, specs=fitting_specs(specs, two_level=cfg.two_level_topics),
+        child_level="1km", verbose=True,
     )
     specs = apply_adj_for_all_topics(
         parent_df=df10,
@@ -146,12 +147,13 @@ def run_stage_a(cfg) -> None:
     # Topics are independent (downscale_topics_parallel asserts that no topic reads a
     # column another one writes), so running them together and applying the results in
     # spec order equals the former one-topic-at-a-time loop.
-    results = downscale_topics_parallel(
+    results = downscale_topics(
         parent_df=df10,
         child_df=df1,
         parent_id_col="GITTER_ID_10km",
         child_parent_id_col="GITTER_ID_10km",
         specs=specs,
+        two_level=cfg.two_level_topics,
         label="stage_a/topics-1km",
         **DOWNSCALE_KW,
     )
@@ -241,12 +243,13 @@ def run_stage_b(cfg) -> None:
     df100_min = pd.concat([df100_min, adj_batch], axis=1)
 
     log.info(f"downscaling {len(specs)} topics (parallel workers) ...")
-    results = downscale_topics_parallel(
+    results = downscale_topics(
         parent_df=df1_ok,
         child_df=df100_ok,
         parent_id_col="GITTER_ID_1km",
         child_parent_id_col="GITTER_ID_1km",
         specs=specs,
+        two_level=cfg.two_level_topics,
         **DOWNSCALE_KW,
     )
     for spec in specs:
@@ -261,7 +264,7 @@ def run_stage_b(cfg) -> None:
         df100_min.loc[mask, spec.child_row_total_col] = df100_min.loc[mask, raw_tot].values
     impute_orphan_rows_100m(
         df=df100_min,
-        specs=specs,
+        specs=fitting_specs(specs, two_level=cfg.two_level_topics),
         orphan_flag_col="is_orphan",
         dtype_out=np.float32,
         verbose=True,
