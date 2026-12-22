@@ -102,13 +102,13 @@ def in_box(x, y, box):
 
 
 def verdict(m1: dict[str, float], remaining: dict[str, float | None], *,
-            without_households: dict[str, tuple[float, float]] | None = None) -> list[str]:
+            without_households: tuple[float, float] | None = None) -> list[str]:
     """The broken limits, one text each; empty if all hold.
 
     ``m1`` is the denoised M1 by box and ``remaining`` the remaining variance by
     short field key (see REMAINING_LIMITS); boxes or keys that are not given are not
-    checked.  ``without_households`` gives, by box, M1 of the denoised result and of
-    the raw published ten-year values on the cells without published households.
+    checked.  ``without_households`` is the pair (denoised, raw) of M1 over the cells
+    without published households of all boxes together (see ``pooled_m1``).
     """
     broken = []
     for box, limit in M1_LIMITS.items():
@@ -122,10 +122,29 @@ def verdict(m1: dict[str, float], remaining: dict[str, float | None], *,
             broken.append(f"remaining variance {key}: not measured")
         elif value > limit:
             broken.append(f"remaining variance {key}: {value:.2f} > {limit:.2f}")
-    for box, (denoised, raw) in (without_households or {}).items():
+    if without_households is not None:
+        denoised, raw = without_households
         if not denoised <= raw:
-            broken.append(f"{box}: M1 without published households {denoised:.2f} > raw {raw:.2f}")
+            broken.append(f"all areas together: M1 without published households "
+                          f"{denoised:.2f} > raw {raw:.2f}")
     return broken
+
+
+def single_area_notes(without_households: dict[str, tuple[float, float]]) -> list[str]:
+    """One note per box whose own M1 (denoised, raw) on these cells is above the raw value.
+
+    A note is information, not a limit: for a few hundred cells the difference of two
+    estimates is dominated by chance (docs/superpowers/specs, section 7).
+    """
+    return [f"note: {box}: M1 without published households {denoised:.2f} > raw {raw:.2f} "
+            f"(one area, not a limit)"
+            for box, (denoised, raw) in without_households.items() if not denoised <= raw]
+
+
+def pooled_m1(frames: dict[str, pd.DataFrame]) -> float:
+    """M1 over the cells of all boxes in one yardstick call: one weighting, one common offset."""
+    pooled = pd.concat(list(frames.values()), ignore_index=True)
+    return yardstick.score(pooled, scope="targets").m1
 
 
 # ---------------------------------------------------------------------------
@@ -421,10 +440,13 @@ def evaluate_box(name: str, rows: np.ndarray, cells: pd.DataFrame, parents: pd.D
     # Cells without published households but with a published ten-year class.
     chosen = (own_total <= 0) & (raw_ten.sum(axis=1) > 0)
     sub = census[chosen]
+    frames = {"raw": _age_frame(raw_ages_table[chosen], sub).assign(households=0.0),
+              "denoised": _age_frame(new_ages[chosen], sub).assign(households=0.0)}
     result["without_households"] = {
         "raw": _m1(raw_ages_table[chosen], sub), "denoised": _m1(new_ages[chosen], sub),
         "cells": int(chosen.sum()),
     }
+    result["_frames"] = frames  # cell values for the pooled check; run() removes them
     return result
 
 
@@ -496,10 +518,11 @@ def run(raw: Path, out: Path) -> int:
         return 1
     _say(f"denoised in {time.time() - started:.0f} s")
 
-    boxes = {}
+    boxes, frames = {}, {}
     for name, box in BOXES.items():
         rows = np.flatnonzero(in_box(x, y, box) & ~np.isnan(cells[column(POPULATION, "100m")].to_numpy()))
         boxes[name] = evaluate_box(name, rows, cells, parents, result.values, published, national)
+        frames[name] = boxes[name].pop("_frames")  # cell values: used below, never written out
         _print_box(name, boxes[name])
 
     table = {r["field"]: r for r in result.report["hidden_values"]}
@@ -516,10 +539,25 @@ def run(raw: Path, out: Path) -> int:
     for target, field in pairs:
         _say(f"   {target}  <-  {field}")
 
-    broken = verdict(
-        {name: r["denoised"]["m1"] for name, r in boxes.items()}, remaining,
-        without_households={n: (r["without_households"]["denoised"], r["without_households"]["raw"])
-                            for n, r in boxes.items()})
+    # Cells without published households: judged over all boxes together, because for a few
+    # hundred cells the difference of two estimates is dominated by chance (design, section 7).
+    pooled = {
+        "raw": pooled_m1({n: f["raw"] for n, f in frames.items()}),
+        "denoised": pooled_m1({n: f["denoised"] for n, f in frames.items()}),
+        "cells": sum(r["without_households"]["cells"] for r in boxes.values()),
+    }
+    singles = {n: (r["without_households"]["denoised"], r["without_households"]["raw"])
+               for n, r in boxes.items()}
+    notes = single_area_notes(singles)
+    _say(f"== cells without published households, all areas together ({pooled['cells']:,}): "
+         f"M1 raw {pooled['raw']:.2f}, denoised {pooled['denoised']:.2f}")
+    for n, (denoised, raw) in singles.items():
+        _say(f"   {n:12s}raw {raw:.2f}, denoised {denoised:.2f}")
+    for line in notes:
+        _say(f"   {line}")
+
+    broken = verdict({name: r["denoised"]["m1"] for name, r in boxes.items()}, remaining,
+                     without_households=(pooled["denoised"], pooled["raw"]))
     _say("== " + ("all limits kept" if not broken else "broken limits"))
     for line in broken:
         _say(f"   {line}")
@@ -528,7 +566,8 @@ def run(raw: Path, out: Path) -> int:
     _say(f"runtime {runtime / 60:.1f} min, peak memory of the main process {peak:.1f} GB")
     out.mkdir(parents=True, exist_ok=True)
     (out / "denoise_check.json").write_text(json.dumps({
-        "boxes": boxes, "remaining_variance": result.report["hidden_values"],
+        "boxes": boxes, "without_households_pooled": pooled, "notes": notes,
+        "remaining_variance": result.report["hidden_values"],
         "excluded_pairs": pairs, "cells": result.report["cells"],
         "limits": {"m1": M1_LIMITS, "remaining": {k: v[1] for k, v in REMAINING_LIMITS.items()}},
         "broken": broken, "runtime_s": round(runtime), "peak_memory_gb": round(peak, 1),

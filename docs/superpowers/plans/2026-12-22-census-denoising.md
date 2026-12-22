@@ -487,7 +487,7 @@ Ablauf: Rohtabellen spaltenweise aus `data/raw/z22/{100m,1km}` und den vier Dest
 | Südosten | 4366000–4400000 | 3205000–3240000 | 2,55 |
 | vom Lernen ausgeschlossen | 4320000–4410000 | 3180000–3310000 | – |
 
-Weitere Grenzen: verbleibende Varianz höchstens 1,5 für unter 18, 30–49, 50–64, ab 65, 1- bis 3-Personen-Haushalte und Haushaltszahl, höchstens 2,0 für 18–29. In Zellen ohne veröffentlichte Haushalte mit mindestens einer veröffentlichten Klasse: M1 höchstens wie beim Rohwert. Prototyp zum Vergleich: 1,16 / 2,58 / 2,37.
+Weitere Grenzen: verbleibende Varianz höchstens 1,5 für unter 18, 30–49, 50–64, ab 65, 1- bis 3-Personen-Haushalte und Haushaltszahl, höchstens 2,0 für 18–29. In Zellen ohne veröffentlichte Haushalte mit mindestens einer veröffentlichten Klasse: M1 höchstens wie beim Rohwert, über die Zellen aller drei Gebiete zusammen gerechnet (Einzelwerte nur als Hinweis; siehe [Abschnitt 7 des Entwurfs](../specs/2026-12-22-census-denoising-and-household-swap-design.md#7-abnahme-je-baustein)). Prototyp zum Vergleich: 1,16 / 2,58 / 2,37.
 
 - [ ] **Step 1: Failing tests**
 

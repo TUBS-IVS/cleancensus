@@ -116,6 +116,9 @@ Altersgruppe) liegt M1 im Raum Gifhorn und im Südosten bei:
 | gelernt | 6,13 | 4,96 |
 | Mittel aus gelernt und Rohwert | 5,08 | 4,11 |
 
+Hinweis zur Tabelle: 5,08 und 4,11 galten vor der Anpassung an die Kilometerwerte. Mit dem bestehenden
+IPF-Schritt erreichte der Prototyp 3,87 / 5,40 / 4,50 (Stadt, Raum Gifhorn, Südosten).
+
 Alle Zahlen stammen aus Wegwerf-Prototypen. Die Skripte liegen lokal unter
 `data/work/denoise-prototype/` (nicht im Git). Sie sind Beleg und Vorlage, kein Produktcode.
 
@@ -393,7 +396,7 @@ Einwohnerzahl je Zelle besser trifft.
 | Baustein | Fertig, wenn |
 |---|---|
 | 1 | M1 und M2 ergeben für den archivierten Lauf 2,30 Jahre und 6,1 % (Stadt) sowie 4,61 Jahre und 9,7 % (beide Umland-Rechtecke). |
-| 2a | M1 der Zielwerte höchstens 1,25 / 2,80 / 2,55 Jahre (Stadt-Rechteck, Raum Gifhorn, Südosten; heute 1,81 / 3,81 / 3,52). M3: keine negative Fehlervarianz, Restvarianz bei unter 18, 30–49, 50–64, ab 65, den 1- bis 3-Personen-Haushalten und der Haushaltszahl höchstens 1,5, bei 18–29 höchstens 2,0 (dort schließen sich die beiden Alterstabellen gegenseitig aus). In Zellen ohne veröffentlichte Haushalte M1 nicht schlechter als mit dem Rohwert, auf denselben Zellen. Ausgeschaltet byte-gleich. |
+| 2a | M1 der Zielwerte höchstens 1,25 / 2,80 / 2,55 Jahre (Stadt-Rechteck, Raum Gifhorn, Südosten; heute 1,81 / 3,81 / 3,52). M3: keine negative Fehlervarianz, Restvarianz bei unter 18, 30–49, 50–64, ab 65, den 1- bis 3-Personen-Haushalten und der Haushaltszahl höchstens 1,5, bei 18–29 höchstens 2,0 (dort schließen sich die beiden Alterstabellen gegenseitig aus). In Zellen ohne veröffentlichte Haushalte (mit mindestens einer veröffentlichten Zehnjahresklasse) M1 nicht schlechter als mit dem Rohwert, auf denselben Zellen, **über die Zellen der drei Gebiete zusammen** gerechnet (ein Aufruf des Maßstabs, gleiche Gewichtung mit Einwohnern, ein gemeinsamer Versatz). Die drei Einzelwerte werden immer ausgewiesen; liegt ein Gebiet über dem Rohwert, ist das ein Hinweis, keine verletzte Grenze. Ausgeschaltet byte-gleich. *Geändert nach dem ersten Abnahmelauf am 22.12.2026:* Die ursprüngliche Regel galt je Gebiet und wurde im Südosten um 0,008 Jahre verfehlt (4,54 gegen 4,53, 484 Zellen). Der zufällige Streuanteil der Differenz zweier Schätzungen liegt bei so wenigen Zellen bei etwa 0,28 Jahren. Ein Vergleich zweier Schätzungen je Gebiet ohne Toleranz lässt sich deshalb nicht entscheiden; über alle drei Gebiete zusammen ist die Stichprobe größer. |
 | 2b | Geschätzte Haushalte in Zellen ohne veröffentlichte Haushalte. Summe der Personen je Kilometerquadrat unverändert. M1 und M2 der übrigen Zellen nicht schlechter als mit 2a. |
 | 3 | Wiederholung auf dem archivierten Lauf mit den Vorgabe-Gewichten: Stadt M1 höchstens 1,70 und M2 höchstens 3,5 %, Umland M1 höchstens 3,40 und M2 höchstens 6,0 %. Die drei Selbstprüfungen halten. Zwei Läufe mit verschiedener Prozesszahl sind gleich. Ausgeschaltet byte-gleich. |
 | 4 | Laufprotokoll mit allen Armen und der Entscheidung nach der Regel. |

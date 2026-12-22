@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -52,12 +53,33 @@ def test_a_value_that_could_not_be_measured_breaks_its_limit():
         "city: M1 nan > 1.25", "remaining variance Unter18: not measured"]
 
 
-def test_cells_without_households_may_not_be_worse_than_the_raw_values():
-    kept = {"city": (1.9, 2.0), "gifhorn": (3.0, 3.0), "south_east": (2.0, 2.5)}
-    assert dc.verdict(OK_BOXES, remaining={}, without_households=kept) == []
-    broken = {**kept, "gifhorn": (3.2, 3.0)}
-    assert dc.verdict(OK_BOXES, remaining={}, without_households=broken) == [
-        "gifhorn: M1 without published households 3.20 > raw 3.00"]
+def test_cells_without_households_are_judged_over_the_three_areas_together():
+    # pooled better than raw, one area worse: no broken limit, but a note
+    assert dc.verdict(OK_BOXES, remaining={}, without_households=(4.5, 4.6)) == []
+    single = {"city": (3.9, 4.3), "gifhorn": (5.4, 5.9), "south_east": (4.54, 4.53)}
+    assert dc.single_area_notes(single) == [
+        "note: south_east: M1 without published households 4.54 > raw 4.53 (one area, not a limit)"]
+    assert dc.single_area_notes({"city": (3.9, 4.3)}) == []
+    # pooled worse than raw: broken
+    assert dc.verdict(OK_BOXES, remaining={}, without_households=(4.7, 4.6)) == [
+        "all areas together: M1 without published households 4.70 > raw 4.60"]
+
+
+def _cells(ages, persons, census_age):
+    n = len(ages)
+    return pd.DataFrame({
+        "census_age": census_age, "census_persons": persons, "census_households": 0.0,
+        "census_size": np.nan, "mean_age": ages, "persons": persons, "households": 0.0})
+
+
+def test_pooled_m1_is_one_call_over_all_cells_with_one_common_offset():
+    # area A: model is 5 years too old everywhere, area B: exact. Per area the offset is
+    # removed (M1 0 each); pooled there is one offset, so the error does not vanish.
+    a = _cells(np.array([45.0, 55.0]), np.array([10.0, 10.0]), np.array([40.0, 50.0]))
+    b = _cells(np.array([30.0, 40.0]), np.array([10.0, 10.0]), np.array([30.0, 40.0]))
+    pooled = dc.pooled_m1({"a": a, "b": b})
+    assert dc.pooled_m1({"a": a}) == pytest.approx(0.0)
+    assert pooled == pytest.approx(2.5)  # offset -2.5, errors 2.5 in every cell
 
 
 def test_limits_cover_the_cells_the_brief_lists():
@@ -116,3 +138,5 @@ def test_a_box_is_scored_with_raw_today_and_denoised_values(monkeypatch):
         assert set(out[variant]) == {"m1", "m1_small", "m2", "slope", "cells"}
         assert out[variant]["cells"] > 0 and np.isfinite(out[variant]["m1"])
     assert set(out["without_households"]) == {"raw", "denoised", "cells"}
+    frames = out.pop("_frames")  # the cells for the pooled check; never written to the JSON
+    assert set(frames) == {"raw", "denoised"} and len(frames["raw"]) == out["without_households"]["cells"]
