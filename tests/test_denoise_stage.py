@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from cleancensus import names
-from cleancensus.config import load_config
+from cleancensus.config import PRODUCER_STAGES, load_config
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import _read, apply_denoised, denoise_complete, run_denoise
 from cleancensus.pipeline import REGISTRY, run_pipeline
@@ -25,7 +25,8 @@ def census():
 @pytest.fixture
 def stage_cfg(tmp_path, census):
     p = tmp_path / "config.toml"
-    p.write_text('[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\nlearn_share = 0.5\n', encoding="utf-8")
+    p.write_text('[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\nlearn_share = 0.5\n[stages]\n'
+                 + "".join(f"{s} = true\n" for s in PRODUCER_STAGES), encoding="utf-8")
     cfg = load_config(p)
     cfg.work_dir.mkdir(parents=True)
     cells, parents = census

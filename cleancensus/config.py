@@ -19,7 +19,8 @@ class DenoiseConfig:
     model_path: Path | None = None
 
     def parameters(self) -> dict:
-        """The values a denoised run was made with, for its report and manifest (JSON types)."""
+        """The values set in the config (JSON types).  They describe the files in work_dir only
+        if the denoise stage ran with them; the report of the stage names the values used."""
         return {
             "noise_sd": self.noise_sd,
             "noise_max_shift": self.noise_max_shift,
@@ -206,7 +207,8 @@ def _resolve_stages(stages_cfg: dict) -> dict:
     return resolved
 
 
-def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str) -> DenoiseConfig:
+def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
+                     stages: dict) -> DenoiseConfig:
     unknown = set(denoise) - set(DenoiseConfig.__dataclass_fields__)
     if unknown:
         raise ValueError(
@@ -227,6 +229,15 @@ def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str) -> Denois
         raise ValueError(
             f"[denoise] enabled requires a [data] version_tag ending in '_dn' "
             f"(got {version_tag!r}), so a run never overwrites a file without denoising")
+    if version_tag.endswith("_dn") and not d.enabled:
+        raise ValueError(
+            f"[data] version_tag {version_tag!r}: the ending '_dn' marks denoised files and "
+            f"requires [denoise] enabled = true")
+    off = [s for s in PRODUCER_STAGES if s != "extend" and not stages[s]]
+    if d.enabled and off:
+        raise ValueError(
+            f"[denoise] enabled requires all raw->prepared stages in [stages]; off: {off}. "
+            f"Without them the outputs would mix denoised and prepared inputs")
     return d
 
 
@@ -302,7 +313,8 @@ def load_config(path: str | Path) -> Config:
     )
 
     version_tag = str(data.get("version_tag", "v2"))
-    denoise = _resolve_denoise(raw.get("denoise", {}), repo_root, version_tag)
+    stages = _resolve_stages(raw.get("stages", {}))
+    denoise = _resolve_denoise(raw.get("denoise", {}), repo_root, version_tag, stages)
 
     return Config(
         inputs_dir=inputs_dir,
@@ -315,7 +327,7 @@ def load_config(path: str | Path) -> Config:
         ars_prefixes=ars,
         sanity=sanity,
         write_manifest=bool(run.get("write_manifest", True)),
-        stages=_resolve_stages(raw.get("stages", {})),
+        stages=stages,
         config_path=path,
         regiostar_ref=regiostar_ref,
         regiostar_sheet=regiostar_sheet,
