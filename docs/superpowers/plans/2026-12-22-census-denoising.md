@@ -106,7 +106,7 @@ def test_population_scope_drops_cells_with_many_residents_outside_households():
 - [ ] **Step 2:** `.venv/Scripts/python.exe -m pytest tests/test_yardstick.py -q` → FAIL (Modul fehlt)
 - [ ] **Step 3:** Funktionen wie oben umsetzen
 - [ ] **Step 4:** gleicher Befehl → 5 passed
-- [ ] **Step 5:** Commit `feat: add yardsticks that no pipeline step uses as input`
+- [ ] **Step 5:** Commit `feat: add the mean-age yardstick and the household-size consistency check`
 
 ### Task 2: Schalter, eigener Arbeitsordner, Dateiname
 

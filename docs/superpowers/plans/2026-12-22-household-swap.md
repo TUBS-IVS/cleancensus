@@ -4,7 +4,7 @@
 
 **Goal:** Direkt nach PopulationSim tauschen ganze Haushalte innerhalb jedes Kilometerquadrats ihre 100-m-Zelle, damit jede Zelle besser zu ihren ungerundeten Zensuszielen passt.
 
-**Architecture:** Ein neues Modul `household_swap.py` baut aus den PopulationSim-Vorgaben die Beiträge je Haushalt und die Ziele je Zelle und tauscht je Quadrat. Die Stufe ruft es zwischen dem Zusammenführen der Teilrechnungen und dem Anhängen der Zellmerkmale auf. Ein eigener Auswertungsbaustein berichtet die Maßstäbe M1 und M2.
+**Architecture:** Ein neues Modul `household_swap.py` baut aus den PopulationSim-Vorgaben die Beiträge je Haushalt und die Ziele je Zelle und tauscht je Quadrat. Die Stufe ruft es zwischen dem Zusammenführen der Teilrechnungen und dem Anhängen der Zellmerkmale auf. Ein eigener Auswertungsbaustein berichtet den Maßstab M1 und die Stimmigkeitsprüfung M2.
 
 **Tech Stack:** Python, numpy, pandas 1.5.3 (Laufzeitumgebung `eqasim`), pytest über `scripts/run_tests.py`.
 
@@ -29,7 +29,7 @@
 | 2 Tauschkern | Opus | xhigh | Opus high |
 | 3 Ziele und Gruppen | Opus | high | – |
 | 4 Einbau in die Stufe | Opus | high | – |
-| 5 Maßstäbe in der Validierung | Sonnet | medium | – |
+| 5 Maßstab M1 und Stimmigkeitsprüfung M2 in der Validierung | Sonnet | medium | – |
 | 6 Dokumentation | Sonnet | medium | – |
 | Schlussprüfung des ganzen Branches | Fable | high | höchstens zwei Korrekturrunden |
 
@@ -56,7 +56,7 @@
 | `braunschweig/popsim/household_swap.py` (neu) | Ziel aufbauen, tauschen, prüfen, Bericht |
 | `braunschweig/popsim/placement_income.py` | Matrix der Beiträge herausziehen |
 | `braunschweig/popsim/stage/config_keys.py`, `stage/__init__.py`, `configs/base_bs.yml` | Schlüssel und Aufruf |
-| `braunschweig/analysis/popsim_validation/cell_yardstick.py` (neu), `run_popsim_control_validation.py` | M1, M2 und Steigung |
+| `braunschweig/analysis/popsim_validation/cell_yardstick.py` (neu), `run_popsim_control_validation.py` | Maßstab M1, Stimmigkeitsprüfung M2 und Steigung |
 | `docs/decisions/ADR-<nächste freie>-…md`, `docs/registry/features/household_swap.yml`, `docs/registry/stages/data.census.filtered.yml`, `docs/codebase/notes/household-swap.md` | Entscheidung, Merkmal, Stufe, Mechanik |
 
 ---
@@ -276,7 +276,7 @@ In `test_popsim_stage_fork_wiring.py`, mit `_stub_execute_up_to_the_batches`: `t
 - [ ] **Step 4:** gleicher Befehl grün, dazu `tests/test_execute_context_config_contract.py tests/test_config_key_literal_parity.py tests/test_configs_composed.py tests/test_popsim_household_universe_keys.py tests/test_placement_income_stage.py`
 - [ ] **Step 5:** Commit `Swap whole households between 100 m cells after PopulationSim (key off by default)`
 
-### Task 5: Maßstäbe in der Validierung
+### Task 5: Maßstab M1 und Stimmigkeitsprüfung M2 in der Validierung
 
 **Model:** Sonnet · **Effort:** medium · **Files:** Create `braunschweig/analysis/popsim_validation/cell_yardstick.py`, Modify `run_popsim_control_validation.py`, Test `tests/test_popsim_validation_cell_yardstick.py`
 
@@ -288,7 +288,7 @@ Rauschboden: `size_wape_percent` ist die Abweichung der sechs Haushaltsgrößen 
 
 - [ ] **Step 1: Failing tests** mit denselben Zahlenbeispielen wie in CleanCensus, damit beide Umsetzungen gleich bleiben: Alter `[40, 50]` gegen `[41, 49]` mit Gewichten `[3, 1]` → 0,75. Haushalte `[30/15, 20/10]` gegen `[2.2, 2.0]` mit `[15, 10]` → 5,6604. Steigung `[40, 50, 60]` gegen `[38, 50, 62]` → 1,2. Dazu `test_missing_census_column_is_reported` (Spalte fehlt → Name steht in `summary.md`, kein Abbruch) und `test_noise_floor_of_single_households` (nur Zellen mit genau einem Haushalt → 133,33 %).
 - [ ] **Step 2:** `python scripts/run_tests.py tests/test_popsim_validation_cell_yardstick.py -q` → FAIL · **Step 3:** umsetzen · **Step 4:** grün, dazu `tests/test_popsim_validation_controls.py`
-- [ ] **Step 5:** Commit `Report mean age and persons per household per cell against unused census values`
+- [ ] **Step 5:** Commit `Report mean age error and household-size consistency per cell`
 
 ### Task 6: Dokumentation
 

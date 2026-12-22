@@ -157,7 +157,7 @@ Alle Zahlen stammen aus Wegwerf-Prototypen. Die Skripte liegen lokal unter
 
 **Anti-Ziele (das wäre ein Fehlschlag, auch wenn es technisch läuft)**
 
-- Der Abstand zu den eigenen Zielwerten sinkt, M1 oder M2 aber nicht.
+- Der Abstand zu den eigenen Zielwerten sinkt, M1 oder M2 aber nicht (M2 nur als Stimmigkeitsprüfung).
 - Ein Haushalt wird zerlegt, neu zusammengesetzt oder verlässt sein Kilometerquadrat.
 - Eine 1-km- oder Kreis-Summe ändert sich durch den Tausch.
 - MiD-Einzeldaten verlassen den Server.
