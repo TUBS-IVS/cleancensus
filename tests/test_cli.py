@@ -58,12 +58,15 @@ DENOISE_CONFIG = """
 """ + "".join(f"    {s} = true\n" for s in PRODUCER_STAGES)
 
 
-def _manifest(tmp_path, monkeypatch, body, report=None):
-    """config_resolved of a run whose stages are left out; ``report`` is the denoise report they leave."""
+def _manifest(tmp_path, monkeypatch, body, report=None, kept=None):
+    """config_resolved of a run whose stages are left out; ``report`` is the denoise report in the
+    work folder, ``kept`` the one next to the output."""
     def stages(cfg, **_):
         if report is not None:
             cfg.work_dir.mkdir(parents=True)
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps(report), encoding="utf-8")
+        if kept is not None:
+            (cfg.outputs_dir / "denoise_report_v4_dn.json").write_text(json.dumps(kept), encoding="utf-8")
         return {}, 0
 
     monkeypatch.setattr("cleancensus.cli.run_pipeline", stages)
@@ -89,9 +92,16 @@ def test_manifest_names_the_denoise_parameters(tmp_path, monkeypatch):
     assert _manifest(tmp_path, monkeypatch, DENOISE_CONFIG, {"parameters": used})["denoise"] == used
 
 
+def test_manifest_goes_by_the_report_next_to_the_output(tmp_path, monkeypatch):
+    used = _in_config(tmp_path)
+    foreign = {**used, "noise_sd": 2.5}  # another tag used the work folder since
+    block = _manifest(tmp_path, monkeypatch, DENOISE_CONFIG, {"parameters": foreign}, {"parameters": used})
+    assert block["denoise"] == used
+
+
 def test_manifest_names_the_parameters_the_files_were_made_with(tmp_path, monkeypatch):
     used = {**_in_config(tmp_path), "noise_sd": 2.5, "seed": 4}
-    block = _manifest(tmp_path, monkeypatch, DENOISE_CONFIG, {"parameters": used})["denoise"]
+    block = _manifest(tmp_path, monkeypatch, DENOISE_CONFIG, kept={"parameters": used})["denoise"]
     assert block == {**used, "config_values_not_used": _in_config(tmp_path)}
 
 

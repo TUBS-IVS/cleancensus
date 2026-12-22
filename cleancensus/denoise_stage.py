@@ -2,9 +2,9 @@
 
 Reads the merged 100 m and 1 km tables (only the columns the estimate needs, as
 float32), runs ``denoise_cells`` and writes three files to ``cfg.work_dir``:
-the denoised values, the model and a JSON report.  Copies of the model and the
-report go to ``cfg.outputs_dir`` under the version tag, so that a run can be
-traced and repeated without learning.  The raw columns of all other tables are
+the denoised values, the model and a JSON report.  ``keep_with_outputs`` copies the
+model and the report to ``cfg.outputs_dir`` under the version tag, so that a run
+can be traced and repeated without learning.  The raw columns of all other tables are
 untouched; later stages take the denoised values through
 ``apply_denoised``.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Sequence
 
@@ -72,9 +73,8 @@ def _read(path: Path, id_column: str, level: str) -> pd.DataFrame:
 
 
 def run_denoise(cfg) -> None:
-    d, work, outputs = cfg.denoise, cfg.work_dir, cfg.outputs_dir
+    d, work = cfg.denoise, cfg.work_dir
     work.mkdir(parents=True, exist_ok=True)
-    outputs.mkdir(parents=True, exist_ok=True)
     cells = _read(names.resolve(work, names.work("merge", "100m")), "GITTER_ID_100m", "100m")
     parents = _read(names.resolve(work, names.work("merge", "1km")), "GITTER_ID_1km", "1km")
     log.info(f"denoise: {len(cells):,} cells, {len(parents):,} km squares")
@@ -86,64 +86,73 @@ def run_denoise(cfg) -> None:
                            model=model)
     del cells, parents
 
+    # All three files count for denoise_complete: write under temporary names, rename last.
     report = json.dumps(result.report | {"parameters": d.parameters()}, indent=1)
-    model_copy = outputs / names.denoise_model(cfg.version_tag)
-    report_copy = outputs / names.denoise_report(cfg.version_tag)
-
-    # Write everything under temporary names and rename last.  The three files in work_dir
-    # count for denoise_complete, so they come after the copies.
-    tmp = {p: p.with_name(f"{p.name}.tmp") for p in
-           (model_copy, report_copy, work / _VALUES, work / _MODEL, work / _REPORT)}
-    result.values.to_parquet(tmp[work / _VALUES], index=False)
-    for path in (model_copy, work / _MODEL):
-        result.model.save(tmp[path])
-    for path in (report_copy, work / _REPORT):
-        tmp[path].write_text(report, encoding="utf-8")
+    tmp = {n: work / f"{n}.tmp" for n in (_VALUES, _MODEL, _REPORT)}
+    result.values.to_parquet(tmp[_VALUES], index=False)
+    result.model.save(tmp[_MODEL])
+    tmp[_REPORT].write_text(report, encoding="utf-8")
     # In a rerun the old report would make a mix of old and new files count as complete.
     (work / _REPORT).unlink(missing_ok=True)
-    for path, temporary in tmp.items():
-        os.replace(temporary, path)
-    log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}; "
-             f"{model_copy.name}, {report_copy.name} to {outputs}")
+    for n, path in tmp.items():
+        os.replace(path, work / n)
+    log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}")
 
 
-def denoise_complete(cfg) -> bool:
-    return all((cfg.work_dir / n).exists() for n in (_VALUES, _MODEL, _REPORT))
+def keep_with_outputs(cfg) -> None:
+    """Copy the model and the report to outputs_dir under the version tag.
 
-
-def _recorded_parameters(cfg) -> dict:
-    """The parameters the files in work_dir were made with; empty in reports of older runs."""
-    report = json.loads((cfg.work_dir / _REPORT).read_text(encoding="utf-8"))
-    return report.get("parameters", {})
-
-
-def manifest_block(cfg) -> dict:
-    """What the run manifest says about denoising: the parameters the files were made with.
-
-    The config's values are added under a name of their own where they differ, or
-    where the report does not tell what was used.
+    Called when the 100 m output of the tag has been written, so that they always
+    describe that file; work_dir is shared by all tags.
     """
-    in_config = cfg.denoise.parameters()
-    exists = (cfg.work_dir / _REPORT).exists()
-    used = _recorded_parameters(cfg) if exists else {}
-    if not used:
-        reason = "names no parameters (older run)" if exists else "does not exist"
-        return {"parameters_unknown": f"{_REPORT} {reason}", "config_values": in_config}
-    return used if used == in_config else {**used, "config_values_not_used": in_config}
+    cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
+    for source, name in ((_MODEL, names.denoise_model(cfg.version_tag)),
+                         (_REPORT, names.denoise_report(cfg.version_tag))):
+        temporary = cfg.outputs_dir / f"{name}.tmp"
+        shutil.copyfile(cfg.work_dir / source, temporary)
+        os.replace(temporary, cfg.outputs_dir / name)
+        log.info(f"wrote {name} to {cfg.outputs_dir}")
 
 
-def warn_if_parameters_changed(cfg) -> None:
-    """Warn that a finished stage is kept although its files come from other [denoise] values."""
-    if not denoise_complete(cfg):
-        return
-    used = _recorded_parameters(cfg)
+def _parameters(report: Path) -> dict:
+    """The parameters a report names; empty in reports of older runs."""
+    return json.loads(report.read_text(encoding="utf-8")).get("parameters", {})
+
+
+def denoise_mismatch(cfg) -> str | None:
+    """Why the files in work_dir are not those of this config, None if they are."""
+    missing = [n for n in (_VALUES, _MODEL, _REPORT) if not (cfg.work_dir / n).exists()]
+    if missing:
+        return f"{', '.join(missing)} missing in {cfg.work_dir}"
+    used = _parameters(cfg.work_dir / _REPORT)
     changed = [f"{key} {used.get(key, 'not recorded')} -> {value}"
                for key, value in cfg.denoise.parameters().items()
                if used.get(key, "not recorded") != value]
     if changed:
-        log.warning(f"denoise is skipped, but its files were made with other [denoise] values "
-                    f"(file -> config): {', '.join(changed)}; run with --force to redo it and "
-                    f"the stages after it")
+        return (f"the files in {cfg.work_dir} were made with other [denoise] values "
+                f"(file -> config): {', '.join(changed)}")
+    return None
+
+
+def denoise_complete(cfg) -> bool:
+    return denoise_mismatch(cfg) is None
+
+
+def manifest_block(cfg) -> dict:
+    """What the run manifest says about denoising: the parameters the output was made with.
+
+    They come from the report kept with the output, without one from work_dir.  The
+    config's values are added under a name of their own where they differ (a finished
+    output can be checked with --from sanity and any config) or none are recorded.
+    """
+    in_config = cfg.denoise.parameters()
+    kept = cfg.outputs_dir / names.denoise_report(cfg.version_tag)
+    report = kept if kept.exists() else cfg.work_dir / _REPORT
+    used = _parameters(report) if report.exists() else {}
+    if not used:
+        reason = "names no parameters (older run)" if report.exists() else "does not exist"
+        return {"parameters_unknown": f"{report.name} {reason}", "config_values": in_config}
+    return used if used == in_config else {**used, "config_values_not_used": in_config}
 
 
 def household_total_columns(frame: pd.DataFrame) -> list[str]:

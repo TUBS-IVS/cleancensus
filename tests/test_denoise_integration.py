@@ -112,7 +112,7 @@ class SmallPipeline:
         work, outputs = self._directory / f"{self._runs}/work", self._directory / f"{self._runs}/outputs"
         work.mkdir(parents=True), outputs.mkdir()
         cfg = SimpleNamespace(
-            work_dir=work, outputs_dir=outputs, version_tag="t_dn", out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
+            work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [])
         if denoise is not None:
@@ -155,7 +155,7 @@ class SmallPipeline:
                 "topics8": pd.read_parquet(work / f"06_topics8_100m{suffix}.parquet"),
                 "extend": pd.read_parquet(outputs / f"100m{suffix}.parquet"),
                 "denoised": pd.read_parquet(work / names.work("denoise", "100m")) if on else None,
-                "model": LinearModel.load(outputs / names.denoise_model("t_dn")) if on else None}
+                "model": LinearModel.load(work / "09_denoise_model.npz") if on else None}
 
 
 @pytest.fixture(scope="module")

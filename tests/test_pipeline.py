@@ -1,11 +1,14 @@
+import itertools
+import json
 import os
 import textwrap
 
 import pandas as pd
 import pytest
 
-from cleancensus import names
+from cleancensus import names, pipeline
 from cleancensus.config import load_config, PRODUCER_STAGES
+from cleancensus.denoise_stage import manifest_block
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
 
 
@@ -103,79 +106,155 @@ def test_denoise_is_skipped_without_the_switch(tmp_path):
 
 AFTER_DENOISE = ("ages_100m", "gemeinde", "gender", "topics8_100m", "aggs", "regiostar", "extend_100m",
                  "tenure", "vacancy")
-NOT_AFTER_DENOISE = ("merge", "totals", "ages_1km", "topics8_1km", "extend_1km")
+FINAL = ("extend_100m", "tenure", "vacancy")
+# Stand-in stages: the files each one writes, and the 100 m stages whose values it takes over.
+WRITES = {"merge": names.LEVELS, "totals": names.LEVELS, "ages_1km": ("10km", "1km"), "topics8_1km": ("1km",)}
+READS = {"ages_100m": ("denoise",), "gemeinde": ("ages_100m",), "gender": ("gemeinde",),
+         "topics8_100m": ("gender", "denoise"), "aggs": ("topics8_100m",), "regiostar": ("aggs",),
+         "extend_100m": ("regiostar", "denoise"), "tenure": ("extend_100m",), "vacancy": ("extend_100m",)}
+COLUMNS = ["M_AGE_0_9_agg", "RegioStaR2", "EigentuemerHH_Tenure_100m-Gitter", "BewohntWhg_Leerstand_100m-Gitter"]
 
 
-def _finished_run(tmp_path, *, denoise=True):
-    """Config of a full run and its output files by name, the later the stage, the newer the file."""
-    cfg = _cfg(tmp_path, f"""
-        [data]
-        version_tag = "{'v4_dn' if denoise else 'v4'}"
-        [harmonize]
-        derived_tenure = true
-        derived_vacancy = true
-        [denoise]
-        enabled = {str(denoise).lower()}
-        [stages]
-        """ + "\n".join(f"        {s} = true" for s in PRODUCER_STAGES))
-    cfg.work_dir.mkdir(parents=True)
-    cfg.outputs_dir.mkdir(parents=True)
-    work = [names.work(s, level) for s, levels in (
-        ("merge", names.LEVELS), ("denoise", ("100m",)), ("totals", names.LEVELS), ("ages", names.LEVELS),
-        ("gemeinde", ("100m",)), ("gender", ("100m",)), ("topics8", ("1km", "100m")),
-        ("aggs", ("100m",)), ("regiostar", ("100m",))) for level in levels]
-    files = [cfg.work_dir / n for n in work] + [cfg.out_1, cfg.out_100]
-    columns = ["M_AGE_0_9_agg", "RegioStaR2", "EigentuemerHH_Tenure_100m-Gitter", "BewohntWhg_Leerstand_100m-Gitter"]
-    for i, path in enumerate(files):
-        pd.DataFrame({c: [1] for c in columns}).to_parquet(path)
-        os.utime(path, (1_000_000 + i, 1_000_000 + i))
-    for name in ("09_denoise_model.npz", "09_denoise_report.json"):
-        (cfg.work_dir / name).touch()
-    return cfg
+def _run_config(tmp_path, tag="a_dn", enabled=True, **denoise):
+    values = "".join(f"{k} = {v}\n" for k, v in denoise.items())
+    path = tmp_path / f"{tag}.toml"
+    path.write_text(
+        f'[data]\nversion_tag = "{tag}"\n[harmonize]\nderived_tenure = true\nderived_vacancy = true\n'
+        f"[denoise]\nenabled = {str(enabled).lower()}\n{values}[stages]\n"
+        + "".join(f"{s} = true\n" for s in PRODUCER_STAGES), encoding="utf-8")
+    return load_config(path)
 
 
-def _actions(cfg, **kw):
-    return {s["name"]: s["action"] for s in plan(cfg, **kw) if s["name"] != "sanity"}  # never cached
+@pytest.fixture
+def run(monkeypatch):
+    """``run(cfg, die_in=None, **plan options)`` gives the names of the stages that ran.
+
+    Every file holds the set of noise_sd values that went into it (``_made_with``),
+    and is one second newer than the one written before.
+    """
+    clock = itertools.count(1_000_000)
+
+    def put(path, made_with=()):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame({"made_with": [sorted(made_with)], **{c: [1] for c in COLUMNS}}).to_parquet(path)
+        os.utime(path, (next(clock),) * 2)
+
+    def stage(name, cfg):
+        if name == "denoise":
+            put(cfg.work_dir / "09_denoise_100m.parquet", {cfg.denoise.noise_sd})
+            (cfg.work_dir / "09_denoise_model.npz").write_text(str(cfg.denoise.noise_sd))
+            (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
+        elif name == "extend_1km":
+            put(cfg.out_1)
+        elif name in READS:
+            sources = [pipeline._output_100m(r, cfg) for r in READS[name]]
+            put(pipeline._output_100m(name, cfg), set().union(*(_made_with(p) for p in sources if p.exists())))
+        else:
+            for level in WRITES[name]:
+                put(cfg.work_dir / names.work(name.split("_")[0], level))
+
+    monkeypatch.setattr("cleancensus.stages.run_stage_b", lambda cfg: stage("extend_100m", cfg))
+
+    def run(cfg, die_in=None, **kw):
+        ran = []
+        for step in plan(cfg, **kw):
+            name = step["name"]
+            if step["action"] != "run" or name == "sanity":
+                continue
+            if name == die_in:
+                break
+            if name == "extend_100m":
+                pipeline._run_extend_100m(cfg)  # the real one, which also keeps the report
+            else:
+                stage(name, cfg)
+            ran.append(name)
+        return ran
+    return run
 
 
-def _touch(path, seconds):
-    os.utime(path, (1_000_000 + seconds,) * 2)
+def _made_with(path):
+    return set(pd.read_parquet(path)["made_with"].iloc[0])
 
 
-def test_finished_denoised_run_stays_cached(tmp_path):
-    assert set(_actions(_finished_run(tmp_path)).values()) == {"skip-cached"}
+def _snapshot(tmp_path):
+    return {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
 
-def test_stages_older_than_the_denoised_values_are_redone(tmp_path):
-    cfg = _finished_run(tmp_path)
-    _touch(cfg.work_dir / names.work("denoise", "100m"), 500)
-    actions = _actions(cfg)
-    assert {n for n, a in actions.items() if a == "run"} == set(AFTER_DENOISE)
-    assert {n for n, a in actions.items() if a == "skip-cached"} == {"denoise", *NOT_AFTER_DENOISE}
-    # the run broke off after ages_100m: only the stages behind it are still old
-    _touch(cfg.work_dir / names.work("ages", "100m"), 501)
-    assert {n for n, a in _actions(cfg).items() if a == "run"} == set(AFTER_DENOISE) - {"ages_100m"}
-    # stages before the --from window are left alone, as ever
-    actions = _actions(cfg, from_stage="aggs")
-    assert {n for n, a in actions.items() if a == "run"} == {
-        "aggs", "regiostar", "extend_100m", "tenure", "vacancy"}
+def test_finished_denoised_run_stays_cached(tmp_path, run):
+    cfg = _run_config(tmp_path)
+    assert set(run(cfg)) == {s for s in STAGE_NAMES if s != "sanity"}
+    assert run(cfg) == []
 
 
-def test_old_final_output_is_redone(tmp_path):
-    cfg = _finished_run(tmp_path)
-    _touch(cfg.out_100, 0)
-    assert {n for n, a in _actions(cfg).items() if a == "run"} == {"extend_100m", "tenure", "vacancy"}
+def test_changed_denoise_values_redo_denoise_and_all_behind_it(tmp_path, run):
+    run(_run_config(tmp_path))
+    changed = _run_config(tmp_path, noise_sd=2.5)
+    assert run(changed) == ["denoise", *AFTER_DENOISE]
+    assert _made_with(changed.out_100) == {2.5} and run(changed) == []
+    report = changed.work_dir / "09_denoise_report.json"
+    report.write_text("{}")  # an older run, which did not record its values
+    assert run(changed) == ["denoise", *AFTER_DENOISE]
+    report.unlink()  # a rerun that broke off while renaming
+    assert run(changed) == ["denoise", *AFTER_DENOISE]
 
 
-def test_stages_after_a_denoise_stage_that_has_to_run_are_redone(tmp_path):
-    cfg = _finished_run(tmp_path)
-    (cfg.work_dir / "09_denoise_report.json").unlink()  # a rerun that broke off while renaming
-    assert {n for n, a in _actions(cfg).items() if a == "run"} == {"denoise", *AFTER_DENOISE}
+@pytest.mark.parametrize("force", [False, True])
+def test_two_tags_never_take_over_each_others_values(tmp_path, run, force):
+    a, b = _run_config(tmp_path, "a_dn"), _run_config(tmp_path, "b_dn", noise_sd=2.5)
+    run(a)
+    run(b, force=force)
+    assert _made_with(a.out_100) == {1.385} and _made_with(b.out_100) == {2.5}
+    assert manifest_block(b)["noise_sd"] == 2.5
+    # only the check of A: its output is untouched and described by its own report
+    assert run(a, from_stage="sanity") == []
+    assert manifest_block(a) == a.denoise.parameters()
+    assert run(a) == ["denoise", *AFTER_DENOISE]
+    assert _made_with(a.out_100) == {1.385} and _made_with(b.out_100) == {2.5}
+    assert manifest_block(a) == a.denoise.parameters() and manifest_block(b) == b.denoise.parameters()
 
 
-def test_file_ages_are_not_looked_at_without_the_switch(tmp_path):
-    cfg = _finished_run(tmp_path, denoise=False)
-    _touch(cfg.work_dir / names.work("denoise", "100m"), 500)
-    actions = _actions(cfg)
-    assert actions.pop("denoise") == "skip-disabled"
-    assert set(actions.values()) == {"skip-cached"}
+def test_new_tag_with_equal_values_keeps_model_and_report(tmp_path, run):
+    run(_run_config(tmp_path, "a_dn"))
+    b = _run_config(tmp_path, "b_dn")
+    assert run(b) == ["extend_1km", *FINAL]
+    assert (b.outputs_dir / names.denoise_model("b_dn")).read_text() == "1.385"
+    report = json.loads((b.outputs_dir / names.denoise_report("b_dn")).read_text())
+    assert report["parameters"] == b.denoise.parameters()
+    assert not list(b.outputs_dir.glob("*.tmp"))
+
+
+def test_from_after_denoise_with_foreign_values_is_refused(tmp_path, run):
+    a, b = _run_config(tmp_path, "a_dn"), _run_config(tmp_path, "b_dn", noise_sd=2.5)
+    run(a)
+    before = _snapshot(tmp_path)
+    for start in ("totals", "ages", "extend", "vacancy"):
+        with pytest.raises(ValueError, match=r"noise_sd 1\.385 -> 2\.5.*--from denoise"):
+            run_pipeline(b, force=True, from_stage=start)
+    assert _snapshot(tmp_path) == before
+    assert run(b, from_stage="sanity") == []
+    (a.work_dir / "09_denoise_model.npz").unlink()
+    with pytest.raises(ValueError, match="09_denoise_model.npz.*--from denoise"):
+        plan(a, force=True, from_stage="extend")
+    assert run(b, from_stage="denoise")[0] == "denoise" and _made_with(b.out_100) == {2.5}
+
+
+def test_resumed_force_run_heals_after_from(tmp_path, run):
+    run(_run_config(tmp_path))
+    cfg = _run_config(tmp_path, noise_sd=2.5)
+    run(cfg, force=True, die_in="ages_100m")
+    run(cfg, from_stage="topics8")  # on the ages of the old values
+    assert _made_with(cfg.out_100) == {1.385, 2.5}
+    # the healing run breaks off as well, after the ages but before the tables
+    assert run(cfg, die_in="topics8_100m") == ["ages_100m", "gemeinde", "gender"]
+    assert run(cfg) == ["topics8_100m", "aggs", "regiostar", *FINAL]
+    assert _made_with(cfg.out_100) == {2.5} and run(cfg) == []
+
+
+def test_without_the_switch_nothing_of_this_is_looked_at(tmp_path, run, monkeypatch):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    ran = run(cfg)
+    assert "denoise" not in ran and not list(cfg.outputs_dir.glob("denoise_*"))
+    os.utime(cfg.work_dir / names.work("ages", "100m"), (2_000_000,) * 2)
+    for name in ("_output_100m", "_denoise_complete"):
+        monkeypatch.setattr(pipeline, name, None)  # a call would fail
+    assert run(cfg) == [] and run(cfg, from_stage="extend") == []

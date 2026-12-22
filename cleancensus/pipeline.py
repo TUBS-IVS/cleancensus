@@ -220,11 +220,6 @@ def _denoise_complete(cfg: Config) -> bool:
     return denoise_complete(cfg)
 
 
-def _warn_if_denoise_changed(cfg: Config) -> None:
-    from cleancensus.denoise_stage import warn_if_parameters_changed
-    warn_if_parameters_changed(cfg)
-
-
 def _run_gemeinde(cfg: Config):
     from cleancensus.gemeinde_stage import run_gemeinde
     run_gemeinde(cfg)
@@ -291,6 +286,9 @@ def _run_extend_1km(cfg: Config):
 def _run_extend_100m(cfg: Config):
     from cleancensus.stages import run_stage_b
     run_stage_b(cfg)
+    if getattr(cfg, "denoise", DenoiseConfig()).enabled:
+        from cleancensus.denoise_stage import keep_with_outputs
+        keep_with_outputs(cfg)
 
 
 def _run_tenure(cfg: Config):
@@ -383,25 +381,39 @@ _ANCESTORS = _ancestors(REGISTRY)
 # --- planning & execution --------------------------------------------------
 
 def _output_100m(name: str, cfg: Config):
-    """The file whose existence the completeness check of a 100 m stage looks at."""
+    """The file whose existence the completeness check of ``denoise`` or a 100 m stage looks at."""
     if name in ("extend_100m", "tenure", "vacancy"):
         return _final_100m_path(cfg)
     return names.resolve(cfg.work_dir, names.work(name.removesuffix("_100m"), "100m"))
 
 
-def _outdated_by_denoise(name: str, cfg: Config, denoise_action: str | None) -> bool:
-    """Whether a finished stage was made from other denoised values than those of this run.
+def _outdated(name: str, cfg: Config, actions: dict[str, str]) -> bool:
+    """Whether a finished stage rests on denoised values that have changed since.
 
-    That is so for every stage behind ``denoise`` if denoise itself has to run, or if the
-    output of the stage is older than the denoised values.
+    That is so if ``denoise`` or a stage between it and this one runs in this plan or has
+    written its file after this stage did.  Never looked at while denoising is off.
     """
-    if denoise_action in (None, "skip-disabled") or "denoise" not in _ANCESTORS.get(name, ()):
+    if actions.get("denoise", "skip-disabled") == "skip-disabled":
         return False
-    if denoise_action == "run":
+    before = [a for a in _ANCESTORS.get(name, ()) if a == "denoise" or "denoise" in _ANCESTORS[a]]
+    if any(actions[a] == "run" for a in before):
         return True
-    values = cfg.work_dir / names.work("denoise", "100m")
-    return (values.exists()
-            and _output_100m(name, cfg).stat().st_mtime_ns < values.stat().st_mtime_ns)
+    written = _output_100m(name, cfg).stat().st_mtime_ns if before else 0
+    return any(f.exists() and f.stat().st_mtime_ns > written
+               for f in (_output_100m(a, cfg) for a in before))
+
+
+def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a --from run that would write files from the denoised values of another config."""
+    if actions.get("denoise") != "skip-cached" or not any(
+            action == "run" and name != "sanity" and "denoise" in _ANCESTORS.get(name, ())
+            for name, action in actions.items()):
+        return
+    from cleancensus.denoise_stage import denoise_mismatch
+    reason = denoise_mismatch(cfg)
+    if reason:
+        raise ValueError(f"--from skips the stage denoise, but {reason}. "
+                         f"Start without --from, or with --from denoise")
 
 
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
@@ -419,7 +431,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     from_idx = stage_names.index(from_stage) if from_stage else 0
 
     out = []
-    denoise_action = None
+    actions: dict[str, str] = {}
     for i, s in enumerate(registry):
         if not s.enabled(cfg):
             action = "skip-disabled"
@@ -427,14 +439,13 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             action = "skip-cached"  # before the --from window: treated as already done
         elif not s.implemented:
             action = "planned"
-        elif (not force and s.is_complete(cfg)
-              and not _outdated_by_denoise(s.name, cfg, denoise_action)):
+        elif not force and s.is_complete(cfg) and not _outdated(s.name, cfg, actions):
             action = "skip-cached"
         else:
             action = "run"
-        if s.name == "denoise":
-            denoise_action = action
+        actions[s.name] = action
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
+    _check_denoised_input(cfg, actions)
     return out
 
 
@@ -633,8 +644,6 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     for step in steps:
         if step["action"] not in ("run", "planned"):
             log.info("%-10s %s", step["name"], step["action"])
-        if step["name"] == "denoise" and step["action"] == "skip-cached":
-            _warn_if_denoise_changed(cfg)
 
     pending = [s["name"] for s in steps if s["action"] in ("run", "planned")]
     runnable = frozenset(pending)
