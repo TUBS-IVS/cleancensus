@@ -43,7 +43,7 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 |---|---|---|---|---|
 | `topics` | list of strings, or the literal string `"all"` | *(omit for default)* | Each name must be in `RAW_TOPICS`; `"all"` selects all 14 catalog topics; mutually exclusive with `tiers` | Explicit list of topic names to harmonize |
 | `tiers` | list of integers | *(omit for default)* | Values must be from `{1, 2, 3}`; mutually exclusive with `topics` | Selects all topics belonging to the given tiers |
-| `derived_tenure` | bool | `false` | — | When `true`, runs `run_tenure` after the harmonization stages and appends tenure checks to `run_sanity`. Tenure anchors to the harmonized household total already present in the 100 m INPUT file; it does **not** require any specific topic in `[harmonize].topics`. |
+| `derived_tenure` | bool | `false` | — | When `true`, runs `run_tenure` after the harmonization stages and appends tenure checks to `run_sanity`. Tenure anchors to the harmonized household total and reads the harmonized dwelling total of the rooms table; both are already present in the 100 m INPUT file. It does **not** require any specific topic in `[harmonize].topics`. |
 | `derived_vacancy` | bool | `false` | — | When `true`, runs `run_vacancy` after the harmonization stages and adds `BewohntWhg_Leerstand_*` (occupied) and `LeerstehendWhg_Leerstand_*` (vacant) dwelling columns to both the 1 km and 100 m outputs. Anchored to the universe-A dwelling total (Wohnungen nach Zahl der Raeume ≈ 41.8 M). Signal: `Leerstandsquote > 0`; zero-quote cells receive parent-share fill. National vacancy rate ≈ 4.26 % (official Zensus 2022 ≈ 4.3 %). |
 
 ### `[scope]`

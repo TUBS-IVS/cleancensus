@@ -6,6 +6,7 @@ Port of sanity_extend.py, parameterized by Config instead of module constants.
 National-mass checks are SKIPPED (printed) in subset mode.
 When cfg.derived_tenure is True, tenure checks are appended via check_tenure().
 When cfg.derived_vacancy is True, vacancy checks are appended via check_vacancy().
+Cells whose persons and household sizes contradict each other are reported, not counted.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from cleancensus.logsetup import get_logger
+from cleancensus.plausibility import report_person_household_conflicts
 from cleancensus.stages import load_frame
 from cleancensus.topics import build_new_topic_specs
 
@@ -158,6 +160,9 @@ def run_sanity(cfg) -> int:
         from cleancensus.vacancy import check_vacancy
         vacancy_fail = check_vacancy(cfg)
         fail += vacancy_fail
+
+    # 7) persons vs. household sizes: a report, never a failure
+    report_person_household_conflicts(cfg)
 
     log.info(f"\n{fail} failures")
     return fail
