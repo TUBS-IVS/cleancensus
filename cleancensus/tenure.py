@@ -294,13 +294,15 @@ def check_tenure(cfg) -> int:
     )
     import pyarrow.parquet as pq
 
-    columns = [OWN_100, RENT_100, *COUNT_COLS, senior_col, "is_orphan"]
-    missing = sorted(set(columns) - set(pq.ParquetFile(path_100).schema_arrow.names))
+    rerun = "an output of an older version needs --from extend --force"
+    available = set(pq.ParquetFile(path_100).schema_arrow.names)
+    columns = [OWN_100, RENT_100, *COUNT_COLS, "is_orphan"]
+    missing = sorted(set(columns) - available)
     if missing:
-        chk("tenure columns present", False,
-            f"missing: {missing}; an output of an older version needs --from extend --force")
+        chk("tenure columns present", False, f"missing: {missing}; {rerun}")
         return fail
-    df = pd.read_parquet(path_100, columns=columns)
+    has_senior = senior_col in available     # only with the topic HH_Seniorenstatus
+    df = pd.read_parquet(path_100, columns=columns + [senior_col] * has_senior)
 
     s = df[OWN_100] + df[RENT_100]
     d = (s - df[HH_ADJ_100]).abs()
@@ -312,27 +314,31 @@ def check_tenure(cfg) -> int:
 
     beyond = households_beyond_dwellings(df) > 0
     excess = (df[OWN_100] - df[DWG_ADJ_100].fillna(0.0))[beyond]
+    above = int((excess > 0.5).sum())
     chk(
         "owner households <= dwellings where households go beyond the rooms table",
-        int((excess > 0.5).sum()) == 0,
-        f"cells={int(beyond.sum()):,} above={int((excess > 0.5).sum())}",
+        above == 0,
+        f"cells={int(beyond.sum()):,} above={above}" + (f"; {rerun}" if above else ""),
     )
 
     # Seniorenstatus check: hard on non-orphan cells, info-only on orphan cells
-    is_orphan = df["is_orphan"].astype(bool)
-    d2_all = (s - df[senior_col]).abs()
-    d2_nonorphan = d2_all[~is_orphan]
-    n_orphan_dev = int((d2_all[is_orphan] > 0.5).sum())
-    if n_orphan_dev:
-        log.info(
-            f"[INFO] orphan cells with |owner+renter - Seniorenstatus_adj| > 0.5: "
-            f"{n_orphan_dev} (benign artifact, not counted as failure)"
+    if has_senior:
+        is_orphan = df["is_orphan"].astype(bool)
+        d2_all = (s - df[senior_col]).abs()
+        d2_nonorphan = d2_all[~is_orphan]
+        n_orphan_dev = int((d2_all[is_orphan] > 0.5).sum())
+        if n_orphan_dev:
+            log.info(
+                f"[INFO] orphan cells with |owner+renter - Seniorenstatus_adj| > 0.5: "
+                f"{n_orphan_dev} (benign artifact, not counted as failure)"
+            )
+        chk(
+            "owner+renter == Seniorenstatus_adj (non-orphan)",
+            int((d2_nonorphan > 0.5).sum()) == 0,
+            f"max|d|={d2_nonorphan.max():.4f}",
         )
-    chk(
-        "owner+renter == Seniorenstatus_adj (non-orphan)",
-        int((d2_nonorphan > 0.5).sum()) == 0,
-        f"max|d|={d2_nonorphan.max():.4f}",
-    )
+    else:
+        log.info("[INFO] Seniorenstatus comparison left out: HH_Seniorenstatus is not in the run")
 
     if cfg.mode == "national":
         rate = float(df[OWN_100].sum() / max(df[HH_ADJ_100].sum(), 1e-9))

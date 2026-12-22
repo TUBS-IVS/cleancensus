@@ -260,6 +260,10 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 | 1 km cells filled from 10 km group mean (tenure) | 12 086 |
 | 100 m no-signal cells filled from parent share (tenure) | 471 752 |
 
+The tenure figures (also in the table above) come from the run before the rule for
+[households beyond the rooms table](docs/METHOD.md#households-beyond-the-rooms-table). They will change
+with the next national run.
+
 <details>
 <summary>Full stage descriptions</summary>
 

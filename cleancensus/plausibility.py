@@ -45,17 +45,20 @@ def person_household_conflicts(cells: pd.DataFrame) -> pd.DataFrame:
     ``missing_persons``: the household sizes need more persons than the cell has.
     ``surplus_persons``: the cell has more persons than its household sizes hold. Only cells
     with less than half a household of 6 and more persons have such an upper limit. Residents outside
-    private households also count here. Cells without households are left out, see
-    ``household_count_unpublished``.
+    private households also count here. So do all residents of a cell with a published count
+    that the scaling set to 0, because its 1 km square has no published count. Cells without
+    any household count are left out, see ``household_count_unpublished``.
     """
     sizes = cells[SIZE_COLS].to_numpy(dtype=float)
     persons = cells[POP].to_numpy(dtype=float)
     households = cells[HH_ADJ].to_numpy(dtype=float)
+    published = cells[HH_RAW].fillna(0).to_numpy(dtype=float)
     needed = sizes @ np.arange(1, len(SIZE_COLS) + 1)
     # The harmonization leaves traces of large households in most cells.
-    limited = (sizes[:, -1] < 0.5) & (households > 0)
+    limited = (sizes[:, -1] < 0.5) & ((households > 0) | (published > 0))
     result = cells[["GITTER_ID_100m", "GITTER_ID_1km"]].assign(
-        persons=persons, households=households, persons_needed=needed,
+        persons=persons, households_published=published, households=households,
+        persons_needed=needed,
         missing_persons=np.maximum(0, needed - persons),
         surplus_persons=np.where(limited, np.maximum(0, persons - needed), 0))
     return result[result[["missing_persons", "surplus_persons"]].max(axis=1) > TOLERANCE]
@@ -70,19 +73,22 @@ def report_person_household_conflicts(cfg) -> None:
     subset = cfg.mode == "subset"
     cells = pd.read_parquet(
         cfg.resolved_path_100,
-        columns=["GITTER_ID_100m", "GITTER_ID_1km", POP, HH_ADJ, *SIZE_COLS]).fillna(0)
+        columns=["GITTER_ID_100m", "GITTER_ID_1km", POP, HH_RAW, HH_ADJ, *SIZE_COLS]).fillna(0)
     if subset:
         ids = pd.read_parquet(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
                               columns=["GITTER_ID_1km"])["GITTER_ID_1km"]
         cells = cells[cells["GITTER_ID_1km"].astype(str).str.strip().isin(set(ids))]
     found = person_household_conflicts(cells)
-    inhabited = int((cells[HH_ADJ] > 0).sum())
+    inhabited = int(((cells[HH_ADJ] > 0) | (cells[HH_RAW] > 0)).sum())
     for column, text in (("missing_persons", "household sizes need more persons"),
                          ("surplus_persons", "more persons than household sizes hold")):
         values = found[column]
         log.info(f"[INFO] {text}: {int((values > TOLERANCE).sum()):,} of {inhabited:,} cells "
                  f"with households ({values.sum():,.0f} persons), "
                  f"{int((values > 5).sum()):,} by more than 5 persons")
+    lost = found[(found["households_published"] > 0) & (found["households"] == 0)]
+    log.info(f"[INFO] published households set to 0 by the scaling: {len(lost):,} cells "
+             f"({lost['persons'].sum():,.0f} persons)")
     path = cfg.outputs_dir / names.conflicts(cfg.version_tag, subset=subset)
     found.to_parquet(path, index=False)
     log.info(f"wrote {path} ({len(found):,} cells)")

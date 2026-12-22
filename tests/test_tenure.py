@@ -106,7 +106,7 @@ def test_square_applies_the_quote_to_households_in_dwellings(result):
     np.testing.assert_allclose(sums[["A", "B"]], squares[OWN_1][["A", "B"]], atol=1e-2)
 
 
-def test_sanity_checks_accept_the_result_and_catch_the_old_error(result):
+def test_sanity_checks_accept_the_result_and_catch_the_old_error(result, caplog, monkeypatch):
     cells, _, cfg = result
     national = cfg.mode == "national"
     # The national owner share of real data does not apply to this toy grid.
@@ -114,7 +114,21 @@ def test_sanity_checks_accept_the_result_and_catch_the_old_error(result):
     path = cfg.out_100 if national else cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
     cells.loc["dorm", [OWN_100, RENT_100]] = [280.0, 120.0]
     cells.reset_index().to_parquet(path, index=False)
-    assert check_tenure(cfg) > (1 if national else 0)
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_tenure(cfg) > (1 if national else 0)
+    assert "--from extend --force" in caplog.text
+
+
+def test_checks_run_without_the_topic_of_the_senior_comparison(result, caplog, monkeypatch):
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    cells, _, cfg = result
+    national = cfg.mode == "national"
+    path = cfg.out_100 if national else cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
+    cells.reset_index().drop(columns=SENIOR).to_parquet(path, index=False)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_tenure(cfg) == (1 if national else 0)
+    assert "Seniorenstatus comparison left out" in caplog.text
 
 
 def test_outputs_of_an_older_version_fail_with_a_hint(result, caplog, monkeypatch):

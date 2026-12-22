@@ -223,7 +223,7 @@ q_group = sum_{cells in group with q>0}( q * hh ) / sum_{cells in group with q>0
 As a last resort (no cells in the group have a quote), the national HH-weighted mean is used.
 
 In the validated national run: 12,086 cells were filled from the 10 km group mean, 9 from the
-national mean.
+national mean (run before the rule of the next section).
 
 ### Households beyond the rooms table
 
@@ -259,7 +259,7 @@ available, with 1 km parent totals used as the downscaling target via the same
 Cells with no local quote signal receive their allocation purely from the 1 km parent shares.
 
 In the validated national run, 471,752 cells had no local 100 m quote and were filled from
-parent shares.
+parent shares (run before the rule for households beyond the rooms table).
 
 ### Universe and anchor
 

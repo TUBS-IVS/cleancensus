@@ -45,6 +45,14 @@ def test_conflicts_name_the_cells_and_the_size_of_the_contradiction():
     assert found.loc["too many persons", "surplus_persons"] == 5
 
 
+def test_a_published_count_that_the_scaling_sets_to_0_is_reported():
+    """The 1 km square has no published count, so the harmonized count of its cells is 0."""
+    df = _frame({"scaled to 0": (8.0, 4.0, (0, 0, 0, 0, 0, 0))})
+    assert not pl.household_count_unpublished(df).any()
+    found = pl.person_household_conflicts(df)
+    assert found[["households_published", "households", "surplus_persons"]].iloc[0].tolist() == [4, 0, 8]
+
+
 def test_report_writes_the_cells_without_failing_the_run(tmp_path):
     (tmp_path / "c.toml").write_text(
         '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n', encoding="utf-8")
