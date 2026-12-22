@@ -95,11 +95,18 @@ def denoise_complete(cfg) -> bool:
     return all((cfg.work_dir / n).exists() for n in (_VALUES, _MODEL, _REPORT))
 
 
+def household_total_columns(frame: pd.DataFrame) -> list[str]:
+    """The published 100 m household totals of all tables in ``frame``, not their ``_adj`` totals."""
+    return [c for c in frame.columns
+            if c.startswith(_HOUSEHOLD_PREFIX) and c.endswith("_100m-Gitter")]
+
+
 def apply_denoised(frame: pd.DataFrame, cfg, columns: Sequence[str]) -> pd.DataFrame:
     """Copy of ``frame`` where ``columns`` hold the denoised values, matched by GITTER_ID_100m.
 
     Columns starting with ``Insgesamt_Haushalte_`` get the denoised household total.
-    Index, row order, column order and dtypes of ``frame`` are kept.
+    Index, row order, column order and dtypes of ``frame`` are kept, except that
+    replaced integer columns become float64, because denoised values are fractions.
     """
     source = {}
     for c in columns:
@@ -122,5 +129,7 @@ def apply_denoised(frame: pd.DataFrame, cfg, columns: Sequence[str]) -> pd.DataF
     out = frame.copy()
     for c, s in source.items():
         new = values[s].to_numpy()[at]
-        out[c] = new.astype(out[c].dtype) if c in out.columns else new
+        is_float = c in out.columns and pd.api.types.is_float_dtype(out[c].dtype)
+        out[c] = new.astype(out[c].dtype) if is_float else new
+    log.info(f"denoised values in {len(source)} columns of {len(out):,} cells")
     return out
