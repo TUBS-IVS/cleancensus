@@ -1,0 +1,8 @@
+# Optional local additions to the existing CleanCensus environment for G/H.
+ortools==9.12.4544
+absl-py==2.3.1
+protobuf==5.29.6
+immutabledict==4.2.1
+scikit-learn==1.6.1
+joblib==1.5.2
+threadpoolctl==3.6.0

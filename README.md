@@ -5,7 +5,7 @@
 resolutions, and derives tenure and vacancy — producing consistent, zero-sanity-failure cell
 tables for synthetic-population generation.
 
-[![Tests](https://img.shields.io/badge/tests-271%20passing-brightgreen)](#validated-reference-results)
+[![Tests](https://img.shields.io/badge/tests-pytest-blue)](tests)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Paper](https://img.shields.io/badge/paper-doi%3A10.1016%2Fj.procs.2026.04.122-orange)](https://doi.org/10.1016/j.procs.2026.04.122)
@@ -44,6 +44,26 @@ flowchart LR
 ```
 
 ---
+
+## Braunschweig 100 m pilot
+
+The [pilot overview](docs/CLEANCENSUS_2026-12-21.md) compares household assignment
+and mobility experiments through variant O. The [IPF and PopulationSim summary](docs/CLEANCENSUS_IPF_POPSIM.md)
+and [detailed handover](docs/UEBERGABE_CLEANCENSUS_IPF_POPSIM.md) explain the control
+rounding trials, their limits and how to reproduce the [aggregate comparison](docs/results/braunschweig/replay_metrics.csv).
+These reports are in German. The five-way comparison covers 2,210 cells across
+eight districts, including 193 in Braunschweig. The experiments leave the default
+national pipeline unchanged.
+
+The [pilot instructions](docs/JOINT_PILOT_REPORT.md) describe the additional
+inputs. In command examples, replace `project-server` with your own SSH alias.
+Restricted survey records, intermediate files and local environments stay outside Git.
+
+Run `uv run python -m pytest -q -rs tests` to see which optional checks are available.
+For the learning and optimization experiments, follow the [additional package setup](docs/VARIANT_HPLUS_BRAUNSCHWEIG.md).
+The download tests use Bash and unzip. On Windows, put the Git for Windows
+`usr/bin` directory first on the test process's PATH. The verification-root tests
+require permission to create symbolic links and can also run under Linux.
 
 ## 📋 The problem
 
@@ -363,7 +383,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `tools/equivalence_zgb.py` | Cell-exact equivalence gate comparing two output parquets |
 | `notebooks_archive/` | Original notebook pipeline (preserved for provenance; fully superseded) |
 | `docs/` | CONFIG.md, DATA.md, METHOD.md, GEMEINDE_CONTROLS.md, RAW_DOWNLOAD.md, gate reports |
-| `tests/` | pytest suite (271 tests, synthetic fixtures) |
+| `tests/` | pytest suite with synthetic fixtures and optional reference data |
 | `config.example.toml` | Annotated example configuration |
 | `data/` | Gitignored — `inputs/`, `outputs/`, `work/` (stage intermediates), `raw/` |
 
