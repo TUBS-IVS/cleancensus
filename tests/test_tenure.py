@@ -1,17 +1,20 @@
 """Tests for cleancensus/tenure.py: the owner quote covers only households in dwellings.
 
-One 1 km square with a dormitory cell (400 households, no dwelling), a mixed cell (100
-households, 40 dwellings), a normal cell and a cell just below the threshold, one square
-without such cells, and one orphan dormitory.
+Square A has a dormitory cell (400 households, no dwelling), a mixed cell (100 households,
+40 dwellings), a normal cell and a cell just below the threshold. Square B has no such cells,
+Z is an orphan dormitory. Square C lies outside of the subset and has a dormitory, too.
 """
+import logging
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from cleancensus.config import load_config
 from cleancensus.tenure import (
-    DWG_ADJ_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1, RENT_100,
-    build_parent_tenure, check_tenure, households_outside_dwellings, run_tenure,
+    COUNT_COLS, DWG_100, DWG_ADJ_100, HH_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1,
+    QUOTE_100, RENT_1, RENT_100, build_parent_tenure, check_tenure, households_beyond_dwellings,
+    run_tenure,
 )
 
 SENIOR = "Insgesamt_Haushalte_Seniorenstatus_eines_privaten_Haushalts_100m-Gitter_adj"
@@ -25,17 +28,20 @@ def _cells():
          ("below", "A", 20.0, 11.0, 60.0, False),
          ("b1", "B", 30.0, 30.0, 0.0, False),
          ("b2", "B", 10.0, 12.0, 90.0, False),
-         ("orphan", "Z", 60.0, 0.0, 0.0, True)],
+         ("orphan", "Z", 60.0, 0.0, 0.0, True),
+         ("c1", "C", 90.0, 0.0, 0.0, False),
+         ("c2", "C", 10.0, 10.0, 0.0, False)],
         columns=["GITTER_ID_100m", "GITTER_ID_1km", HH_ADJ_100, DWG_ADJ_100, QUOTE_100,
                  "is_orphan"])
+    df[HH_100], df[DWG_100] = df[HH_ADJ_100], df[DWG_ADJ_100]
     df[SENIOR] = df[HH_ADJ_100]
     return df
 
 
 def _parents():
     return pd.DataFrame({
-        "GITTER_ID_1km": ["A", "B"], "GITTER_ID_10km": ["T", "T"],
-        QUOTE_1: [70.0, 60.0], HH_ADJ_1: [570.0, 40.0]})
+        "GITTER_ID_1km": ["A", "B", "C"], "GITTER_ID_10km": ["T", "T", "T"],
+        QUOTE_1: [70.0, 60.0, 50.0], HH_ADJ_1: [570.0, 40.0, 100.0]})
 
 
 @pytest.fixture(params=["national", "subset"])
@@ -55,7 +61,7 @@ def result(request, tmp_path, monkeypatch):
     if request.param == "subset":
         cells.to_parquet(cfg.path_100, index=False)
         path = path.with_name(path.stem + "_SUBSET.parquet")
-        cells = cells.drop(columns=[QUOTE_100, HH_ADJ_100, DWG_ADJ_100])
+        cells = cells[cells["GITTER_ID_1km"] != "C"].drop(columns=[QUOTE_100, *COUNT_COLS])
     cells.to_parquet(path, index=False)
     run_tenure(cfg)
     return (pd.read_parquet(path).set_index("GITTER_ID_100m"),
@@ -63,13 +69,20 @@ def result(request, tmp_path, monkeypatch):
 
 
 def test_selects_only_cells_with_clearly_more_households_than_dwellings():
-    households = pd.Series([400.0, 100.0, 50.0, 20.0, 30.0, 15.0])
-    dwellings = pd.Series([0.0, 40.0, 55.0, 11.0, np.nan, 5.0])
+    cells = pd.DataFrame({
+        HH_ADJ_100: [400.0, 100.0, 50.0, 20.0, 30.0, 15.0],
+        DWG_ADJ_100: [0.0, 40.0, 55.0, 11.0, np.nan, 5.0]})
+    cells[HH_100], cells[DWG_100] = cells[HH_ADJ_100], cells[DWG_ADJ_100]
     np.testing.assert_array_equal(
-        households_outside_dwellings(households, dwellings), [400, 60, 0, 0, 30, 10])
+        households_beyond_dwellings(cells), [400, 60, 0, 0, 30, 10])
 
 
-def test_households_outside_dwellings_never_own(result):
+def test_a_surplus_that_only_the_scaling_creates_does_not_count():
+    cells = pd.DataFrame({HH_ADJ_100: [17.7], DWG_ADJ_100: [3.0], HH_100: [3.0], DWG_100: [3.0]})
+    np.testing.assert_array_equal(households_beyond_dwellings(cells), [0])
+
+
+def test_households_beyond_dwellings_never_own(result):
     cells, _, _ = result
     assert cells.loc["dorm", OWN_100] == 0
     assert cells.loc["orphan", OWN_100] == 0
@@ -78,7 +91,7 @@ def test_households_outside_dwellings_never_own(result):
 
 def test_owner_and_renter_still_sum_to_all_households(result):
     cells, squares, _ = result
-    households = _cells().set_index("GITTER_ID_100m")[HH_ADJ_100]
+    households = _cells().set_index("GITTER_ID_100m")[HH_ADJ_100].reindex(cells.index)
     np.testing.assert_allclose(cells[OWN_100] + cells[RENT_100], households, atol=1e-3)
     np.testing.assert_allclose(squares[OWN_1] + squares[RENT_1], squares[HH_ADJ_1], atol=1e-3)
 
@@ -87,6 +100,8 @@ def test_square_applies_the_quote_to_households_in_dwellings(result):
     cells, squares, _ = result
     assert squares.loc["A", OWN_1] == pytest.approx(0.7 * (40 + 50 + 20), abs=1e-3)
     assert squares.loc["B", OWN_1] == pytest.approx(0.6 * 40, abs=1e-3)
+    # Also in subset mode, where the cells of square C are not part of the run.
+    assert squares.loc["C", OWN_1] == pytest.approx(0.5 * 10, abs=1e-3)
     sums = cells.groupby("GITTER_ID_1km")[OWN_100].sum()
     np.testing.assert_allclose(sums[["A", "B"]], squares[OWN_1][["A", "B"]], atol=1e-2)
 
@@ -100,6 +115,17 @@ def test_sanity_checks_accept_the_result_and_catch_the_old_error(result):
     cells.loc["dorm", [OWN_100, RENT_100]] = [280.0, 120.0]
     cells.reset_index().to_parquet(path, index=False)
     assert check_tenure(cfg) > (1 if national else 0)
+
+
+def test_outputs_of_an_older_version_fail_with_a_hint(result, caplog, monkeypatch):
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    cells, _, cfg = result
+    path = cfg.out_100 if cfg.mode == "national" else cfg.out_100.with_name(
+        cfg.out_100.stem + "_SUBSET.parquet")
+    cells.reset_index().drop(columns=DWG_ADJ_100).to_parquet(path, index=False)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_tenure(cfg) == 1
+    assert "--from extend --force" in caplog.text
 
 
 def test_parent_fill_uses_households_in_dwellings_as_weights():

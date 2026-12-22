@@ -166,8 +166,8 @@ Two columns are added to both the 1 km and 100 m output files:
 | `EigentuemerHH_Tenure_100m-Gitter` | 100 m | Estimated number of owner-occupier households |
 | `MieterHH_Tenure_100m-Gitter` | 100 m | Estimated number of renter households |
 
-Values are stored as `float32`. Households outside of dwellings (dormitories, homes) count as
-renters, see [METHOD.md](METHOD.md#households-outside-of-dwellings).
+Values are stored as `float32`. Households beyond the dwellings of the rooms table count as renters,
+see [METHOD.md](METHOD.md#households-beyond-the-rooms-table).
 
 ### Unpublished household counts
 
@@ -239,7 +239,9 @@ For the household total the two can be told apart as far as the census allows. I
 household count below 3 and leaves such cells out of the household tables (554,938 cells with
 3.0 M residents in the 100 m tables). `hh_count_unpublished_100m-Gitter` marks these cells; a household
 count of 0 without the mark is, apart from single cells that the scaling sets to 0, a cell without
-residents. In a marked cell with many residents it is
+residents. The mark is about the published count: the harmonized `_adj` count of a marked cell is
+mostly 0, but above 0 where no cell of the 1 km square has a published count, because the total of
+the square is then split equally over its cells. In a marked cell with many residents it is
 more likely that nobody lives in a private household (institutions); the census does not tell.
 
 The `Eigentuemerquote` column is an exception: it is **never published as 0** for inhabited

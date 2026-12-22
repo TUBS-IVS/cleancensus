@@ -3,8 +3,9 @@
 Two facts about a 100 m cell that the harmonized numbers alone do not show:
 
 * The census publishes no household count below 3; such a cell is missing from the household
-  tables and ends up with a count of 0. ``household_count_unpublished`` flags the cells that
-  have residents, so that this 0 is not taken for a true zero.
+  tables. Its harmonized count is 0, or an equal share of its 1 km square if no cell of the
+  square has a published count. ``household_count_unpublished`` flags the cells that have
+  residents, so that neither value is taken for a published one.
 * Persons and household sizes are harmonized separately. ``person_household_conflicts`` lists
   the cells where the two contradict each other. The published counts are perturbed, so many
   small contradictions are expected: the list is a report, not a failed check.

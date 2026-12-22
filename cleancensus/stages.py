@@ -201,9 +201,6 @@ def run_stage_b(cfg) -> None:
     df100_min["is_orphan"] = df100_min["is_orphan"].astype(bool)
 
     df100_min[UNPUBLISHED] = household_count_unpublished(df100_min)
-    log.info(f"cells with residents but no published household count: "
-             f"{int(df100_min[UNPUBLISHED].sum()):,} "
-             f"({df100_min.loc[df100_min[UNPUBLISHED], POP].sum():,.0f} persons)")
 
     # Subset filter: build parent set and restrict both frames
     parents = build_subset_parents(cfg)
@@ -212,6 +209,9 @@ def run_stage_b(cfg) -> None:
         df100_min = df100_min[df100_min["GITTER_ID_1km"].isin(parents)].copy()
         df100_min.reset_index(drop=True, inplace=True)
         log.info(f"subset: {len(df1)} parents, {len(df100_min)} cells")
+    log.info(f"cells with residents but no published household count: "
+             f"{int(df100_min[UNPUBLISHED].sum()):,} "
+             f"({df100_min.loc[df100_min[UNPUBLISHED], POP].sum():,.0f} persons)")
 
     # orphan: the flag already exists; recompute defensively (OR them)
     p_1km = set(df1["GITTER_ID_1km"].unique())

@@ -493,6 +493,7 @@ missing (the rate is never published as zero for inhabited cells).
 |---|---|---|
 | `zensus2022_grid_1km_de_<version_tag>.parquet` | 212 758 | 1 km harmonized cell table |
 | `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
+| `person_household_conflicts_<version_tag>.parquet` | varies | Cells whose persons and household sizes contradict each other (written by `sanity`) |
 | `run_manifest_<version_tag>.json` | — | Provenance: config hash, stage timestamps, output row counts |
 
 ### Licence and attribution

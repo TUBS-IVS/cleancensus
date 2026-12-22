@@ -55,9 +55,10 @@ Dates are the date the run was validated or the version was released.
 
 ### Household tables (issue #4)
 
-- **Tenure values change:** the owner quote no longer applies to households outside of dwellings
-  (dormitories, homes). They count as renters, at 1 km and 100 m
-  ([docs/METHOD.md](docs/METHOD.md#households-outside-of-dwellings)). `sanity` checks it.
+- **Tenure values change:** the owner quote no longer applies to households beyond the dwellings
+  of the rooms table (dormitories and other dwellings that table leaves out). They count as renters,
+  at 1 km and 100 m ([docs/METHOD.md](docs/METHOD.md#households-beyond-the-rooms-table)). `sanity`
+  checks it.
 - **New column `hh_count_unpublished_100m-Gitter`:** tells unpublished household counts from true zeros.
 - **New report `person_household_conflicts_<version_tag>.parquet`:** the cells whose persons and
   household sizes contradict each other. Columns of both: [docs/DATA.md](docs/DATA.md).

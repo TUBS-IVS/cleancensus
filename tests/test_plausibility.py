@@ -1,6 +1,9 @@
 """Tests for cleancensus/plausibility.py: unpublished household counts, persons vs. sizes."""
+import logging
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from cleancensus import plausibility as pl
 from cleancensus.config import load_config
@@ -54,38 +57,86 @@ def test_report_writes_the_cells_without_failing_the_run(tmp_path):
     assert len(written) == 3
 
 
-def test_extend_output_carries_the_flag(tmp_path, monkeypatch):
-    """Both output modes of stage_b keep the flag as bool, next to unchanged raw totals."""
+def _run_extend(tmp_path, monkeypatch, cells, scope):
+    """run_stage_b with one topic on the given cells; returns the config and the output."""
     from cleancensus.stages import run_stage_b
     from cleancensus.topics import build_new_topic_specs
 
     monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
     parent = build_new_topic_specs("1km", names=["HH_Seniorenstatus"])[0]
     child = build_new_topic_specs("100m", names=["HH_Seniorenstatus"])[0]
-    cells = _frame(CELLS)
-    cells["is_orphan"] = False
-    cells["Land"], cells["Regierungsbezirk"], cells["Kreis"] = 3, 1, 1
+    cells = cells.assign(is_orphan=False, Land=3, Regierungsbezirk=1)
     cells[child.child_row_total_col] = cells[pl.HH_ADJ]
     cells[child.child_cat_cols] = 0.0
     cells[child.child_cat_cols[0]] = cells[pl.HH_ADJ]
-    total = cells[pl.HH_ADJ].sum()
-    square = pd.DataFrame({"GITTER_ID_1km": ["A"]})
-    square[child.parent_cat_cols] = [[total, 0.0, 0.0]]
-    square[parent.child_row_total_col] = total
-    square[parent.child_row_total_col + "_adj"] = total
-    for mode in ('mode = "national"', 'mode = "subset"\nars_prefixes = ["03101"]'):
-        (tmp_path / "c.toml").write_text(
-            '[data]\ninputs_dir = "in"\noutputs_dir = "out"\n'
-            f'[harmonize]\ntopics = ["HH_Seniorenstatus"]\n[scope]\n{mode}\n', encoding="utf-8")
-        cfg = load_config(tmp_path / "c.toml")
-        cfg.inputs_dir.mkdir(exist_ok=True)
-        cfg.outputs_dir.mkdir(exist_ok=True)
-        cells.to_parquet(cfg.path_100, index=False)
-        square.to_parquet(cfg.out_1, index=False)
-        run_stage_b(cfg)
-        path = cfg.out_100
-        if cfg.mode == "subset":
-            path = path.with_name(path.stem + "_SUBSET.parquet")
-        out = pd.read_parquet(path).set_index("GITTER_ID_100m" if cfg.mode == "national" else pl.POP)
-        assert out[pl.UNPUBLISHED].dtype == bool
-        assert out[pl.UNPUBLISHED].sum() == 2
+    total = cells.groupby("GITTER_ID_1km")[pl.HH_ADJ].sum()
+    squares = pd.DataFrame({"GITTER_ID_1km": total.index})
+    squares[child.parent_cat_cols] = 0.0
+    for column in (child.parent_cat_cols[0], parent.child_row_total_col,
+                   parent.child_row_total_col + "_adj"):
+        squares[column] = total.to_numpy()
+    (tmp_path / "c.toml").write_text(
+        '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n'
+        f'[harmonize]\ntopics = ["HH_Seniorenstatus"]\n[scope]\n{scope}\n', encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    cfg.inputs_dir.mkdir()
+    cfg.outputs_dir.mkdir()
+    cells.to_parquet(cfg.path_100, index=False)
+    squares.to_parquet(cfg.out_1, index=False)
+    run_stage_b(cfg)
+    path = cfg.out_100
+    if cfg.mode == "subset":
+        path = path.with_name(path.stem + "_SUBSET.parquet")
+    return cfg, pd.read_parquet(path)
+
+
+SUBSET = 'mode = "subset"\nars_prefixes = ["03101"]'
+
+
+@pytest.mark.parametrize("scope", ['mode = "national"', SUBSET])
+def test_extend_output_carries_the_flag(tmp_path, monkeypatch, scope):
+    _, out = _run_extend(tmp_path, monkeypatch, _frame(CELLS).assign(Kreis=1), scope)
+    assert out[pl.UNPUBLISHED].dtype == bool
+    assert out[pl.UNPUBLISHED].sum() == 2
+
+
+def test_flag_follows_the_published_count_where_the_whole_square_is_unpublished():
+    """There the harmonized count is an equal share of the square, not 0."""
+    df = _frame({"share of the square": (4.0, np.nan, (1, 1, 0, 0, 0, 0))})
+    assert df[pl.HH_ADJ].item() == 2
+    assert pl.household_count_unpublished(df).all()
+
+
+def test_subset_run_reports_only_its_own_cells(tmp_path, monkeypatch, caplog):
+    """From extend to sanity, with contradicting and unpublished cells outside of the subset."""
+    from cleancensus.sanity import run_sanity
+
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    inside = _frame(CELLS).assign(Kreis=1)
+    outside = _frame(CELLS).assign(Kreis=2, GITTER_ID_1km="B")
+    outside["GITTER_ID_100m"] += " B"
+    with caplog.at_level("INFO", logger="cleancensus"):
+        cfg, _ = _run_extend(tmp_path, monkeypatch, pd.concat([inside, outside]), SUBSET)
+    assert "no published household count: 2 (8 persons)" in caplog.text
+    assert run_sanity(cfg) == 0
+    written = pd.read_parquet(cfg.outputs_dir / "person_household_conflicts_t_SUBSET.parquet")
+    assert set(written["GITTER_ID_1km"]) == {"A"}
+    assert len(written) == 3
+
+
+def test_manifest_lists_the_conflict_report(tmp_path, monkeypatch):
+    """The manifest names every output file of a run, the report of the sanity stage included."""
+    import json
+
+    from cleancensus import cli
+
+    (tmp_path / "config.toml").write_text(
+        '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n', encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "person_household_conflicts_t.parquet").write_bytes(b"x")
+    monkeypatch.setattr(cli, "run_pipeline", lambda *args, **kwargs: ({}, 0))
+    monkeypatch.setattr("sys.argv", ["cleancensus", "--config", str(tmp_path / "config.toml")])
+    assert cli.main() == 0
+    manifest = json.loads((out / "run_manifest_t.json").read_text(encoding="utf-8"))
+    assert "person_household_conflicts_t.parquet" in manifest["outputs"]
