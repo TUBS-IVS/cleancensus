@@ -1,6 +1,10 @@
 """Yardsticks for the denoised census estimate.
 
-No pipeline step uses these numbers as input; they only measure the result.
+M1 compares with the published average age, which no pipeline step uses.  M2 is a
+consistency check, not independent evidence: the published average household size is
+never an input itself, but it is inhabitants divided by households, and the estimate
+uses both.  M2 shows whether household sizes and inhabitants fit together, not
+whether the result is closer to the truth.
 """
 from __future__ import annotations
 
@@ -25,7 +29,10 @@ def mean_age_error(model_age, census_age, weight) -> float:
 
 
 def household_size_error(persons, households, census_size, census_households) -> float:
-    """Percent error of the household size, weighted by the census households."""
+    """Percent difference to the published household size, weighted by the census households.
+
+    A consistency check (see the module docstring).
+    """
     p, h = _arr(persons), _arr(households)
     s, ch = _arr(census_size), _arr(census_households)
     denom = np.sum(s * ch)
@@ -48,6 +55,8 @@ def calibration_slope(model_age, census_age, weight) -> float:
 
 @dataclass(frozen=True)
 class Yardstick:
+    """M1 (years; all cells and small ones), the consistency check M2 (percent) and the slope."""
+
     m1: float
     m1_small: float
     m2: float

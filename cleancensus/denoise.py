@@ -134,7 +134,7 @@ COUNT_FIELDS = (
 )
 
 # Averages enter as inputs; Durchschnittsalter and DurchschnHHGroesse do not
-# (they are yardsticks), nor do the age-share columns.
+# (yardstick.py compares the result with them), nor do the age-share columns.
 AVERAGE_FIELDS = (
     "AnteilAuslaenderAb18_Auslaenderanteil_ab18",
     "durchschnFlaechejeWohn_Durchschn_Flaeche_je_Wohnung",

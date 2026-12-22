@@ -25,6 +25,9 @@ Dates are the date the run was validated or the version was released.
   [docs/CONFIG.md](docs/CONFIG.md#denoise), files: [docs/DATA.md](docs/DATA.md).
 - **`config_denoise.toml`:** national MiD-trio profile with denoising.
 - **`tools/denoise_check.py`:** acceptance check on the raw tables (exit code 0 if all limits hold).
+  It measures the average age and hidden values; persons per household is a consistency check only.
+- **Traceable runs:** a denoised run keeps its model and report next to the output files, and the run
+  manifest names the parameters. Without the switch the manifest is unchanged.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 

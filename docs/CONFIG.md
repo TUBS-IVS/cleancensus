@@ -119,8 +119,8 @@ not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, 
 An unknown key raises a `ValueError` at config load.
 
 **Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
-`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`. With
-prepared files from `data/inputs/` the ages and household sizes would stay without denoising.
+`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`. The stage
+`denoise` reads the output of `merge`; prepared files from `data/inputs/` are not enough.
 
 **Changed values.** Finished stages are not redone when a value in `[denoise]` changes: a stage
 counts as finished when its files exist in `data/work_denoise/`. Run with `--force` after a

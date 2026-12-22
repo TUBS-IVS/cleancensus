@@ -28,14 +28,23 @@ Wegetagebüchern.
 
 Die bisherige Kennzahl, der Abstand zu den eigenen Zielwerten, belohnt das Anpassen an Rauschen.
 Eine perfekte Bevölkerung hätte gegen ihren eigenen bereinigten Zensus immer noch 16 bis 19 %
-Abweichung, PopulationSim liegt heute bei 23 %. Deshalb messen wir an Zensuswerten, die kein
-Rechenschritt benutzt.
+Abweichung, PopulationSim liegt heute bei 23 %. Deshalb messen wir am veröffentlichten
+Durchschnittsalter, das kein Rechenschritt benutzt (M1), und an versteckten Werten (M3). M2 kommt als
+**Stimmigkeitsprüfung** dazu.
+
+*Berichtigt am 22.12.2026:* Vorher stand hier, kein Rechenschritt benutze die Vergleichswerte von M1
+und M2. Bei M2 gilt das nur für die Spalte selbst, nicht für ihre Bestandteile. Die veröffentlichte
+durchschnittliche Haushaltsgröße ist Einwohner geteilt durch Haushalte, und beide Zahlen sind
+Eingang oder Ziel des Verfahrens. In 47 bis 72 % der Zellen mit 30 bis 200
+Einwohnern stimmt sie bis auf die Rundung genau mit dem Quotienten der veröffentlichten Zahlen
+überein (an den Rohdaten geprüft). M2 zeigt deshalb, ob Größen und Einwohner zusammenpassen, nicht,
+ob wir näher an der Wahrheit sind. Die Rechnung ist unverändert.
 
 | Kürzel | Maßstab | Definition |
 |---|---|---|
 | M1 | Fehler beim Durchschnittsalter je Zelle | Der Zensus veröffentlicht je 100-m-Zelle ein Durchschnittsalter. M1 ist die mit Einwohnern gewichtete mittlere absolute Abweichung zwischen diesem Wert und dem Durchschnittsalter der Zelle in der Bevölkerung oder in den Zielwerten, in Jahren. Ein konstanter Versatz über alle Zellen wird vorher abgezogen. Für die Bevölkerung zählen Zellen mit veröffentlichten Haushalten und höchstens 10 Personen außerhalb von Privathaushalten, für Zielwerte alle Zellen mit Durchschnittsalter. |
 | M1-klein | wie M1 | nur Zellen mit höchstens 10 veröffentlichten Haushalten |
-| M2 | Fehler bei Personen je Haushalt | Abweichung zwischen Personen je Haushalt in der Zelle und der veröffentlichten durchschnittlichen Haushaltsgröße, gewichtet mit den Haushalten, in Prozent. Nur Zellen mit mindestens 15 veröffentlichten Haushalten, weil der veröffentlichte Wert darunter durch die 0/3-Regel verzerrt ist. |
+| M2 | Personen je Haushalt (Stimmigkeitsprüfung, kein unabhängiger Maßstab) | Abweichung zwischen Personen je Haushalt in der Zelle und der veröffentlichten durchschnittlichen Haushaltsgröße, gewichtet mit den Haushalten, in Prozent. Nur Zellen mit mindestens 15 veröffentlichten Haushalten, weil der veröffentlichte Wert darunter durch die 0/3-Regel verzerrt ist. |
 | M3 | Verstecken und vorhersagen | Ein veröffentlichter Wert wird versteckt und aus den übrigen Tabellen vorhergesagt. Sein Rauschen ist davon unabhängig. Mittlerer quadratischer Fehler minus Rauschvarianz (2) ergibt deshalb die Fehlervarianz gegen den **wahren** Wert, an echten Daten und für jede Tabelle einzeln. Gelernt wird auf Zellen außerhalb des Testgebiets. |
 
 ### 2.1 Fertige Bevölkerung mit echten MiD-Haushalten
@@ -43,7 +52,8 @@ Rechenschritt benutzt.
 Archivierter Lauf `prod100_sumo_20261219`, gerechnet auf dem Projektserver, zurück kamen nur
 Kennzahlen. Stadt: 136.612 Haushalte. Umland: zwei Rechtecke nördlich (Raum Gifhorn) und
 südöstlich (Elm, Schöppenstedt, Schöningen) von Braunschweig mit 80.654 Haushalten in
-583 Kilometerquadraten und 29 Teilrechnungen.
+583 Kilometerquadraten und 29 Teilrechnungen. M2 ist auch hier nur die Stimmigkeitsprüfung. In der
+letzten Zeile sinkt es schon deshalb, weil die Einwohnerzahl der Zelle dort selbst Ziel ist.
 
 | Stand | Stadt M1 | M1-klein | M2 | Umland M1 | M1-klein | M2 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -126,7 +136,7 @@ Alle Zahlen stammen aus Wegwerf-Prototypen. Die Skripte liegen lokal unter
 
 **Ziele**
 
-- Z1: Die Maßstäbe M1, M2 und M3 stehen zur Verfügung und werden in jedem Vergleichslauf berichtet.
+- Z1: Die Maßstäbe M1 und M3 und die Stimmigkeitsprüfung M2 stehen zur Verfügung und werden in jedem Vergleichslauf berichtet.
 - Z2: CleanCensus liefert auf Wunsch entrauschte 100-m-Zielwerte in denselben Spalten wie heute.
 - Z3: eqasim-bs hat einen Tausch-Schritt direkt nach PopulationSim.
 - Z4: Ein Vergleichslauf auf dem Server entscheidet nach vorher festgelegter Regel, ob beides
@@ -205,17 +215,18 @@ Vier Bausteine. 1 und 2 liegen in CleanCensus, 3 in eqasim-bs, 4 ist der gemeins
 
 ### 6.1 Baustein 1 · Maßstab
 
-- CleanCensus bekommt ein Modul mit M1 und M2 für eine Zelltabelle (Altersgruppen, Haushaltsgrößen,
+- CleanCensus bekommt ein Modul mit M1 und der Stimmigkeitsprüfung M2 für eine Zelltabelle (Altersgruppen, Haushaltsgrößen,
   Zell-ID) und M3 als Teil der Entrausch-Stufe.
 - Die Spalten `Durchschnittsalter_Durchschnittsalter_100m-Gitter` und
-  `DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter` sind Maßstab. Sie werden nirgends als
-  Eingang verwendet. M3 zeigt, dass das Durchschnittsalter als Eingang bei „unter 18" und „ab 65"
+  `DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter` werden selbst nirgends als Eingang
+  verwendet. Das Durchschnittsalter ist ein unabhängiger Maßstab, die Haushaltsgröße nicht: Ihre
+  Bestandteile, Einwohner und Haushalte, sind Eingang (Abschnitt 2). M3 zeigt, dass das Durchschnittsalter als Eingang bei „unter 18" und „ab 65"
   noch etwas helfen würde (1,07 → 0,97 und 1,28 → 1,17). Darauf verzichten wir, solange wir es als
   Maßstab brauchen.
 - M3 schlägt Alarm, wenn eine Fehlervarianz unter null liegt. Dann teilt das versteckte Feld seine
   Gruppe mit einem Eingangsfeld (Beispiel: Wohnungen und Gebäude bei freistehenden
   Einfamilienhäusern).
-- eqasim-bs berichtet M1 und M2 für die fertige Bevölkerung in der vorhandenen
+- eqasim-bs berichtet M1 und die Stimmigkeitsprüfung M2 für die fertige Bevölkerung in der vorhandenen
   PopulationSim-Validierung, getrennt nach Stadt und Umland, dazu den erwarteten Fehler einer
   perfekten Bevölkerung (Rauschboden) und die Steigung aus Abschnitt 2.1 als Prüfung auf
   Überglättung.
@@ -369,7 +380,7 @@ Muster der bisherigen Leiterläufe (`docs/runs/popsim-ladder-*` in eqasim-bs).
 | 4 | entrauscht (2a und 2b) | an |
 | Zusatz | wie 3, Gewicht der Erwerbstätigen-Vorgabe in PopulationSim gesenkt | an |
 
-Berichtet werden M1, M1-klein, M2, die Steigung, der Fehler aller Vorgabengruppen auf 100 m, 1 km
+Berichtet werden M1, M1-klein, die Stimmigkeitsprüfung M2, die Steigung, der Fehler aller Vorgabengruppen auf 100 m, 1 km
 und Kreis, der Rauschboden und die Rechenzeit, jeweils für Stadt und Umland.
 
 **Ausgangsstand.** Der Lauf startet vom dann aktuellen `main` von eqasim-bs, nach dem Merge von
@@ -381,7 +392,8 @@ neue. Jeder Arm ist ein eigener PopulationSim-Lauf auf den Teilrechnungen der Le
 
 - M1 über alle Teilrechnungen der Leiter zusammen gegenüber Arm 0 um mindestens 20 % sinkt und in
   keiner einzelnen Teilrechnung steigt,
-- M2 über alle Teilrechnungen zusammen sinkt,
+- M2 über alle Teilrechnungen zusammen sinkt (Stimmigkeitsprüfung, kein unabhängiger Beleg für eine
+  bessere Bevölkerung),
 - keine 1-km- oder Kreis-Summe durch den Tausch abweicht,
 - Eigentum/Miete und Gebäudetyp gegen ihre Ziele höchstens das 1,25-Fache von Arm 0 abweichen,
 - die Erwerbstätigen je Altersband (beide Geschlechter) nicht stärker von ihren Zielen abweichen als
@@ -396,7 +408,7 @@ Einwohnerzahl je Zelle besser trifft.
 | Baustein | Fertig, wenn |
 |---|---|
 | 1 | M1 und M2 ergeben für den archivierten Lauf 2,30 Jahre und 6,1 % (Stadt) sowie 4,61 Jahre und 9,7 % (beide Umland-Rechtecke). |
-| 2a | M1 der Zielwerte höchstens 1,25 / 2,80 / 2,55 Jahre (Stadt-Rechteck, Raum Gifhorn, Südosten; heute 1,81 / 3,81 / 3,52). M3: keine negative Fehlervarianz, Restvarianz bei unter 18, 30–49, 50–64, ab 65, den 1- bis 3-Personen-Haushalten und der Haushaltszahl höchstens 1,5, bei 18–29 höchstens 2,0 (dort schließen sich die beiden Alterstabellen gegenseitig aus). In Zellen ohne veröffentlichte Haushalte (mit mindestens einer veröffentlichten Zehnjahresklasse) M1 nicht schlechter als mit dem Rohwert, auf denselben Zellen, **über die Zellen der drei Gebiete zusammen** gerechnet (ein Aufruf des Maßstabs, gleiche Gewichtung mit Einwohnern, ein gemeinsamer Versatz). Die drei Einzelwerte werden immer ausgewiesen; liegt ein Gebiet über dem Rohwert, ist das ein Hinweis, keine verletzte Grenze. Ausgeschaltet byte-gleich. *Geändert nach dem ersten Abnahmelauf am 22.12.2026:* Die ursprüngliche Regel galt je Gebiet und wurde im Südosten um 0,008 Jahre verfehlt (4,54 gegen 4,53, 484 Zellen). Der zufällige Streuanteil der Differenz zweier Schätzungen liegt bei so wenigen Zellen bei etwa 0,28 Jahren. Ein Vergleich zweier Schätzungen je Gebiet ohne Toleranz lässt sich deshalb nicht entscheiden; über alle drei Gebiete zusammen ist die Stichprobe größer. |
+| 2a | M1 der Zielwerte höchstens 1,25 / 2,80 / 2,55 Jahre (Stadt-Rechteck, Raum Gifhorn, Südosten; heute 1,81 / 3,81 / 3,52). M3: keine negative Fehlervarianz, Restvarianz bei unter 18, 30–49, 50–64, ab 65, den 1- bis 3-Personen-Haushalten und der Haushaltszahl höchstens 1,5, bei 18–29 höchstens 2,0 (dort schließen sich die beiden Alterstabellen gegenseitig aus). In Zellen ohne veröffentlichte Haushalte (mit mindestens einer veröffentlichten Zehnjahresklasse) M1 nicht schlechter als mit dem Rohwert, auf denselben Zellen, **über die Zellen der drei Gebiete zusammen** gerechnet (ein Aufruf des Maßstabs, gleiche Gewichtung mit Einwohnern, ein gemeinsamer Versatz). Die drei Einzelwerte werden immer ausgewiesen; liegt ein Gebiet über dem Rohwert, ist das ein Hinweis, keine verletzte Grenze. Ausgeschaltet byte-gleich. *Geändert nach dem ersten Abnahmelauf am 22.12.2026:* Die ursprüngliche Regel galt je Gebiet und wurde im Südosten um 0,008 Jahre verfehlt (4,54 gegen 4,53, 484 Zellen). Der zufällige Streuanteil der Differenz zweier Schätzungen liegt bei so wenigen Zellen bei etwa 0,28 Jahren (Standardabweichung aus einem einmaligen Bootstrap auf den gespeicherten Prototypwerten dieser 484 Zellen; seitdem rechnet `tools/denoise_check.py` die Streuung bei jedem Lauf selbst). Ein Vergleich zweier Schätzungen je Gebiet ohne Toleranz lässt sich deshalb nicht entscheiden; über alle drei Gebiete zusammen ist die Stichprobe größer. *Wiederholung am 22.12.2026, jede Zelle einmal gezählt (Stadt und Südosten überlappen sich):* 1.533 Zellen, Rohwert 5,04, entrauscht 4,72 Jahre, Differenz −0,32 mit Streuung 0,14 (Bootstrap über Zellen, 1.000 Ziehungen, 95 % zwischen −0,60 und −0,06). Im Südosten allein +0,01 mit Streuung 0,22. |
 | 2b | Geschätzte Haushalte in Zellen ohne veröffentlichte Haushalte. Summe der Personen je Kilometerquadrat unverändert. M1 und M2 der übrigen Zellen nicht schlechter als mit 2a. |
 | 3 | Wiederholung auf dem archivierten Lauf mit den Vorgabe-Gewichten: Stadt M1 höchstens 1,70 und M2 höchstens 3,5 %, Umland M1 höchstens 3,40 und M2 höchstens 6,0 %. Die drei Selbstprüfungen halten. Zwei Läufe mit verschiedener Prozesszahl sind gleich. Ausgeschaltet byte-gleich. |
 | 4 | Laufprotokoll mit allen Armen und der Entscheidung nach der Regel. |
@@ -418,7 +430,7 @@ Er prüft die Rechenschritte, nicht die Güte.
 ## 9. Risiken
 
 - **Rauschparameter sind geschätzt.** M3 hängt an der Varianz 2, M1 und M2 nicht. Der Tausch wird
-  nur an M1 und M2 beurteilt.
+  nur an M1 und M2 beurteilt, und nur M1 ist davon unabhängig (Abschnitt 2).
 - **Gemeinsame Gruppen** lassen M3 zu gut aussehen. Dagegen stehen die Ausschlussregel in Schritt 2
   und der Alarm bei negativer Fehlervarianz.
 - **PopulationSim mit entrauschten Zielwerten ist noch nicht gelaufen.** Alle Zahlen zum Tausch

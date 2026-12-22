@@ -301,8 +301,8 @@ rest is floored at 0, because the km values carry noise of their own.
 **2. Features.** All count fields enter as `z = (own − expected) / sqrt(σ² + expected)`.
 Further inputs: the published averages minus those of the km square (clipped at ±60) with
 a missing flag, `log n`, `log(1 + population of the km square)`, 30 × the profile of the
-targets, and a constant. The two published averages, mean age and mean household size,
-are *yardsticks* and never inputs. A target is never an input of its own regression.
+targets, and a constant. The published mean age and mean household size are never inputs,
+because the result is compared with them (see *Acceptance*). A target is never an input of its own regression.
 
 **3. Regressions.** One ridge regression per target and per size class of the cell's
 population (lower edges 3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200), ridge weight
@@ -345,7 +345,13 @@ the same group, and the stage stops with `SharedNoiseError`.
 **Acceptance.** `python -m tools.denoise_check --raw data/raw --out data/outputs/denoise-check`
 runs the whole procedure on the raw tables with a large area left out of learning, then both
 IPF steps in three test areas once with the published and once with the denoised values, and
-scores them with `cleancensus/yardstick.py` (M1 mean-age error, M2 household-size error).
+scores them with `cleancensus/yardstick.py`. M1, the error of the mean age, is independent of the
+estimate, and so are the hidden values. M2, the difference in persons per household, is a consistency
+check without a limit: the published mean household size is inhabitants divided by households, and
+the estimate uses both. M2 shows whether sizes and inhabitants fit together, not whether the estimate
+is closer to the truth. A field with too few hidden values and an area without a score count as
+broken limits. For the cells without published households the tool also gives the chance spread
+of the difference between denoised and published values (bootstrap, information only).
 Its exit code is 0 if all limits hold. The limits and areas are in `tools/denoise_check.py`.
 
 ### Known limits

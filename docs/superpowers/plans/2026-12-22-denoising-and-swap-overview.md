@@ -54,3 +54,6 @@ A und B berühren keine gemeinsamen Dateien und laufen gleichzeitig. Teil E ist 
 - Arme 0 bis 3 und der Zusatzarm auf den Teilrechnungen der bisherigen Leiterläufe, Stand `main` nach dem Merge von PR 855, PR 856 und PR 857 in allen Armen gleich geschaltet.
 - Entscheidungsregel wörtlich aus Abschnitt 6.4 des Entwurfs, vor dem Lauf im Laufprotokoll festgehalten.
 - Arm 4 folgt mit Teil E.
+- Die Validierung in eqasim-bs liest die Zelldatei am Standardpfad. Für die entrauschten Arme muss sie die neue Datei bekommen, sonst vergleicht sie mit den bisherigen Zielwerten.
+- PopulationSim verschiebt Personen aus Zellen ohne Haushalte in Nachbarzellen. Das Tauschziel berücksichtigt sie nicht.
+- Zweiter unabhängiger Maßstab: die Melderegister-Zahlen der Stadt nach statistischen Bezirken (Alter, Haushalte) prüfen, weil M2 dafür ausfällt (Entwurf, Abschnitt 2).

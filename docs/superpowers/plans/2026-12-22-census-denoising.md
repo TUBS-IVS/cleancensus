@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Ausgeschaltet ist jedes Ergebnis byte-gleich mit heute. Vorgabe ist aus.
-- `Durchschnittsalter_Durchschnittsalter` und `DurchschnHHGroesse_Durchschn_Haushaltsgroesse` sind Maßstab und nie Eingang der Schätzung.
+- `Durchschnittsalter_Durchschnittsalter` und `DurchschnHHGroesse_Durchschn_Haushaltsgroesse` sind nie Eingang der Schätzung. Am Durchschnittsalter wird gemessen, die Haushaltsgröße dient nur der Stimmigkeitsprüfung (Entwurf, Abschnitt 2).
 - Ein Zielfeld ist nie sein eigener Eingang.
 - Gleiche Eingaben und gleicher Startwert ergeben dasselbe Ergebnis, unabhängig von der Prozesszahl.
 - Rohspalten in den Ausgabedateien bleiben Rohwerte. Entrauschte Werte wirken nur über `AGE_*`, `M_AGE_*`, `F_AGE_*`, die Haushaltsgrößen und die `_adj`-Haushaltszahlen.
