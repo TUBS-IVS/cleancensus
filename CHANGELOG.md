@@ -19,8 +19,8 @@ Dates are the date the run was validated or the version was released.
   together with `Whg_Gebaeudetyp`. Before, only the dwellings were matched to the 1 km cells, so a
   cell could have apartments but no apartment building in the building table.
 - New test: no `config_*.toml` may harmonize `Whg_Gebaeudetyp` without `Geb_Gebaeudetyp`.
-- Docs: `config_tier1_2.toml` is the full catalog, not the basis of the eqasim-bs file; example
-  "Add one topic to an existing output" in `docs/CONFIG.md`; `docs/DATA.md` explains why zeros in
+- Docs: `config_tier1_2.toml` is a wider scope (9 topics), not the basis of the eqasim-bs file;
+  example "(f) Add one topic to an existing output" in `docs/CONFIG.md`; `docs/DATA.md` explains why zeros in
   non-harmonized topics stay ambiguous.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
