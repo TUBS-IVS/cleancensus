@@ -1,18 +1,26 @@
-"""Census denoising: field registry, noise table, local profile and features.
+"""Census denoising: field registry, noise table, local profile, features, models.
 
 The Zensus 2022 grid counts are published after a small random shift.  This
 module lists the grid fields that take part (the registry), gives the exact
 probability table "published value given true value" of the noise model, and
 turns the published values of a cell into standardised features: the deviation
-from what the surroundings of the cell let one expect.
+from what the surroundings of the cell let one expect.  Linear models then learn
+how each target value follows from all other tables of the same cell.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from math import erf, sqrt
-from typing import Sequence
+from pathlib import Path
+from typing import Iterator, Sequence
 
 import numpy as np
+import pandas as pd
+
+from .logsetup import get_logger
+
+log = get_logger("denoise")
 
 POPULATION = "Einwohner_Bevoelkerungszahl"
 
@@ -317,3 +325,262 @@ def build_features(own: np.ndarray, averages: np.ndarray, parent_averages: np.nd
         + [f"{count_names[c]}_profile_x30" for c in target_columns] + ["constant"]
     )
     return Features(tuple(names), z, expected, scale, pop, target_columns)
+
+
+# Lower edges of the size classes; each class has its own regressions.
+SIZE_CLASS_EDGES = (3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200)
+_BLOCK = 50_000  # cells held as float64 at a time
+
+
+def size_class(pop: np.ndarray) -> np.ndarray:
+    """Size class (0 to 10) of each number of inhabitants; below 3 counts as class 0."""
+    return np.maximum(np.searchsorted(SIZE_CLASS_EDGES, _counts(pop), side="right") - 1, 0)
+
+
+def _blocks(rows: np.ndarray) -> Iterator[np.ndarray]:
+    for start in range(0, len(rows), _BLOCK):
+        yield rows[start:start + _BLOCK]
+
+
+class SharedNoiseError(ValueError):
+    """The prediction knows the noise of the value it was compared with."""
+
+
+def shared_groups(own: np.ndarray, pop: np.ndarray, units: Sequence[str],
+                  targets: Sequence[int], *, min_pop: float = 30, min_value: float = 8,
+                  min_cells: int = 300, min_share: float = 0.05) -> dict[int, tuple[int, ...]]:
+    """Fields that too often count the same group as a target, by target column.
+
+    Two fields that count the same people carry the same published number, noise
+    included, so such a field would hand the target its own noise.  Equal values
+    also occur by chance, about as often as values that differ by one.  What
+    exceeds that is the share of cells in which both count the same group.
+    ``targets`` and the result are column positions of ``own``; targets without
+    such a field do not appear.
+    """
+    own = _counts(np.asarray(own)[np.asarray(pop) >= min_pop])
+    found = {}
+    for target in targets:
+        fields = []
+        for field in range(own.shape[1]):
+            if field == target or units[field] != units[target]:
+                continue
+            both = (own[:, target] >= min_value) & (own[:, field] >= min_value)
+            if np.count_nonzero(both) < min_cells:
+                continue
+            d = own[both, target] - own[both, field]
+            # The difference of two counts peaks at 0: 5 % above its neighbours.
+            by_chance = 1.05 * (np.mean(d == 1) + np.mean(d == -1)) / 2
+            if np.mean(d == 0) - by_chance >= min_share:
+                fields.append(field)
+        if fields:
+            found[int(target)] = tuple(fields)
+    return found
+
+
+@dataclass(frozen=True)
+class LinearModel:
+    """One linear model per size class and target field.
+
+    ``coefficients`` (11, T, F) apply to the F features ``names``; excluded
+    inputs and the target itself have the coefficient 0.  ``error_ratio``
+    (11, T) is the error variance per expected count.  ``excluded`` lists by
+    target the fields that count the same group (see ``shared_groups``).
+    """
+
+    names: tuple[str, ...]
+    targets: tuple[str, ...]
+    coefficients: np.ndarray
+    error_ratio: np.ndarray
+    excluded: dict[str, tuple[str, ...]]
+
+    def save(self, path: str | Path) -> None:
+        pairs = [(target, field) for target, fields in self.excluded.items() for field in fields]
+        with open(path, "wb") as fh:  # an open file keeps numpy from changing the name
+            np.savez(fh, names=np.array(self.names), targets=np.array(self.targets),
+                     coefficients=self.coefficients, error_ratio=self.error_ratio,
+                     excluded=np.array(pairs, dtype=np.str_).reshape(-1, 2))
+
+    @classmethod
+    def load(cls, path: str | Path) -> LinearModel:
+        with np.load(path, allow_pickle=False) as data:
+            excluded: dict[str, tuple[str, ...]] = {}
+            for target, field in data["excluded"].tolist():
+                excluded[target] = excluded.get(target, ()) + (field,)
+            return cls(tuple(data["names"].tolist()), tuple(data["targets"].tolist()),
+                       data["coefficients"], data["error_ratio"], excluded)
+
+
+def _barred_inputs(names: Sequence[str], columns: np.ndarray,
+                   shared: dict[int, tuple[int, ...]]) -> np.ndarray:
+    """Inputs a regression must not use, bool (size classes, targets, features)."""
+    barred = np.zeros((len(SIZE_CLASS_EDGES), len(columns), len(names)), dtype=bool)
+    for j, c in enumerate(columns):
+        barred[:, j, [c, *shared.get(int(c), ())]] = True
+    # In small cells the classes of the two age tables often hold the same people.
+    # shared_groups looks only at larger cells, so the other table is left out here.
+    small = np.array(SIZE_CLASS_EDGES) < 30
+    for table, other in ((TEN_YEAR, FIVE_CLASS), (FIVE_CLASS, TEN_YEAR)):
+        bases = {f.base for f in table}
+        rows = [j for j, c in enumerate(columns) if names[c] in bases]
+        other_bases = {f.base for f in other}
+        inputs = [i for i, name in enumerate(names) if name in other_bases]
+        barred[np.ix_(small, rows, inputs)] = True
+    return barred
+
+
+def _linear_prediction(features: Features, rows: np.ndarray,
+                       coefficients: np.ndarray) -> np.ndarray:
+    """Predicted target values of cells ``rows``, all of one size class."""
+    at = np.ix_(rows, features.target_columns)
+    deviation = features.z[rows].astype(np.float64) @ coefficients.T
+    return np.maximum(features.expected[at] + features.scale[at] * deviation, 0)
+
+
+def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[str],
+        noise: Noise) -> LinearModel:
+    """Learn each target field from all other features, on the cells ``learn`` (bool).
+
+    One ridge regression per size class and target.  ``own`` are the published
+    counts (n, K) and ``units`` their units, in the order of the count fields.
+
+    A size class without learning cells gets the coefficients 0: its prediction
+    is the local profile, and its error ratio is that of the profile (not of the
+    more precise regression) in the nearest class with learning cells.  Without
+    any learning cell the ratio is 1, the variance of a Poisson count.
+    """
+    own, learn = np.asarray(own), np.asarray(learn)
+    n, k = features.expected.shape
+    if own.shape != (n, k) or learn.shape != (n,) or learn.dtype != bool or len(units) != k:
+        raise ValueError(
+            f"fit: expected own ({n}, {k}), a bool mask learn ({n},) and {k} units, "
+            f"got own {own.shape}, learn {learn.dtype} {learn.shape}, {len(units)} units"
+        )
+    names, columns = features.names, features.target_columns
+    # Population 0 takes a cell out of the comparison without copying the rest.
+    shared = shared_groups(own, np.where(learn, features.pop, 0), units, columns)
+    barred = _barred_inputs(names, columns, shared)
+
+    classes = size_class(features.pop)
+    cells = np.bincount(classes[learn], minlength=len(SIZE_CLASS_EDGES))
+    coefficients = np.zeros(barred.shape)
+    error_ratio = np.ones(barred.shape[:2])
+    profile_ratio = np.ones(barred.shape[:2])
+    for b in np.flatnonzero(cells):
+        rows = np.flatnonzero(learn & (classes == b))
+        gram = np.zeros((len(names), len(names)))
+        for block in _blocks(rows):
+            z = features.z[block].astype(np.float64)
+            gram += z.T @ z
+        gram_ridge = gram + (20 + 0.002 * len(rows)) * np.eye(len(names))
+        for j, c in enumerate(columns):
+            use = np.flatnonzero(~barred[b, j])
+            coefficients[b, j, use] = np.linalg.solve(gram_ridge[np.ix_(use, use)], gram[use, c])
+
+        squared, profile_squared, total = np.zeros((3, len(columns)))
+        for block in _blocks(rows):
+            at = np.ix_(block, columns)
+            expected, published = features.expected[at], _counts(own[at])
+            # Noise of the published value itself.  A true 0 (Poisson probability
+            # exp(-expected)) is published without noise.
+            noise_part = noise.variance * (1 - np.exp(-expected))
+            value = _linear_prediction(features, block, coefficients[b])
+            squared += ((value - published) ** 2 - noise_part).sum(axis=0)
+            profile_squared += ((expected - published) ** 2 - noise_part).sum(axis=0)
+            total += expected.sum(axis=0)
+        total = np.maximum(total, 1e-9)
+        error_ratio[b] = np.maximum(squared / total, 0.02)
+        profile_ratio[b] = np.maximum(profile_squared / total, 0.02)
+
+    learned = np.flatnonzero(cells)
+    for b in np.flatnonzero(cells == 0):
+        if len(learned):
+            distance = np.abs(learned - b)
+            error_ratio[b] = profile_ratio[learned[distance == distance.min()]].max(axis=0)
+    excluded = {names[c]: tuple(names[f] for f in fields) for c, fields in shared.items()}
+    log.log(
+        logging.INFO if len(learned) == len(cells) else logging.WARNING,
+        f"learned from {cells.sum():,} cells; {len(learned)} of {len(cells)} size classes "
+        f"have learning cells, the others use the local profile only; "
+        f"fields left out for counting the same group: {excluded or 'none'}",
+    )
+    return LinearModel(names, tuple(names[c] for c in columns), coefficients, error_ratio, excluded)
+
+
+def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndarray]:
+    """Predicted target values and their error variances, both (n, T).
+
+    A published target value has no influence on its own prediction.
+    """
+    columns = features.target_columns
+    if tuple(features.names) != model.names:
+        different = [f"{a} / {b}" for a, b in zip(model.names, features.names) if a != b][:3]
+        raise ValueError(
+            f"predict: the model was learned with other features ({len(model.names)} in the "
+            f"model, {len(features.names)} here; first differences: {different})"
+        )
+    targets = tuple(features.names[c] for c in columns)
+    if targets != model.targets:
+        raise ValueError(f"predict: the model has the target fields {model.targets}, not {targets}")
+
+    classes = size_class(features.pop)
+    value = np.empty((len(classes), len(columns)))
+    profile_only = 0
+    for b in np.unique(classes):
+        rows = np.flatnonzero(classes == b)
+        profile_only += 0 if model.coefficients[b].any() else len(rows)
+        for block in _blocks(rows):
+            value[block] = _linear_prediction(features, block, model.coefficients[b])
+    variance = model.error_ratio[classes] * features.expected[:, columns]
+    if profile_only:
+        log.warning(
+            f"{profile_only:,} of {len(classes):,} cells are in size classes the model "
+            f"has not learned: predicted from the local profile only"
+        )
+    bad = ~(np.isfinite(value) & np.isfinite(variance)).all(axis=1)
+    if bad.any():
+        raise ValueError(f"predict: {bad.sum():,} cells have features that are not finite")
+    return value, variance
+
+
+def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.ndarray,
+                       pop: np.ndarray, noise: Noise, *,
+                       fields: Sequence[str] = tuple(t.base for t in TARGETS)) -> pd.DataFrame:
+    """Error variance of predictions, measured against published values they never saw.
+
+    All arrays are (n, T) over the target ``fields``, ``pop`` is (n,).  The
+    noise of a hidden value is independent of its prediction, so the mean
+    squared difference is the error variance plus the noise variance.
+    ``remaining_variance`` is what is left once the published value is combined
+    with the prediction.  Uses cells with at least 30 inhabitants and an
+    expected count of at least 8.
+
+    Raises SharedNoiseError if an error variance from 150 cells or more is
+    negative: then the prediction follows the noise of the hidden value.
+    """
+    prediction, own, expected = np.asarray(prediction), np.asarray(own), np.asarray(expected)
+    pop = np.asarray(pop)
+    shape = (len(pop), len(fields))
+    if not prediction.shape == own.shape == expected.shape == shape:
+        raise ValueError(
+            f"hidden_value_error: expected the shape {shape} (cells, fields), got prediction "
+            f"{prediction.shape}, own {own.shape}, expected {expected.shape}"
+        )
+    nv = noise.variance
+    rows = []
+    for j, field in enumerate(fields):
+        q = (pop >= 30) & (expected[:, j] >= 8)
+        n = int(np.count_nonzero(q))
+        v = np.mean((prediction[q, j] - _counts(own[q, j])) ** 2) - nv if n else np.nan
+        # A variance estimated from few cells can fall below 0.
+        remaining = max(v, 0.0) * nv / (max(v, 0.0) + nv) if n else np.nan
+        rows.append((field, n, v, remaining))
+    table = pd.DataFrame(rows, columns=["field", "n", "error_variance", "remaining_variance"])
+    alarm = table[(table["n"] >= 150) & (table["error_variance"] < 0)]
+    if len(alarm):
+        found = ", ".join(f"{r.field} ({r.error_variance:.2f}, n={r.n})" for r in alarm.itertuples())
+        raise SharedNoiseError(
+            f"negative error variance: the prediction follows the noise of the hidden value, "
+            f"so an input counts the same group: {found}"
+        )
+    return table
