@@ -34,6 +34,7 @@ from cleancensus.denoise import (
     mix_small_cells,
     predict,
     published_given_true,
+    same_group,
     shared_groups,
     size_class,
 )
@@ -282,28 +283,140 @@ def test_prediction_ignores_the_own_value(fitted):
     np.testing.assert_array_equal(a[:, 0], b[:, 0])
 
 
-def test_shared_groups_needs_the_same_unit():
+def test_shared_groups_compares_linked_units_and_keeps_persons_apart():
     rng = np.random.default_rng(0); n = 4000
     a = rng.integers(8, 30, n).astype(float); b = a + rng.integers(-5, 6, n); same = rng.random(n) < 0.2
     b[same] = a[same]; own = np.column_stack([a, np.maximum(b, 8)]); pop = np.full(n, 60.0)
-    assert shared_groups(own, pop, ("households", "households"), (0,)) == {0: (1,)}
-    assert shared_groups(own, pop, ("households", "families"), (0,)) == {}
+    linked = ("households", "families", "buildings", "dwellings")
+    for unit in linked:
+        for other in linked:
+            assert shared_groups(own, pop, (unit, other), (0,), Noise()) == {0: (1,)}
+        assert shared_groups(own, pop, (unit, "persons"), (0, 1), Noise()) == {}
+    assert shared_groups(own, pop, ("persons", "persons"), (0,), Noise()) == {0: (1,)}
 
 
-def test_shared_groups_follows_the_written_out_rule():
-    # 1000 cells: d = 0 in 300, +1 in 200, -1 in 100, else 5
-    d = np.repeat([0, 1, -1, 5], [300, 200, 100, 400])
-    own = np.column_stack([np.full(1000, 20.0), 20.0 - d])
-    pop = np.full(1000, 30.0)
-    share = 0.3 - 1.05 * (0.2 + 0.1) / 2
-    args = (own, pop, ("persons", "persons"), (0, 1))
-    assert shared_groups(*args, min_share=share - 1e-9) == {0: (1,), 1: (0,)}
-    assert shared_groups(*args, min_share=share + 1e-9) == {}
-    assert shared_groups(*args, min_cells=1000) != {} and shared_groups(*args, min_cells=1001) == {}
-    assert shared_groups(own, pop - 1, *args[2:]) == {}  # below 30 inhabitants
-    # cells where one value is below 8 or unpublished do not count
-    own[:600, 1] = np.repeat([7.0, np.nan], 300)
-    assert shared_groups(own, *args[1:], min_cells=401) == {}
+def _chain(n=6000):
+    """Four fields of which only neighbours share a group: 0 with 1, 1 with 2, 2 with 3."""
+    own = np.random.default_rng(1).integers(8, 60, (n, 4)).astype(float)
+    for i in range(3):
+        rows = slice(i * n // 5, (i + 1) * n // 5)
+        own[rows, i + 1] = own[rows, i]
+    return own, np.full(n, 60.0)
+
+
+def test_shared_groups_goes_one_step_beyond_the_direct_fields():
+    own, pop = _chain()
+    units = ("households", "buildings", "dwellings", "families")
+    # field 2 carries the noise of the excluded field 1; field 3 would need a second step
+    assert shared_groups(own, pop, units, (0,), Noise()) == {0: (1, 2)}
+    assert shared_groups(own, pop, units, (0, 1, 2, 3), Noise()) == {
+        0: (1, 2), 1: (0, 2, 3), 2: (0, 1, 3), 3: (1, 2)}
+    # the step stays among the linked units, and without a direct field there is none
+    assert shared_groups(own, pop, ("households", "buildings", "persons", "families"), (0,), Noise()) == {0: (1,)}
+    assert shared_groups(own, pop, ("households", "persons", "persons", "families"), (0,), Noise()) == {}
+
+
+def test_shared_groups_takes_no_step_for_persons():
+    own, pop = _chain()
+    assert shared_groups(own, pop, ("persons",) * 4, (0, 1), Noise()) == {0: (1,), 1: (0, 2)}
+
+
+def test_shared_groups_needs_300_cells_in_both_steps():
+    own, pop = _chain()
+    own = own[:, :3]
+    units = ("households", "buildings", "dwellings")
+    first, second = own.copy(), own.copy()
+    # cells 0..1199 share fields 0 and 1, cells 1200..2399 fields 1 and 2
+    first[300:, 0] = 7
+    second[:1200, 2] = 7; second[1500:, 2] = 7
+    assert shared_groups(first, pop, units, (0,), Noise()) == {0: (1, 2)}
+    assert shared_groups(second, pop, units, (0,), Noise()) == {0: (1, 2)}
+    first[0, 0] = 7; second[1200, 2] = 7  # 299 cells are left
+    assert shared_groups(first, pop, units, (0,), Noise()) == {}
+    assert shared_groups(second, pop, units, (0,), Noise()) == {0: (1,)}
+
+
+def _pairs(*groups):
+    """Two columns of values from groups of (value, value, number of cells)."""
+    x, y, cells = np.array(groups).T
+    return np.repeat(x, cells).astype(float), np.repeat(y, cells).astype(float)
+
+
+def test_same_group_follows_the_written_out_formula():
+    x, y = _pairs((8, 8, 40), (20, 20, 300), (8, 9, 20), (9, 8, 10), (20, 21, 100), (21, 20, 35),
+                  (8, 10, 28), (22, 20, 100), (20, 25, 400))
+    # from the mean 8.5 on: the pairs (8, 8) are left out and the pairs (8, 9) count half
+    n0, n1, n2, total = 300, (135 + 30 / 2) / 2, 128 / 2, 1033 - 40 - 30 / 2
+    c = (n1 / n2) ** (1 / 3)
+    assert 1 < c < 1.133
+    result = same_group(x, y, Noise())
+    assert result.share == pytest.approx((n0 - c * n1) / total)
+    assert result.error == pytest.approx(np.sqrt(n0 + c**2 * n1 / 2) / total)
+    assert result.found and same_group(y, x, Noise()) == result
+    assert not same_group(x, y, Noise(), min_share=result.share + 1e-9).found
+    assert not same_group(x, y, Noise(), min_errors=result.share / result.error + 1e-9).found
+    # smaller and unpublished values do not count, and neither edge is fixed at 8
+    small = np.array([7.0, 7.0, 0.0]), np.array([7.0, 9.0, 30.0])
+    assert same_group(np.r_[x, small[0]], np.r_[y, small[1]], Noise()) == result
+    assert same_group(x + 3, y + 3, Noise(), min_value=11) == result
+
+
+def test_chance_level_is_bounded_by_the_noise_model():
+    # n1 = 100; the equal pairs by chance are at least n1 and at most K0 / K1 times n1
+    def by_chance(pairs_two_apart, noise=Noise()):
+        x, y = _pairs((20, 20, 400), (20, 21, 200), (20, 22, pairs_two_apart), (20, 30, 300))
+        return (400 - same_group(x, y, noise).share * len(x)) / 100
+
+    assert by_chance(400) == pytest.approx(1)
+    rng = np.random.default_rng(0)
+    for noise in (Noise(), Noise(sd=0.9), Noise(sd=3, max_shift=2)):
+        shift = np.clip(np.rint(rng.normal(0, noise.sd, (2_000_000, 2))), -noise.max_shift, noise.max_shift)
+        d = np.abs(shift[:, 0] - shift[:, 1])
+        highest = np.mean(d == 0) / (np.mean(d == 1) / 2)
+        for pairs_two_apart in (0, 10):
+            assert by_chance(pairs_two_apart, noise) == pytest.approx(highest, rel=0.01)
+    assert by_chance(0) == pytest.approx(1.133, abs=0.001)
+
+
+def test_same_group_without_neighbouring_values():
+    x, y = _pairs((8, 8, 100), (20, 20, 300))
+    for noise in (Noise(), Noise(max_shift=0)):  # without any shift no difference of 1 is due to noise
+        assert same_group(x, y, noise) == (1.0, pytest.approx(300**-0.5), True)
+    # nothing can be said about equal values at the lower edge alone, or about too few cells
+    assert same_group(*_pairs((8, 8, 400)), Noise()) is None
+    assert same_group(x[:299], y[:299], Noise()) is None and same_group(x[:0], y[:0], Noise()) is None
+
+
+def test_steeply_falling_independent_counts_are_not_the_same_group():
+    # Independent counts that fall by a third per step pile up at equal small values.
+    # True counts below 4 are never published as 8 or more.
+    rng = np.random.default_rng(3)
+    own = _publish(rng, 3 + rng.geometric(0.37, (150_000, 2)))
+    result = same_group(own[:, 0], own[:, 1], Noise())
+    assert abs(result.share) < 0.03 and not result.found
+    assert shared_groups(own, np.full(len(own), 60.0), ("households", "buildings"), (0, 1), Noise()) == {}
+
+
+def test_share_of_identical_groups_is_recovered():
+    rng = np.random.default_rng(4); n = 40_000
+    own = _publish(rng, rng.poisson(30, (n, 2)))
+    same = rng.random(n) < 0.2
+    own[same, 1] = own[same, 0]
+    assert same_group(own[:, 0], own[:, 1], Noise()).share == pytest.approx(0.2, abs=0.015)
+
+
+def test_a_share_needs_three_standard_errors():
+    x, y = _pairs((20, 20, 40), (20, 21, 40), (20, 22, 40), (20, 30, 180))
+    few, many = same_group(x, y, Noise()), same_group(np.tile(x, 10), np.tile(y, 10), Noise())
+    assert few.share == many.share == pytest.approx(20 / 300)
+    assert not few.found and many.found
+
+
+def test_shared_groups_looks_only_at_large_cells():
+    own, pop = _chain()
+    units = ("persons",) * 4
+    assert shared_groups(own, np.full(len(own), 30.0), units, (0,), Noise()) == {0: (1,)}
+    assert shared_groups(own, np.full(len(own), 29.0), units, (0,), Noise()) == {}
 
 
 def test_negative_error_variance_is_an_alarm():
@@ -426,6 +539,34 @@ def test_alarm_when_a_shared_field_is_an_input(cells):
     with pytest.raises(SharedNoiseError, match="first"):
         hidden_value_error(value[new][:, :1], twin["own"][new][:, :1], f.expected[new][:, :1], f.pop[new],
                            Noise(), fields=("first",))
+
+
+def test_building_field_with_the_noise_of_the_household_total_does_not_leak(cells, monkeypatch):
+    # In half of the cells every building holds one household: there the buildings (field 5)
+    # are the same group as the households (field 3) and carry the same published value.
+    f, n = cells["features"], len(cells["own"])
+    same = np.random.default_rng(7).random(n) < 0.5
+
+    def published(shift):
+        """The cells with ``shift`` more noise on the household total of the shared groups."""
+        own = cells["own"].copy()
+        own[same, 3] += shift
+        own[same, 5] = own[same, 3]
+        features = build_features(
+            own=own, averages=np.zeros((n, 1)), parent_averages=np.zeros((n, 1)), pop=f.pop,
+            profile=f.expected / f.pop[:, None], parent_pop_of_cell=np.full(n, 900.0), noise=Noise(),
+            targets=(0, 2, 3))
+        return {**cells, "own": own, "features": features}
+
+    def noise_followed(model):
+        """Part of the additional noise that the predicted household total repeats."""
+        low, high = (predict(model, published(shift)["features"])[0][:, 2] for shift in (0, 2))
+        return np.mean((high - low)[same & (f.pop >= 30)]) / 2
+
+    with_rule = _fit(published(0))
+    assert with_rule.excluded == {"count_3": ("count_5",)} and noise_followed(with_rule) == 0
+    monkeypatch.setattr(denoise, "shared_groups", lambda *args, **kwargs: {})
+    assert noise_followed(_fit(published(0))) > 0.2
 
 
 def test_other_age_table_is_excluded_in_small_cells():

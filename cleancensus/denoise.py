@@ -11,9 +11,10 @@ how each target value follows from all other tables of the same cell, and
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from math import erf, sqrt
 from pathlib import Path
-from typing import Iterator, Sequence
+from typing import Iterator, NamedTuple, Sequence
 
 import numpy as np
 import pandas as pd
@@ -167,6 +168,16 @@ def _norm_cdf(x: float) -> float:
     return 0.5 * (1.0 + erf(x / sqrt(2.0)))
 
 
+def _shift_probabilities(noise: Noise) -> np.ndarray:
+    """P(shift) for the shifts -max_shift..max_shift of a true count from 3 on."""
+    m = noise.max_shift
+    cdf = [_norm_cdf((k + 0.5) / noise.sd) for k in range(-m - 1, m + 1)]
+    probabilities = np.diff(cdf)
+    probabilities[0] += cdf[0]  # the clipped tails go to the end shifts
+    probabilities[-1] += 1.0 - cdf[-1]
+    return probabilities
+
+
 def published_given_true(noise: Noise) -> np.ndarray:
     """P(published | true), shape (gauss_from, grid_max + 1): row published, column true.
 
@@ -174,19 +185,15 @@ def published_given_true(noise: Noise) -> np.ndarray:
     2/3, else 0.  From true 3 the shift is round(N(0, sd)) clipped to
     +-max_shift, and a result below 3 appears as 3.
     """
-    m = noise.max_shift
-    cdf = [_norm_cdf((k + 0.5) / noise.sd) for k in range(-m - 1, m + 1)]
-    # P(k) for k = -m..m; the clipped tails go to the end shifts.
-    p_shift = {k: cdf[k + m + 1] - cdf[k + m] for k in range(-m, m + 1)}
-    p_shift[-m] += cdf[0]
-    p_shift[m] += 1.0 - cdf[-1]
+    shifts = range(-noise.max_shift, noise.max_shift + 1)
+    p_shift = _shift_probabilities(noise)
 
     table = np.zeros((noise.gauss_from, noise.grid_max + 1))
     table[0, 0] = 1.0
     table[0, 1], table[3, 1] = 2 / 3, 1 / 3
     table[0, 2], table[3, 2] = 1 / 3, 2 / 3
     for true in range(3, noise.grid_max + 1):
-        for k, p in p_shift.items():
+        for k, p in zip(shifts, p_shift):
             pub = max(true + k, 3)
             if pub < noise.gauss_from:
                 table[pub, true] += p
@@ -347,37 +354,111 @@ class SharedNoiseError(ValueError):
     """The prediction knows the noise of the value it was compared with."""
 
 
-def shared_groups(own: np.ndarray, pop: np.ndarray, units: Sequence[str],
-                  targets: Sequence[int], *, min_pop: float = 30, min_value: float = 8,
-                  min_cells: int = 300, min_share: float = 0.05) -> dict[int, tuple[int, ...]]:
-    """Fields that too often count the same group as a target, by target column.
+class SameGroup(NamedTuple):
+    """Share of cells in which two fields count the same group (see ``same_group``)."""
 
-    Two fields that count the same people carry the same published number, noise
-    included, so such a field would hand the target its own noise.  Equal values
-    also occur by chance, about as often as values that differ by one.  What
-    exceeds that is the share of cells in which both count the same group.
-    Only fields of the same unit are compared, although households, dwellings and
-    buildings can be the same group too (docs/METHOD.md, Known limits).
-    ``targets`` and the result are column positions of ``own``; targets without
-    such a field do not appear.
+    share: float
+    error: float  # standard error of the share
+    found: bool  # the share is large enough and beyond chance
+
+
+@cache
+def _highest_peak(noise: Noise) -> float:
+    """How much more often than 1 two values with independent noise can differ by 0."""
+    p = _shift_probabilities(noise)
+    by_one = float(p[1:] @ p[:-1])
+    return float(p @ p) / by_one if by_one else np.inf
+
+
+def same_group(x: np.ndarray, y: np.ndarray, noise: Noise, *, min_value: int = 8,
+               min_cells: int = 300, min_share: float = 0.05,
+               min_errors: float = 3) -> SameGroup | None:
+    """In how many cells the published counts ``x`` and ``y`` count the same group.
+
+    Only cells in which both are at least ``min_value`` are used.  The same group
+    has the same published number, but equal numbers also occur by chance, and
+    more often than numbers that differ by one: differences peak at 0.  For a peak
+    of normal shape ln(p0 / p1) is a third of ln(p1 / p2), where p0, p1 and p2 are
+    the frequencies of the differences 0, 1 and 2, the latter two per sign.  So
+    the frequency of the differences 1 and 2 gives the chance level at 0.  It is
+    at least p1, and at most what independent noise allows.
+
+    The frequencies have to cover the same range of the mean of both values.
+    Equal pairs start at the mean ``min_value``, pairs that differ by one half a
+    step higher.  Where counts get rare quickly this alone would look like a
+    shared group.  Everything therefore starts at ``min_value`` + 0.5: equal
+    pairs at ``min_value`` are left out, and pairs that differ by one and start
+    there count half.
+
+    The standard error takes the ratio of chance level and p1 as known.  Returns
+    None if nothing can be said: fewer than ``min_cells`` cells, or only equal
+    pairs at ``min_value``.
     """
-    own = _counts(np.asarray(own)[np.asarray(pop) >= min_pop])
+    lower = np.minimum(x, y)
+    both = lower >= min_value
+    cells = np.count_nonzero(both)
+    if cells < min_cells:
+        return None
+    difference, edge = np.abs(x[both] - y[both]), lower[both] == min_value
+    equal, by_one = difference == 0, difference == 1
+    equal_edge = np.count_nonzero(equal & edge)
+    by_one_edge = np.count_nonzero(by_one & edge) / 2
+    total = cells - equal_edge - by_one_edge
+    if not total:
+        return None
+    n0 = np.count_nonzero(equal) - equal_edge
+    n1 = (np.count_nonzero(by_one) - by_one_edge) / 2
+    n2 = np.count_nonzero(difference == 2) / 2
+
+    peak = 1.0  # chance level relative to n1; without n1 there is none
+    if n1:
+        peak = min(max((n1 / n2) ** (1 / 3) if n2 else np.inf, 1.0), _highest_peak(noise))
+    share = float((n0 - peak * n1) / total)
+    error = float(np.sqrt(n0 + peak**2 * n1 / 2) / total)
+    return SameGroup(share, error, share >= min_share and share >= min_errors * error)
+
+
+SHARED_GROUPS_MIN_POP = 30  # smaller cells are not used to look for shared groups
+
+# One household can be one family in one dwelling in one building, so fields of these
+# units can count the same group.  Persons are compared only with persons.
+_LINKED_UNITS = frozenset({"households", "families", "buildings", "dwellings"})
+
+
+def shared_groups(own: np.ndarray, pop: np.ndarray, units: Sequence[str],
+                  targets: Sequence[int], noise: Noise) -> dict[int, tuple[int, ...]]:
+    """Fields that too often carry the noise of a target, by target column.
+
+    Two fields that count the same group carry the same published number, noise
+    included, so such a field would hand the target its own noise.  ``same_group``
+    decides from the cells with at least 30 inhabitants.
+
+    Households, families, buildings and dwellings are compared with each other,
+    persons only with persons.  A target of the linked units also loses the
+    fields that share a group with one of its own shared fields.  This is one
+    step and is not repeated.
+
+    ``targets`` and the result are column positions of ``own``; targets without
+    a shared field of their own do not appear.
+    """
+    own = _counts(np.asarray(own)[np.asarray(pop) >= SHARED_GROUPS_MIN_POP])
+    linked = np.array([unit in _LINKED_UNITS for unit in units])
+
+    @cache
+    def sharing(of: int) -> frozenset[int]:
+        """Fields that share a group with field ``of`` often enough."""
+        comparable = linked if linked[of] else np.array([u == units[of] for u in units])
+        results = {int(field): same_group(own[:, of], own[:, field], noise)
+                   for field in np.flatnonzero(comparable) if field != of}
+        return frozenset(field for field, result in results.items() if result and result.found)
+
     found = {}
-    for target in targets:
-        fields = []
-        for field in range(own.shape[1]):
-            if field == target or units[field] != units[target]:
-                continue
-            both = (own[:, target] >= min_value) & (own[:, field] >= min_value)
-            if np.count_nonzero(both) < min_cells:
-                continue
-            d = own[both, target] - own[both, field]
-            # The difference of two counts peaks at 0: 5 % above its neighbours.
-            by_chance = 1.05 * (np.mean(d == 1) + np.mean(d == -1)) / 2
-            if np.mean(d == 0) - by_chance >= min_share:
-                fields.append(field)
+    for target in map(int, targets):
+        fields = direct = sharing(target)
+        if linked[target]:
+            fields = direct.union(*(sharing(field) for field in direct)) - {target}
         if fields:
-            found[int(target)] = tuple(fields)
+            found[target] = tuple(sorted(fields))
     return found
 
 
@@ -388,7 +469,7 @@ class LinearModel:
     ``coefficients`` (11, T, F) apply to the F features ``names``; excluded
     inputs and the target itself have the coefficient 0.  ``error_ratio``
     (11, T) is the error variance per expected count.  ``excluded`` lists by
-    target the fields that count the same group (see ``shared_groups``).
+    target the fields that can carry its noise (see ``shared_groups``).
     ``size_class_edges`` and ``noise_variance`` are those the model was learned
     with.  ``predict`` checks the edges; it does not know the noise model, so
     whoever loads a model has to compare the noise variance.
@@ -474,7 +555,7 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
         )
     names, columns = features.names, features.target_columns
     # Population 0 takes a cell out of the comparison without copying the rest.
-    shared = shared_groups(own, np.where(learn, features.pop, 0), units, columns)
+    shared = shared_groups(own, np.where(learn, features.pop, 0), units, columns, noise)
     barred = _barred_inputs(names, columns, shared)
 
     classes = size_class(features.pop)
@@ -515,9 +596,11 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
             distance = np.abs(learned - b)
             error_ratio[b] = profile_ratio[learned[distance == distance.min()]].max(axis=0)
     excluded = {names[c]: tuple(names[f] for f in fields) for c, fields in shared.items()}
+    # The names are in ``excluded`` and in the report; for some targets there are many.
+    left_out = ", ".join(f"{target} ({len(fields)})" for target, fields in excluded.items())
     log.info(
         f"learned from {cells.sum():,} cells; "
-        f"fields left out for counting the same group: {excluded or 'none'}"
+        f"number of fields left out for counting the same group: {left_out or 'none'}"
     )
     if len(not_learned):
         log.warning(

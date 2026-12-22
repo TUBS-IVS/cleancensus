@@ -44,6 +44,7 @@ from cleancensus.denoise import (  # noqa: E402
     FIVE_CLASS,
     HOUSEHOLDS,
     POPULATION,
+    SHARED_GROUPS_MIN_POP,
     SIZES,
     TEN_YEAR,
     YARDSTICK_BASES,
@@ -51,6 +52,7 @@ from cleancensus.denoise import (  # noqa: E402
     SharedNoiseError,
     column,
     denoise_cells,
+    same_group,
 )
 from cleancensus.destatis_csv import DESTATIS_TABLES, build_col_name, read_destatis_zip  # noqa: E402
 from cleancensus.harmonization import (  # noqa: E402
@@ -209,6 +211,27 @@ def bootstrap_difference(raw: pd.DataFrame, denoised: pd.DataFrame, *,
         result = {"difference": difference(np.arange(n)), "sd": float(drawn.std(ddof=1)),
                   "low": float(low), "high": float(high)}
     return {**result, "cells": n, "draws": draws}
+
+
+def impossible_pairs(cells: pd.DataFrame, noise: Noise) -> dict:
+    """The rule for shared groups on pairs that cannot share one, over all large cells.
+
+    An age group counts persons; families, buildings and dwellings are never the same
+    group.  So the mean share should be about 0, and a hit is a false alarm of the rule.
+    """
+    rows = np.flatnonzero(cells[column(POPULATION, "100m")].to_numpy() >= SHARED_GROUPS_MIN_POP)
+
+    def values(field):
+        return np.nan_to_num(cells[column(field.base, "100m")].to_numpy()[rows])
+
+    ages = [values(f) for f in (*TEN_YEAR, *FIVE_CLASS)]
+    results = []
+    for field in COUNT_FIELDS:
+        if field.unit in ("families", "buildings", "dwellings"):
+            other = values(field)
+            results += [r for r in (same_group(age, other, noise) for age in ages) if r]
+    return {"pairs": len(results), "hits": sum(r.found for r in results),
+            "mean_share": float(np.mean([r.share for r in results])) if results else None}
 
 
 # ---------------------------------------------------------------------------
@@ -590,9 +613,10 @@ def run(raw: Path, out: Path) -> int:
     national = load_national_single_years(raw / "national_age_vector.csv").to_numpy(float)
 
     d = DenoiseConfig()
+    noise = Noise(sd=d.noise_sd, max_shift=d.noise_max_shift)
     try:
         result = denoise_cells(
-            cells, parents, Noise(sd=d.noise_sd, max_shift=d.noise_max_shift),
+            cells, parents, noise,
             learn_share=d.learn_share, seed=d.seed,
             exclude_from_learning=np.asarray(in_box(x, y, EXCLUDED_AREA)))
     except SharedNoiseError as error:
@@ -623,6 +647,10 @@ def run(raw: Path, out: Path) -> int:
     _say(f"== fields left out for counting the same group: {len(pairs)} pair(s)")
     for target, field in pairs:
         _say(f"   {target}  <-  {field}")
+    control = impossible_pairs(cells, noise)
+    share = "n/a" if control["mean_share"] is None else f"{100 * control['mean_share']:.2f} %"
+    _say(f"   control on {control['pairs']:,} impossible pairs (age groups against families, "
+         f"buildings, dwellings; information only): {control['hits']} hits, mean share {share}")
 
     # Cells without published households: judged over all boxes together, because for a few
     # hundred cells the difference of two estimates is dominated by chance (design, section 7).
@@ -658,7 +686,7 @@ def run(raw: Path, out: Path) -> int:
         "boxes": boxes, "without_households_pooled": pooled,
         "without_households_bootstrap": bootstrap, "notes": notes,
         "remaining_variance": result.report["hidden_values"],
-        "excluded_pairs": pairs, "cells": result.report["cells"],
+        "excluded_pairs": pairs, "impossible_pairs": control, "cells": result.report["cells"],
         "limits": {"m1": M1_LIMITS, "remaining": {k: v[1] for k, v in REMAINING_LIMITS.items()}},
         "broken": broken, "runtime_s": round(runtime), "peak_memory_gb": round(peak, 1),
         "denoise": asdict(d),

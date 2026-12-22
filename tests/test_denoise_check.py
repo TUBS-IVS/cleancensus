@@ -146,6 +146,30 @@ def test_limits_cover_the_cells_the_brief_lists():
     assert {base for base, _ in dc.REMAINING_LIMITS.values() if base != dc.HOUSEHOLDS.base} <= bases
 
 
+def test_impossible_pairs_are_a_control_of_the_shared_group_rule():
+    from cleancensus.denoise import COUNT_FIELDS, POPULATION, Noise
+
+    rng = np.random.default_rng(2)
+    cells = pd.DataFrame({column(f.base, "100m"): rng.poisson(30, 1200).astype(np.float32)
+                          for f in COUNT_FIELDS})
+    cells[column(POPULATION, "100m")] = 30.0
+    others = [f for f in COUNT_FIELDS if f.unit in ("families", "buildings", "dwellings")]
+
+    clean = dc.impossible_pairs(cells, Noise())
+    assert clean["pairs"] == 14 * len(others) and clean["hits"] == 0 and abs(clean["mean_share"]) < 0.01
+
+    # a hit is what the rule itself would call the same group; households do not take part
+    ages = column(TEN_YEAR[0].base, "100m")
+    cells[column(others[0].base, "100m")] = cells[column(SIZES[0].base, "100m")] = cells[ages]
+    cells.loc[:949, column(others[1].base, "100m")] = np.nan  # 250 cells are too few
+    changed = dc.impossible_pairs(cells, Noise())
+    assert changed["pairs"] == clean["pairs"] - 14 and changed["hits"] == 1
+    assert changed["mean_share"] == pytest.approx(1 / changed["pairs"], abs=0.01)
+
+    cells[column(POPULATION, "100m")] = 29.0
+    assert dc.impossible_pairs(cells, Noise()) == {"pairs": 0, "hits": 0, "mean_share": None}
+
+
 def test_parent_single_years_meet_the_published_classes():
     nat = np.arange(1, 102, dtype=float)[::-1] ** 1.5
     ten = [column(f.base, "1km") for f in TEN_YEAR]
