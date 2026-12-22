@@ -20,10 +20,6 @@ VG250_MEMBER = "vg250_01-01.utm32s.gpkg.ebenen/vg250_ebenen_0101/DE_VG250.gpkg"
 BBSR = "raumgliederungen-referenzen-2022.xlsx"
 GPKG = b"SQLite format 3\x00" + b"\x00" * 64
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("unzip") is None,
-    reason="needs bash and unzip")
-
 FAKE_CURL = r'''#!/usr/bin/env bash
 out=""; url=""
 while [[ $# -gt 0 ]]; do
@@ -55,6 +51,9 @@ def _zip(path: Path, members: dict[str, bytes]) -> None:
 @pytest.fixture()
 def env(tmp_path):
     """Fixture server with valid files for every source, an empty raw dir, stub curl."""
+    # This fixture is also imported by the restart advice tests.
+    if shutil.which("bash") is None or shutil.which("unzip") is None:
+        pytest.skip("needs bash and unzip")
     # Never let a test write into the repository's data/raw.
     assert 'CLEANCENSUS_RAW_DIR' in SCRIPT.read_text(encoding="utf-8"), \
         "download_raw_data.sh must honour CLEANCENSUS_RAW_DIR"
@@ -66,16 +65,16 @@ def env(tmp_path):
     _zip(served / VG250_ZIP, {VG250_MEMBER: GPKG})
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "curl").write_text(FAKE_CURL)
+    (bin_dir / "curl").write_text(FAKE_CURL, encoding="utf-8", newline="\n")
     (bin_dir / "curl").chmod(0o755)
     raw = tmp_path / "raw"
     environ = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-               "CLEANCENSUS_RAW_DIR": str(raw), "FAKE_CURL_DIR": str(served)}
+               "CLEANCENSUS_RAW_DIR": raw.as_posix(), "FAKE_CURL_DIR": served.as_posix()}
     return served, raw, environ
 
 
 def _run(environ, *args):
-    p = subprocess.run(["bash", str(SCRIPT), *args], env=environ, capture_output=True,
+    p = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), *args], env=environ, capture_output=True,
                        text=True, timeout=120)
     return p.returncode, p.stdout + p.stderr
 

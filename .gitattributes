@@ -3,3 +3,4 @@
 *.pickle binary
 *.png binary
 *.ipynb -diff
+*.sh text eol=lf

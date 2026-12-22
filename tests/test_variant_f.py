@@ -163,9 +163,17 @@ def test_targeted_pairs_find_a_complement_among_unrelated_sizes():
     assert not len(a)
 
 
-def test_archive_rejects_lost_comparator_row():
+def test_archive_rejects_lost_comparator_row(tmp_path, monkeypatch):
+    from tools import variant_e_pilot
     from tools.variant_f_pilot import verify_previous
-    from tools.variant_e_pilot import old_metrics
-    original = old_metrics("metrics.csv")
+
+    monkeypatch.setattr(variant_e_pilot, "ARCHIVE", tmp_path)
+    (tmp_path / "protected").mkdir()
+    metrics = pd.DataFrame({"arm": ["A", "B", "D"], "abs_error": [4, 3, 2]})
+    metrics.to_csv(tmp_path / "metrics.csv", index=False)
+    metrics.to_csv(tmp_path / "protected" / "metrics.csv", index=False)
+    original = variant_e_pilot.old_metrics("metrics.csv")
+    assert original.arm.tolist() == ["A", "B", "D", "B_protected", "D_protected"]
+    verify_previous("metrics.csv", original)
     with pytest.raises(AssertionError):
         verify_previous("metrics.csv", original.iloc[1:])

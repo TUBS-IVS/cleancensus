@@ -471,7 +471,7 @@ def _executed_lines(fn):
 
 def test_fixture_reaches_reference_paths(edge_case):
     parent_df, child_df, _, _ = edge_case
-    src = Path(ref.__file__).read_text().splitlines()
+    src = Path(ref.__file__).read_text(encoding="utf-8").splitlines()
     executed = _executed_lines(lambda: run_ref(parent_df, child_df, make_specs(ref)))
     for marker, need in REF_MARKERS.items():
         lines = [i + 1 for i, s in enumerate(src) if s.strip() == marker]
