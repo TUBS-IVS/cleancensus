@@ -212,6 +212,10 @@ A zero value in any harmonized category column is therefore **indistinguishable*
 disclosure-suppressed value that was rounded to zero by the Zensus release.
 Downstream models must treat zero as "missing or true zero" rather than "definitively zero".
 
+The official table writes "–" for "exactly zero or changed to zero", so a true zero and a value
+changed by the release are not distinguishable in the source. Topics that are not harmonized keep
+these zeros: a cell can report buildings and no building type. Only a harmonized topic closes the gap.
+
 The `Eigentuemerquote` column is an exception: it is **never published as 0** for inhabited
 cells. A zero `Eigentuemerquote` therefore unambiguously means the value is missing.
 

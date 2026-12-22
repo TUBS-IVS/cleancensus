@@ -189,6 +189,7 @@ This is the production harmonization scope used by the eqasim-bs control workflo
 It harmonizes all 9 Tier-1+2 topics (building/dwelling characteristics + household
 composition + citizenship) and auto-validates `sum(cats) == *_adj` for all 9 via `run_sanity`.
 Outputs are named with `v3_tier1_2` so they do not overwrite the v2 two-topic reference run.
+`config_tier1_2.toml` is the full catalog, not the basis of the eqasim-bs file; that one is produced from `config_mid_controls.toml`.
 
 ```toml
 # config_tier1_2.toml — national production: Tier 1+2 (9 topics)
@@ -226,6 +227,22 @@ The 9 resolved topic names are:
   `Pers_Staatsangehoerigkeit`
 
 `sanity = "fail"` ensures all 9 `sum(cats) == *_adj` invariants hold before the run exits.
+
+### Add one topic to an existing output
+
+To add a topic to an output that already exists, put the three existing files under their
+canonical names in `inputs_dir`, enable no `[stages]`, and name the new topic. All other columns
+of the 100 m file are copied unchanged.
+
+```toml
+[data]
+inputs_dir  = "data/inputs"
+outputs_dir = "data/outputs"
+version_tag = "v6_midctrl"      # new tag, so the existing output is not overwritten
+
+[harmonize]
+topics = ["Geb_Gebaeudetyp"]
+```
 
 ### (e) Full mode — raw→final pipeline (all 11 stages)
 

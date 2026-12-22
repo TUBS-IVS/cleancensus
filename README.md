@@ -469,6 +469,7 @@ Place these three canonical input files in `data/inputs/` and run `uv run cleanc
 Only the **extend**, **tenure** (optional), **vacancy** (optional), and **sanity** stages run — the raw→prepared chain is skipped.
 A national run with the 2 default topics + tenure takes approximately **2–4 hours** on a desktop CPU; peak RAM ~4–6 GB.
 The production harmonization scope (used by eqasim-bs control workflows) is `config_tier1_2.toml`: `tiers = [1, 2]` resolves to the full 9-topic _adj catalog (6 building/dwelling + 3 household/citizenship); sanity auto-validates all 9.
+It is the full catalog, not the basis of the eqasim-bs file; that one is produced from `config_mid_controls.toml`.
 
 | File | Shape | Content |
 |---|---|---|
