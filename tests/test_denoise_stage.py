@@ -1,4 +1,6 @@
 import json
+import logging
+import os
 from dataclasses import replace
 
 import numpy as np
@@ -9,6 +11,7 @@ from cleancensus import names
 from cleancensus.config import load_config
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import _read, apply_denoised, denoise_complete, run_denoise
+from cleancensus.pipeline import REGISTRY, run_pipeline
 from tests._synthetic_census import SIZE_COLUMNS, make_census
 
 
@@ -67,6 +70,73 @@ def test_report_names_the_parameters(stage_cfg):
     report = json.loads((stage_cfg.work_dir / "09_denoise_report.json").read_text(encoding="utf-8"))
     assert report["parameters"] == {
         "noise_sd": 1.385, "noise_max_shift": 4, "learn_share": 0.5, "seed": 4, "model_path": None}
+
+
+@pytest.fixture
+def caplog(caplog, monkeypatch):
+    """caplog on the module logger itself, whether or not setup_logging ran before."""
+    logger = logging.getLogger("cleancensus.denoise_stage")
+    monkeypatch.setattr(logger, "propagate", False)
+    logger.addHandler(caplog.handler)
+    yield caplog
+    logger.removeHandler(caplog.handler)
+
+
+def _warnings_of_a_skip(cfg, caplog):
+    """Warnings of a pipeline run in which the finished denoise stage is skipped."""
+    before = (cfg.work_dir / "09_denoise_report.json").read_bytes()
+    caplog.clear()
+    registry = [s for s in REGISTRY if s.name in ("merge", "denoise")]
+    with caplog.at_level(logging.WARNING, logger="cleancensus.denoise_stage"):
+        timings, _ = run_pipeline(cfg, registry=registry)
+    assert timings == {} and denoise_complete(cfg)  # only a warning: nothing was redone
+    assert (cfg.work_dir / "09_denoise_report.json").read_bytes() == before
+    return [r.getMessage() for r in caplog.records]
+
+
+def test_skipping_with_changed_parameters_warns(stage_cfg, caplog):
+    stage_cfg = replace(stage_cfg, stages=dict.fromkeys(stage_cfg.stages, False))
+    run_denoise(stage_cfg)
+    assert _warnings_of_a_skip(stage_cfg, caplog) == []
+
+    changed = replace(stage_cfg, denoise=replace(stage_cfg.denoise, seed=5, noise_sd=1.5))
+    (message,) = _warnings_of_a_skip(changed, caplog)
+    assert "noise_sd 1.385 -> 1.5" in message and "seed 4 -> 5" in message and "--force" in message
+    assert "learn_share" not in message and "model_path" not in message
+
+    off = replace(changed, denoise=replace(changed.denoise, enabled=False))
+    off.work_dir.mkdir(parents=True)
+    for name in ("09_denoise_100m.parquet", "09_denoise_model.npz", "09_denoise_report.json"):
+        (off.work_dir / name).write_bytes((stage_cfg.work_dir / name).read_bytes())
+    assert _warnings_of_a_skip(off, caplog) == []
+
+
+def test_skipping_a_report_without_parameters_warns(stage_cfg, caplog):
+    stage_cfg = replace(stage_cfg, stages=dict.fromkeys(stage_cfg.stages, False))
+    run_denoise(stage_cfg)
+    path = stage_cfg.work_dir / "09_denoise_report.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    del report["parameters"]
+    path.write_text(json.dumps(report), encoding="utf-8")
+    (message,) = _warnings_of_a_skip(stage_cfg, caplog)
+    assert "seed not recorded -> 4" in message and "model_path not recorded -> None" in message
+
+
+@pytest.mark.parametrize("fails_at", range(5))
+def test_rerun_that_breaks_off_while_renaming_is_not_complete(stage_cfg, monkeypatch, fails_at):
+    run_denoise(stage_cfg)
+    rename, calls = os.replace, []
+
+    def failing(source, target):
+        calls.append(target)
+        if len(calls) == fails_at + 1:
+            raise OSError("disk full")
+        rename(source, target)
+
+    monkeypatch.setattr(os, "replace", failing)
+    with pytest.raises(OSError, match="disk full"):
+        run_denoise(stage_cfg)
+    assert not denoise_complete(stage_cfg)
 
 
 def test_only_needed_id_columns_are_read(stage_cfg):

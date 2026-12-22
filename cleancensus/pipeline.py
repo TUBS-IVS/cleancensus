@@ -220,6 +220,11 @@ def _denoise_complete(cfg: Config) -> bool:
     return denoise_complete(cfg)
 
 
+def _warn_if_denoise_changed(cfg: Config) -> None:
+    from cleancensus.denoise_stage import warn_if_parameters_changed
+    warn_if_parameters_changed(cfg)
+
+
 def _run_gemeinde(cfg: Config):
     from cleancensus.gemeinde_stage import run_gemeinde
     run_gemeinde(cfg)
@@ -602,6 +607,8 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     for step in steps:
         if step["action"] not in ("run", "planned"):
             log.info("%-10s %s", step["name"], step["action"])
+        if step["name"] == "denoise" and step["action"] == "skip-cached":
+            _warn_if_denoise_changed(cfg)
 
     pending = [s["name"] for s in steps if s["action"] in ("run", "planned")]
     runnable = frozenset(pending)

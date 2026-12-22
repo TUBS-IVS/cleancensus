@@ -99,6 +99,8 @@ def run_denoise(cfg) -> None:
         result.model.save(tmp[path])
     for path in (report_copy, work / _REPORT):
         tmp[path].write_text(report, encoding="utf-8")
+    # In a rerun the old report would make a mix of old and new files count as complete.
+    (work / _REPORT).unlink(missing_ok=True)
     for path, temporary in tmp.items():
         os.replace(temporary, path)
     log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}; "
@@ -107,6 +109,21 @@ def run_denoise(cfg) -> None:
 
 def denoise_complete(cfg) -> bool:
     return all((cfg.work_dir / n).exists() for n in (_VALUES, _MODEL, _REPORT))
+
+
+def warn_if_parameters_changed(cfg) -> None:
+    """Warn that a finished stage is kept although its files come from other [denoise] values."""
+    if not denoise_complete(cfg):
+        return
+    report = json.loads((cfg.work_dir / _REPORT).read_text(encoding="utf-8"))
+    used = report.get("parameters", {})  # reports of older runs have none
+    changed = [f"{key} {used.get(key, 'not recorded')} -> {value}"
+               for key, value in cfg.denoise.parameters().items()
+               if used.get(key, "not recorded") != value]
+    if changed:
+        log.warning(f"denoise is skipped, but its files were made with other [denoise] values "
+                    f"(file -> config): {', '.join(changed)}; run with --force to redo it and "
+                    f"the stages after it")
 
 
 def household_total_columns(frame: pd.DataFrame) -> list[str]:

@@ -123,9 +123,9 @@ An unknown key raises a `ValueError` at config load.
 `denoise` reads the output of `merge`; prepared files from `data/inputs/` are not enough.
 
 **Changed values.** Finished stages are not redone when a value in `[denoise]` changes: a stage
-counts as finished when its files exist in `data/work_denoise/`. Run with `--force` after a
-change. The same holds for a new `version_tag`: without `--force` no model and no report are
-written under the new tag.
+counts as finished when its files exist in `data/work_denoise/`. The run then
+logs a warning that names the changed values. Run with `--force` after a change. The same holds for
+a new `version_tag`: without `--force` no model and no report are written under the new tag.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is
