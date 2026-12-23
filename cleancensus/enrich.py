@@ -281,9 +281,7 @@ def _find_regiostar_ref(cfg: Config) -> Path:
     raise FileNotFoundError(
         f"[regiostar] RegioStaR reference file not found.\n"
         f"  Expected: {_DEFAULT_REGIOSTAR_REF}\n"
-        f"  Download BBSR Referenz Gemeinden Gebietsstand 31.12.2022 from\n"
-        f"  https://www.bbsr.bund.de/ and place it at data/raw/regiostar/"
-        f"bbsr-referenz-gebietsstand-2022.xlsx,\n"
+        f"  Download it with: tools/download_raw_data.sh\n"
         f"  or set [data].regiostar_ref in your config.toml."
     )
 
