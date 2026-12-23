@@ -513,10 +513,12 @@ def backfill_orphans(
     col_idx = common_ars.get_indexer(cells.loc[cells.index[off_idx], ARS_COL])
 
     S_age = np.empty((off_idx.size, 101), dtype=np.float64)
+    national = np.zeros(off_idx.size, dtype=bool)
     for j, col in enumerate(col_idx):
         v = G_age_tot[:, col] if col >= 0 else np.zeros(101)
         den = v.sum()
-        S_age[j, :] = v / den if den > 0 else nat_age_share
+        national[j] = den <= 0
+        S_age[j, :] = nat_age_share if national[j] else v / den
 
     # Pre-cast the partial-assign target columns to float64 so the .loc backfills below
     # don't emit pandas' incompatible-dtype FutureWarning. float64 is exactly the dtype
@@ -543,7 +545,9 @@ def backfill_orphans(
     cells.loc[cells.index[off_idx], "M_TOTAL"] = male_off.sum(axis=1)
     cells.loc[cells.index[off_idx], "F_TOTAL"] = female_off.sum(axis=1)
 
-    log.info("filled %d orphan rows via Gemeinde age shares + male shares.", off_idx.size)
+    log.info("filled %d orphan rows by age and sex, %d of them (%s persons) with the national shares "
+             "because their municipality is not in the reference table",
+             off_idx.size, int(national.sum()), f"{pop[off_idx][national].sum():,.0f}")
 
     # QA
     row_age_post = cells[AGE_COLS].sum(axis=1).to_numpy(float)
