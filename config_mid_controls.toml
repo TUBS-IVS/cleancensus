@@ -7,7 +7,7 @@
 # (household_size / Lebensform / Geburtsland are already _adj via the topics8 stage.)
 
 [data]
-version_tag = "v3_midctrl"
+version_tag = "v5_midctrl"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]
