@@ -52,6 +52,21 @@ def read_fit(path) -> dict:
     return json.loads((pq.read_schema(path).metadata or {}).get(FIT_KEY, b"{}"))
 
 
+def missing_columns(cfg, needed: dict, starts: tuple[str, ...], adds: set[str]) -> list[str]:
+    """What the checks of tenure or vacancy lack: one text per output file, with the command that adds it.
+
+    ``needed``: {file: columns}. ``adds``: the columns that the stage itself writes. If nothing else is
+    missing, the command starts at the first of ``starts`` that ``plan`` accepts, otherwise at extend."""
+    gaps = {path: [c for c in columns if c not in pq.read_schema(path).names] for path, columns in needed.items()}
+    gaps = {path: columns for path, columns in gaps.items() if columns}
+    if not gaps:
+        return []
+    from cleancensus.pipeline import command_from
+    own = set().union(*gaps.values()) <= adds
+    command = command_from(cfg, *(starts if own else ()), "extend")
+    return [f"{path} lacks {', '.join(columns)}. {command}" for path, columns in gaps.items()]
+
+
 def fit_metadata(fit: dict) -> dict:
     """Schema metadata that stores ``fit``. A stage that rewrites a file passes on what
     ``read_fit`` gives, with its own settings added."""

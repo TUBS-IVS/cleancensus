@@ -33,7 +33,7 @@ from cleancensus.harmonization import (
     TopicSpec, BLEND_OWN, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
-from cleancensus.stages import DOWNSCALE_KW, fit_metadata, read_fit, write_frame
+from cleancensus.stages import DOWNSCALE_KW, fit_metadata, missing_columns, read_fit, write_frame
 from cleancensus.vacancy import DWG_ADJ_100
 from cleancensus.z22 import dash_cells, raw_dir
 
@@ -377,9 +377,13 @@ def check_tenure(cfg) -> int:
     rerun = "an output of an older version needs --from extend --force"
     available = set(pq.ParquetFile(path_100).schema_arrow.names)
     columns = [OWN_100, RENT_100, *COUNT_COLS, "is_orphan"]
-    missing = sorted(set(columns) - available)
+    adds = {OWN_1, RENT_1, OWN_100, RENT_100}
+    if cfg.mode == "subset" and OWN_100 not in available:
+        adds |= set(COUNT_COLS)     # the stage copies them into the subset file
+    missing = missing_columns(cfg, {cfg.out_1: [OWN_1, RENT_1], path_100: columns}, ("tenure",), adds)
+    for text in missing:
+        chk("tenure columns present", False, text)
     if missing:
-        chk("tenure columns present", False, f"missing: {missing}; {rerun}")
         return fail
     has_senior = senior_col in available     # only with the topic HH_Seniorenstatus
     df = pd.read_parquet(path_100, columns=columns + [senior_col] * has_senior)

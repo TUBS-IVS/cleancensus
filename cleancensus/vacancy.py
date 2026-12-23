@@ -34,7 +34,7 @@ from cleancensus.harmonization import (
     TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
-from cleancensus.stages import DOWNSCALE_KW, fit_metadata, read_fit, write_frame
+from cleancensus.stages import DOWNSCALE_KW, fit_metadata, missing_columns, read_fit, write_frame
 
 log = get_logger("vacancy")
 
@@ -293,10 +293,14 @@ def check_vacancy(cfg) -> int:
     else:
         path_100 = cfg.out_100
 
-    df = pd.read_parquet(
-        path_100,
-        columns=[OCC_100, VAC_100, DWG_ADJ_100, "is_orphan"],
-    )
+    columns = [OCC_100, VAC_100, DWG_ADJ_100, "is_orphan"]
+    adds = {OCC_1, VAC_1, OCC_100, VAC_100} | ({DWG_ADJ_100} if cfg.mode == "subset" else set())
+    missing = missing_columns(cfg, {cfg.out_1: [OCC_1, VAC_1], path_100: columns}, ("vacancy", "tenure"), adds)
+    for text in missing:
+        chk("vacancy columns present", False, text)
+    if missing:
+        return fail
+    df = pd.read_parquet(path_100, columns=columns)
 
     s = df[OCC_100] + df[VAC_100]
     d = (s - df[DWG_ADJ_100]).abs()

@@ -927,6 +927,18 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     return out
 
 
+def command_from(cfg: Config, *starts: str) -> str:
+    """The way to compute output columns again: the first start that ``plan`` accepts, else what ``plan`` says."""
+    for start in starts:
+        try:
+            plan(cfg, force=True, from_stage=start)
+        except ValueError as exc:
+            refusal = str(exc)
+        else:
+            return f"Compute them with --from {start} --force"
+    return refusal
+
+
 # --- scheduler seams (small functions, so tests can verify each guarantee) ---------
 
 _MAX_PARALLEL: int | None = None   # cap on concurrently running stages (None = no cap)
