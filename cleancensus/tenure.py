@@ -241,9 +241,6 @@ def run_tenure(cfg) -> None:
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
     dataset = ds.dataset(cfg.out_100, format="parquet")
-    # In a rerun the file has the two columns already; they are written anew.
-    dataset = dataset.replace_schema(
-        pa.schema([f for f in dataset.schema if f.name not in (OWN_100, RENT_100)]))
     keep_cols = list(dataset.schema.names)
     full_schema = pa.schema(
         list(dataset.schema)

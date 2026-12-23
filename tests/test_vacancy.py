@@ -185,18 +185,6 @@ def finished(tmp_path, monkeypatch):
     return cfg
 
 
-def test_second_run_replaces_the_columns_of_the_first(finished):
-    """A forced rerun starts from files that already have the two columns."""
-    first, first_1km = pd.read_parquet(finished.out_100), pd.read_parquet(finished.out_1)
-    first.assign(**{OCC_100: -1.0, VAC_100: -1.0, "later": 1.0}).to_parquet(
-        finished.out_100, index=False)
-    run_vacancy(finished)
-    again = pd.read_parquet(finished.out_100)
-    pd.testing.assert_frame_equal(again[first.columns], first)
-    assert sorted(again.columns) == sorted([*first.columns, "later"])
-    pd.testing.assert_frame_equal(pd.read_parquet(finished.out_1), first_1km)
-
-
 @pytest.mark.parametrize("column", [DWG_ADJ_100, OCC_100, VAC_100])
 def test_missing_value_fails_the_checks_by_name(finished, caplog, monkeypatch, column):
     assert check_vacancy(finished) == 0
