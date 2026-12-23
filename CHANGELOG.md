@@ -15,7 +15,7 @@ Dates are the date the run was validated or the version was released.
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
-- `config_mid_controls.toml` (`version_tag = "v5_midctrl"`) and `config_denoise.toml` now harmonize
+- `config_mid_controls.toml` (`version_tag = "v6_midctrl"`) and `config_denoise.toml` now harmonize
   `Geb_Gebaeudetyp` together with `Whg_Gebaeudetyp`. Before, only the dwellings were matched to the 1 km cells, so a
   cell could have apartments but no apartment building in the building table.
 - New test: no `config_*.toml` may harmonize `Whg_Gebaeudetyp` without `Geb_Gebaeudetyp`.
@@ -81,7 +81,7 @@ switches of the next sections restore the former fit of their own tables, not a 
   hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
   (`[run] consistency_report`, default `true`).
 - **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
-  `v5_midctrl` and `v5_midctrl_dn`. The values change, so the old names stay with the old files.
+  `v6_midctrl` and `v6_midctrl_dn`. The values change, so the old names stay with the old files.
 
 ### Ages change
 
@@ -110,6 +110,24 @@ switches of the next sections restore the former fit of their own tables, not a 
   2,410 squares missed by 3.7 dwellings.
 - Only the ten dwelling-type columns change, at 1 km and at 100 m. `full_weight_dwelling_types = false`
   restores the former fit of these columns.
+- Existing files keep the old values until `extend` runs again (`--from extend --force`).
+
+### Buildings by type change
+
+- `Geb_Gebaeudetyp` is now fitted to the published values of the cell itself, and hidden numbers come from the
+  dwellings by type of the same cell (`[harmonize] building_types_from_dwellings`, default `true`; method in
+  `docs/METHOD.md`, section 3). A block of flats is one building, which the census hides, but its dwellings stay visible.
+- Germany at 100 m: 1,171,174 cells publish dwellings of a type but no building of it. 253,405 of them, with 1.74 M
+  dwellings by type, have no published building total either and got no building at all; now they get one or two
+  before the scaling.
+- Test with known buildings around Braunschweig: the share of buildings in the wrong class (one- and two-family,
+  multi-family, other) falls from 13.6 % to 4.7 %.
+- Only the ten type columns and the adjusted total of `Geb_Gebaeudetyp` change, at 1 km and at 100 m. The published
+  total stays. `building_types_from_dwellings = false` restores the former fit of these columns.
+- `sanity` compares the adjusted building totals with those of the other building tables in the cells with a published
+  total only, scaled per square, because the other tables have no estimated totals. New for all tables: `sanity`
+  fails if the cells of a square miss its adjusted total by more than 0.1.
+- `extend` stops if the 1 km or 100 m input lacks the dwellings by type or is the output of an earlier run.
 - Existing files keep the old values until `extend` runs again (`--from extend --force`).
 
 ### Owner and renter households change
@@ -151,7 +169,8 @@ switches of the next sections restore the former fit of their own tables, not a 
 ### Output files name the settings they were fitted with
 
 - The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types`,
-  `owner_quote_dash_as_zero`, `vacancy_gaps_from_households` and `fine_age_groups` in their parquet metadata
+  `building_types_from_dwellings`, `owner_quote_dash_as_zero`, `vacancy_gaps_from_households` and
+  `fine_age_groups` in their parquet metadata
   ([docs/DATA.md](docs/DATA.md#settings-stored-in-the-output-files)). A run whose config differs from
   the files it would build on or check is refused before it starts, and so is one that would change the
   1 km file under a finished 100 m file of the other mode (national or subset). Files from before this

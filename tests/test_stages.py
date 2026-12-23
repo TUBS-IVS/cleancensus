@@ -53,12 +53,14 @@ def test_only_the_fit_key_tells_a_file_from_a_plain_one(tmp_path):
     assert stages.read_fit(tmp_path / "plain.parquet") == {}
 
 
+@pytest.mark.parametrize("types", ["true", "false"])
 @pytest.mark.parametrize("switch", ["true", "false"])
-def test_both_extend_stages_store_their_settings(tmp_path, switch):
-    run_extend(tmp_path / "x", switch)
+def test_both_extend_stages_store_their_settings(tmp_path, switch, types):
+    run_extend(tmp_path / "x", switch, f"building_types_from_dwellings = {types}\n")
     cfg = load_config(tmp_path / "x/c.toml")
     # null: the fit of prepared ages is not known
-    expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true", "fine_age_groups": None}
+    expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true",
+                "building_types_from_dwellings": types == "true", "fine_age_groups": None}
     for level, path in (("1km", cfg.out_1), ("100m", cfg.out_100)):
         assert stages.extend_fit(cfg, level) == stages.read_fit(path) == expected
 

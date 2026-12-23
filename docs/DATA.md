@@ -155,6 +155,7 @@ In addition, `cleancensus/harmonization.py` contains the original 8 topics
 (Familienstand, Energietraeger, Heizungsart, Haushaltsgroesse, Lebensform, Raeume,
 Wohnflaeche, Geburtsland) that were harmonized in the notebook era;
 their adjusted columns are present in `cells_1km_with_binneds.parquet` as inputs.
+In `Geb_Gebaeudetyp`, a type or a total that the census hides is estimated from the dwellings by type of the same cell (`building_types_from_dwellings = true`; [METHOD.md](METHOD.md), section 3). Only the `_adj` total and the ten type columns hold estimates; `Insgesamt_Gebaeude_Geb_Gebaeudetyp_Groesse_*` stays as published. The other building tables have no estimated totals, so their `_adj` totals differ, and the consistency report lists that under the rule `buildings`.
 In `Geburtsland` and `Pers_StaatsangGruppen`, `Ausland_Sonstige_*` is the sum of the four group columns (`EU27_Land_*`, `Sonstiges_Europa_*`, `Sonstige_Welt_*`, `Sonstige_*`), and `Deutschland_*` plus `Ausland_Sonstige_*` give the adjusted total (`two_level_topics = true`).
 
 ### Destatis-CSV supplement columns (7 tables, all gated EXACT)
@@ -244,8 +245,9 @@ fail by design.
 ### Settings stored in the output files
 
 The 1 km and 100 m output files (also `_SUBSET`) carry the parquet metadata key `cleancensus_fit`: a JSON object
-with the settings that change their values: `two_level_topics` and `full_weight_dwelling_types` from the extend
-stages, `owner_quote_dash_as_zero` from `tenure`, `vacancy_gaps_from_households` from `vacancy`. The extend
+with the settings that change their values: `two_level_topics`, `full_weight_dwelling_types` and
+`building_types_from_dwellings` from the extend stages, `owner_quote_dash_as_zero` from `tenure`,
+`vacancy_gaps_from_households` from `vacancy`. The extend
 stages also store `fine_age_groups`. It is `null` if the ages come from a prepared input, because nobody knows how
 those were fitted; a run that takes the ages from its work files does not accept such an output file. A file without
 the key or without one of the settings holds the former fit (`false`). Before a run starts, the
@@ -405,7 +407,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | Commit of the checkout cleancensus runs from, or `"unknown"` (for example for an installed package) |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, `two_level_topics`, `full_weight_dwelling_types`, `owner_quote_dash_as_zero`, `vacancy_gaps_from_households`, `fine_age_groups`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, `two_level_topics`, `full_weight_dwelling_types`, `building_types_from_dwellings`, `owner_quote_dash_as_zero`, `vacancy_gaps_from_households`, `fine_age_groups`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |

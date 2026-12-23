@@ -445,6 +445,7 @@ def test_section_must_be_a_table(tmp_path):
 
 @pytest.mark.parametrize("section,key", [
     ("harmonize", "derived_tenure"), ("harmonize", "derived_vacancy"), ("harmonize", "fine_age_groups"),
+    ("harmonize", "building_types_from_dwellings"),
     ("run", "write_manifest"), ("run", "consistency_report"), ("stages", "merge"), ("stages", "extend"),
     ("denoise", "enabled"),
 ])
@@ -564,13 +565,10 @@ def test_two_level_topics_default_on_and_switch(tmp_path):
     assert cfg.two_level_topics is False
 
 
-def test_full_weight_dwelling_types_default_on_and_switch(tmp_path):
-    assert load_config(_write(tmp_path, "")).full_weight_dwelling_types is True
-    cfg = load_config(_write(tmp_path, """
-        [harmonize]
-        full_weight_dwelling_types = false
-    """))
-    assert cfg.full_weight_dwelling_types is False
+@pytest.mark.parametrize("switch", ["full_weight_dwelling_types", "building_types_from_dwellings"])
+def test_type_switches_default_on_and_switch(tmp_path, switch):
+    assert getattr(load_config(_write(tmp_path, "")), switch) is True
+    assert getattr(load_config(_write(tmp_path, f"[harmonize]\n{switch} = false\n")), switch) is False
 
 
 def test_owner_quote_dash_as_zero_default_on_and_switch(tmp_path):

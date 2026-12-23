@@ -39,11 +39,11 @@ def _row(specs, cols_of, total_of, values, **ids):
     return row
 
 
-def run_extend(root, switch):
+def run_extend(root, switch, more=""):
     root.mkdir()
     (root / "c.toml").write_text(
         '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n'
-        f'[harmonize]\ntopics = ["{TOPICS[0]}", "{TOPICS[1]}"]\nfull_weight_dwelling_types = {switch}\n',
+        f'[harmonize]\ntopics = ["{TOPICS[0]}", "{TOPICS[1]}"]\nfull_weight_dwelling_types = {switch}\n{more}',
         encoding="utf-8")
     cfg = load_config(root / "c.toml")
     cfg.inputs_dir.mkdir()

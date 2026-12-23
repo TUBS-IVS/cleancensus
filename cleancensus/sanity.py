@@ -28,6 +28,37 @@ ANCHOR_HH_GROESSE = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Git
 ANCHOR_POP = "POP_TOTAL_100m_adj"
 
 
+def _check_squares(cfg, path_100, available, check, tol=0.1):
+    """The cells of every square add up to its adjusted 1 km total, in every table that has one.
+
+    Unlike the other checks this one also covers cells without a published total. Orphans have no
+    square at 1 km, and squares without a cell in the 100 m file have nothing to compare.
+    """
+    in_squares = set(pq.read_schema(cfg.out_1).names) if cfg.out_1.exists() else set()
+    totals = {c: c.replace("_100m-", "_1km-") for c in sorted(available) if c.endswith("_100m-Gitter_adj")}
+    totals = {cell: square for cell, square in totals.items() if square in in_squares}
+    if not totals:
+        log.info(f"[SKIP] cells==square: no adjusted totals in {cfg.out_1.name}")
+        return
+
+    def ids(path):
+        return pd.read_parquet(path, columns=["GITTER_ID_1km"])["GITTER_ID_1km"].astype(str).str.strip()
+
+    inside = np.ones(pq.read_metadata(path_100).num_rows, dtype=bool)
+    if "is_orphan" in available:
+        inside = ~pd.read_parquet(path_100, columns=["is_orphan"])["is_orphan"].to_numpy(bool)
+    square_of_cell, squares = ids(path_100).to_numpy()[inside], pd.Index(ids(cfg.out_1))
+    for cell_total, square_total in totals.items():
+        cells = pd.read_parquet(path_100, columns=[cell_total])[cell_total].to_numpy(float)[inside]
+        wanted = pd.Series(pd.read_parquet(cfg.out_1, columns=[square_total])[square_total].to_numpy(float), squares)
+        sums = pd.Series(cells).groupby(square_of_cell).sum()
+        sums = sums[sums.index.isin(squares)]
+        gap = (sums - wanted[squares.isin(sums.index)]).abs()
+        wrong = int((~(gap <= tol)).sum())  # a missing value is wrong, too
+        check(f"{cell_total.removesuffix('_100m-Gitter_adj')}: cells==square", wrong == 0,
+              f"max|d|={gap.max():.4f} squares>{tol}={wrong}")
+
+
 def run_sanity(cfg) -> int:
     """Run invariant checks on the extended 100m file.
 
@@ -98,24 +129,43 @@ def run_sanity(cfg) -> int:
         )
 
     # 2) universe equality of *_adj totals across topics that share a universe
-    def pair(a, b, label, tol=0.5):
-        d = (df[a] - df[b]).abs()
+    def same(a, b, label, tol):
+        d = (a - b).abs()
         check(label, int((d > tol).sum()) == 0, f"max|d|={d.max():.4f}")
+
+    def pair(a, b, label, tol=0.5):
+        same(df[a], df[b], label, tol)
 
     by_name = {s.name: s for s in specs}
 
     def adj_of(name):
         return by_name[name].child_row_total_col + "_adj"
 
+    def types_pair(other, label, tol=0.5):
+        """The buildings by type against another building table.
+
+        With building_types_from_dwellings only the types have a total in cells that publish none, and
+        the other cells of the square make room for it. The cells with a published total must still
+        have the same shares of their square, so there the types are scaled to the other table.
+        What this cannot see, a wrong sum of a square, is for ``_check_squares``.
+        """
+        types, others = df[adj_of("Geb_Gebaeudetyp")], df[other]
+        if cfg.building_types_from_dwellings:
+            published = (df[by_name["Geb_Gebaeudetyp"].child_row_total_col] > 0).to_numpy()
+            square = pd.read_parquet(path_100, columns=["GITTER_ID_1km"])["GITTER_ID_1km"].astype(str)
+            square = square.to_numpy()[published]
+            types, others = types[published].astype(float), others[published].astype(float)
+            of_square = types.groupby(square).transform("sum")
+            scale = others.groupby(square).transform("sum") / of_square.where(of_square > 0)
+            types = types * scale.fillna(1.0)
+        same(types, others, label, tol)
+
     if {"Geb_Gebaeudetyp", "Geb_AnzahlWohnungen"} <= by_name.keys():
-        pair(adj_of("Geb_Gebaeudetyp"), adj_of("Geb_AnzahlWohnungen"),
-             "Gebaeude adj: Typ==AnzWhg")
+        types_pair(adj_of("Geb_AnzahlWohnungen"), "Gebaeude adj: Typ==AnzWhg")
     if {"Geb_Gebaeudetyp", "Geb_Baujahr"} <= by_name.keys():
-        pair(adj_of("Geb_Gebaeudetyp"), adj_of("Geb_Baujahr"),
-             "Gebaeude adj: Typ==Baujahr")
+        types_pair(adj_of("Geb_Baujahr"), "Gebaeude adj: Typ==Baujahr")
     if "Geb_Gebaeudetyp" in by_name and ANCHOR_GEB_HEIZ in df.columns:
-        pair(adj_of("Geb_Gebaeudetyp"), ANCHOR_GEB_HEIZ,
-             "Gebaeude adj: new==existing Heizungsart(Geb) adj", tol=1.0)
+        types_pair(ANCHOR_GEB_HEIZ, "Gebaeude adj: new==existing Heizungsart(Geb) adj", tol=1.0)
     if {"Whg_Gebaeudetyp", "Whg_Heizungsart"} <= by_name.keys():
         pair(adj_of("Whg_Gebaeudetyp"), adj_of("Whg_Heizungsart"),
              "Wohnungen-B adj: Typ==Heizungsart")
@@ -158,22 +208,25 @@ def run_sanity(cfg) -> int:
     sub = df[[c for s in specs for c in s.child_cat_cols if c in df.columns]]
     check("no negatives in new categories", float(sub.min().min()) >= 0)
 
-    # 5) tenure checks (optional)
+    # 5) the 100 m totals of every square against its 1 km total
+    _check_squares(cfg, path_100, avail, check)
+
+    # 6) tenure checks (optional)
     if cfg.derived_tenure:
         from cleancensus.tenure import check_tenure
         tenure_fail = check_tenure(cfg)
         fail += tenure_fail
 
-    # 6) vacancy checks (optional)
+    # 7) vacancy checks (optional)
     if cfg.derived_vacancy:
         from cleancensus.vacancy import check_vacancy
         vacancy_fail = check_vacancy(cfg)
         fail += vacancy_fail
 
-    # 7) persons vs. household sizes: a report, never a failure
+    # 8) persons vs. household sizes: a report, never a failure
     report_person_household_conflicts(cfg)
 
-    # 8) accounting rules of the finished files: a report, never a failure
+    # 9) accounting rules of the finished files: a report, never a failure
     if cfg.consistency_report:
         try:
             report_consistency(cfg)

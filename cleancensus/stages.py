@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from cleancensus.atomic import replacing
+from cleancensus.building_types import check_dwellings, dwelling_columns, fill_from_dwellings, total_column
 from cleancensus.config import DenoiseConfig
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
@@ -43,6 +44,7 @@ def extend_fit(cfg, level: str) -> dict:
     from_work_files = cfg.stages.get("topics8" if level == "1km" else "regiostar", False)
     return {"two_level_topics": cfg.two_level_topics,
             "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
+            "building_types_from_dwellings": cfg.building_types_from_dwellings,
             "fine_age_groups": cfg.fine_age_groups if from_work_files else None}
 
 
@@ -172,10 +174,18 @@ def build_subset_parents(cfg) -> "set[str] | None":
     return parents
 
 
+def _topic_specs(cfg, level: str):
+    return build_new_topic_specs(level, names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types,
+                                 building_types_from_dwellings=cfg.building_types_from_dwellings)
+
+
+def _fills_building_types(cfg) -> bool:
+    return cfg.building_types_from_dwellings and "Geb_Gebaeudetyp" in cfg.topics
+
+
 def run_stage_a(cfg) -> None:
     """Port of stage_a: downscale 10km -> 1km, writes cfg.out_1."""
-    specs = build_new_topic_specs(
-        "1km", names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types)
+    specs = _topic_specs(cfg, "1km")
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_a] no specs matched topics; aborting")
@@ -188,6 +198,12 @@ def run_stage_a(cfg) -> None:
     df10["GITTER_ID_10km"] = df10["GITTER_ID_10km"].astype(str).str.strip()
     df1["GITTER_ID_10km"] = df1["GITTER_ID_10km"].astype(str).str.strip()
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
+
+    if _fills_building_types(cfg):
+        check_dwellings(df1.columns, "1km", cfg.resolved_path_1)
+        published_total = df1[total_column("1km")].copy()
+        filled = fill_from_dwellings(df1, "1km")
+        df1[filled.columns] = filled
 
     normalize_parent_categories_for_specs(
         parent_df=df10, specs=fitting_specs(specs, two_level=cfg.two_level_topics),
@@ -219,6 +235,8 @@ def run_stage_a(cfg) -> None:
         res = results[spec.name]
         for c in spec.child_cat_cols:
             df1[c] = res[c].values.astype(np.float32)
+    if _fills_building_types(cfg):
+        df1[total_column("1km")] = published_total  # only the _adj total is an estimate
 
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
     write_frame(df1, cfg.out_1, extend_fit(cfg, "1km"))
@@ -237,8 +255,7 @@ def run_stage_b(cfg) -> None:
     """
     import pyarrow.dataset as ds
 
-    specs = build_new_topic_specs(
-        "100m", names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types)
+    specs = _topic_specs(cfg, "100m")
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_b] no specs matched topics; aborting")
@@ -253,6 +270,11 @@ def run_stage_b(cfg) -> None:
     denoised = getattr(cfg, "denoise", DenoiseConfig()).enabled
     if denoised:
         needed.add("GITTER_ID_100m")
+    only_for_fill = []
+    if _fills_building_types(cfg):
+        check_dwellings(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
+        only_for_fill = [c for c in dwelling_columns("100m") if c not in needed]
+        needed.update(only_for_fill)
     df100_min = (
         pd.read_parquet(cfg.resolved_path_100, columns=sorted(needed))
         .reset_index(drop=True)
@@ -293,6 +315,11 @@ def run_stage_b(cfg) -> None:
         # denoising.
         df100_ok = apply_denoised(df100_ok, cfg, household_total_columns(df100_ok))
         df100_min = df100_min.drop(columns="GITTER_ID_100m")
+    if _fills_building_types(cfg):
+        # Also only df100_ok: rows without a square and the published total of the output stay.
+        filled = fill_from_dwellings(df100_ok, "100m")
+        df100_ok[filled.columns] = filled
+        df100_min = df100_min.drop(columns=only_for_fill)
 
     specs = apply_adj_for_all_topics(
         parent_df=df1_ok,

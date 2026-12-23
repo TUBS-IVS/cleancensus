@@ -128,7 +128,29 @@ without any published type gets what the other cells of its square leave over. F
 household tables the pull does help. Test, numbers and rejected alternatives:
 [design](superpowers/specs/2026-12-23-own-dwelling-types-design.md).
 
-**Second exception: owners and renters.** `HH_Tenure` uses `w = 0.999` in every 100 m cell, too, as long as
+**Exception: buildings by type.** `Geb_Gebaeudetyp` uses the same weight, and hidden numbers are filled from the
+dwellings first (`[harmonize] building_types_from_dwellings`, default `true`; `false` restores the former fit). The
+census never publishes a 1 or 2 and leaves out whole rows with few cases. A block of flats is one building with
+many dwellings: the building disappears, its dwellings stay visible. At 100 m, 1,171,174 cells show dwellings of a
+type but no building of it, and 253,405 of them have no building total either. Before the fit, at both levels
+(`building_types.py`):
+
+1. A type without a building number gets the published dwellings of the same row, divided by the dwellings per
+   building: 1 for one-family houses, 2 for two-family houses, 4.04 / 8.75 / 22.0 for multi-family houses with
+   3 to 6 / 7 to 12 / 13 and more dwellings, 2.79 for other buildings (from the 10 km table for Germany).
+   Multi-family houses and other buildings count at least 1.
+2. A row without a published total gets the sum of these estimates over all types, at least 1 and at most 2 (the
+   true mean is 1.7). It is then scaled to the parent like every total.
+
+Published numbers enter the fit as they are, and cells without a square keep their published values. The other
+building tables get no estimated totals, so the adjusted total of `Geb_Gebaeudetyp` differs from theirs, also in
+the neighbours of a filled cell, which make room for it. The sanity check therefore compares only cells with a
+published total, scaled per square; the sums of the squares are checked for every table. The estimate needs
+published dwellings: after a fit nearly every cell has a trace of every type, so the output of an earlier run is
+refused as input. Test, numbers and rejected alternatives:
+[design](superpowers/specs/2026-12-23-building-types-from-dwellings-design.md).
+
+**Exception: owners and renters.** `HH_Tenure` uses `w = 0.999` in every 100 m cell, too, as long as
 `[harmonize] owner_quote_dash_as_zero` is on (section 5, "100 m downscaling").
 
 For each category `k`, a blended target is formed:
@@ -391,7 +413,8 @@ Note: Wohnungen A and Wohnungen B count dwellings by different attributes and ha
 universes (42.5 M vs 41.2 M); they must never be mixed as anchors for each other.
 
 **Invariant:** within each universe, all topics sharing that universe have identical
-`*_adj` totals per cell.
+`*_adj` totals per cell. Exception: `Geb_Gebaeudetyp`, whose hidden totals are estimated
+([section 3](#3-trust-blended-downscaling-downscale_topic), "buildings by type").
 
 ---
 

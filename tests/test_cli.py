@@ -146,7 +146,8 @@ def test_manifest_has_no_denoise_block_when_the_switch_is_off(tmp_path, monkeypa
     resolved = _manifest(tmp_path, monkeypatch, "[denoise]\nseed = 5\n", {"parameters": {"seed": 4}})
     assert set(resolved) == {
         "version_tag", "topics", "derived_tenure", "derived_vacancy", "two_level_topics",
-        "full_weight_dwelling_types", "owner_quote_dash_as_zero", "vacancy_gaps_from_households", "fine_age_groups",
+        "full_weight_dwelling_types", "building_types_from_dwellings", "owner_quote_dash_as_zero",
+        "vacancy_gaps_from_households", "fine_age_groups",
         "consistency_report", "mode", "ars_prefixes", "sanity", "stages"}
 
 

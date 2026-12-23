@@ -126,7 +126,8 @@ class SmallPipeline:
             work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
-            two_level_topics=True, full_weight_dwelling_types=True, fine_age_groups=True, stages={"ages": True})
+            two_level_topics=True, full_weight_dwelling_types=True, building_types_from_dwellings=True,
+            fine_age_groups=True, stages={"ages": True})
         if denoise is not None:
             cfg.denoise = denoise
 

@@ -70,6 +70,8 @@ class Config:
     two_level_topics: bool = True
     # [harmonize] dwellings by building type: the own values of a cell count in full.
     full_weight_dwelling_types: bool = True
+    # [harmonize] buildings by type: the same, and hidden numbers from the dwellings of the row.
+    building_types_from_dwellings: bool = True
     # [harmonize] a cell listed with a dash in the owner quote has no owner; false: value missing.
     owner_quote_dash_as_zero: bool = True
     # [harmonize] vacancy of cells without a rate: from dwellings and households; false: rate of the square.
@@ -219,7 +221,7 @@ KNOWN_KEYS = {
              "regionaltabellen_xlsx", "regiostar_ref", "regiostar_sheet",
              "vg250_gpkg_path", "gemeinde_age_csv_path"),
     "harmonize": ("topics", "tiers", "derived_tenure", "derived_vacancy", "two_level_topics",
-                  "full_weight_dwelling_types", "owner_quote_dash_as_zero",
+                  "full_weight_dwelling_types", "building_types_from_dwellings", "owner_quote_dash_as_zero",
                   "vacancy_gaps_from_households", "fine_age_groups"),
     "scope": ("mode", "ars_prefixes"),
     "run": ("sanity", "write_manifest", "consistency_report"),
@@ -228,8 +230,8 @@ KNOWN_KEYS = {
 }
 # The on/off keys among them. bool("false") is True, so they must be TOML booleans.
 SWITCHES = ("derived_tenure", "derived_vacancy", "two_level_topics", "full_weight_dwelling_types",
-            "owner_quote_dash_as_zero", "vacancy_gaps_from_households", "fine_age_groups",
-            "write_manifest", "consistency_report", "enabled", *PRODUCER_STAGES)
+            "building_types_from_dwellings", "owner_quote_dash_as_zero", "vacancy_gaps_from_households",
+            "fine_age_groups", "write_manifest", "consistency_report", "enabled", *PRODUCER_STAGES)
 
 
 def _check_keys(raw: dict) -> None:
@@ -397,6 +399,7 @@ def load_config(path: str | Path) -> Config:
         denoise=denoise,
         two_level_topics=bool(harmonize.get("two_level_topics", True)),
         full_weight_dwelling_types=bool(harmonize.get("full_weight_dwelling_types", True)),
+        building_types_from_dwellings=bool(harmonize.get("building_types_from_dwellings", True)),
         owner_quote_dash_as_zero=bool(harmonize.get("owner_quote_dash_as_zero", True)),
         vacancy_gaps_from_households=bool(harmonize.get("vacancy_gaps_from_households", True)),
         fine_age_groups=bool(harmonize.get("fine_age_groups", True)),
