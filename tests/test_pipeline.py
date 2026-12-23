@@ -3,16 +3,18 @@ import itertools
 import json
 import os
 import textwrap
+from dataclasses import replace
 
 import pandas as pd
 import pytest
 
 from cleancensus import names, pipeline
 from cleancensus.ages_stage import make_infr_bins
+from cleancensus.cli import main
 from cleancensus.config import load_config, PRODUCER_STAGES
 from cleancensus.denoise_stage import manifest_block
 from cleancensus.harmonization import build_topic_specs_for_level
-from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
+from cleancensus.pipeline import REGISTRY, STAGE_NAMES, check_extend_inputs, plan, run_pipeline
 from cleancensus.stages import extend_fit, read_fit, write_frame
 from cleancensus.tenure import tenure_fit
 from cleancensus.vacancy import vacancy_fit
@@ -101,6 +103,45 @@ def test_producer_stages_constant_matches_registry():
     assert "sanity" not in PRODUCER_STAGES
 
 
+# ---------------------------------------------------------------------------
+# extend takes its three input tables from one source
+# ---------------------------------------------------------------------------
+
+RAW_STAGES = [s for s in PRODUCER_STAGES if s != "extend"]
+
+
+def _stages(tmp_path, on, extend=True):
+    return _cfg(tmp_path, "[stages]\n" + "".join(f"{s} = true\n" for s in on)
+                + f"extend = {str(extend).lower()}\n")
+
+
+@pytest.mark.parametrize("on,off", [
+    ([s for s in RAW_STAGES if s != "regiostar"], ["regiostar"]),
+    ([s for s in RAW_STAGES if s != "topics8"], ["topics8"]),
+    ([s for s in RAW_STAGES if s != "ages"], ["ages"]),
+    (["merge", "totals"], ["ages", "topics8", "regiostar"]),
+    (["regiostar"], ["ages", "topics8"]),
+])
+def test_extend_refuses_tables_from_two_sources(tmp_path, on, off):
+    cfg = _stages(tmp_path, on)
+    with pytest.raises(ValueError, match="extend would read") as error:
+        run_pipeline(cfg)
+    assert f"switch on {', '.join(off)}" in str(error.value)
+    # The dry run says so, too, instead of showing a plan that cannot run.
+    with pytest.raises(ValueError, match="extend would read"):
+        main(["--config", str(cfg.config_path), "--dry-run"])
+
+
+@pytest.mark.parametrize("on,extend", [
+    ([], True),                                 # prepared files for all three levels
+    (RAW_STAGES, True),
+    (["ages", "topics8", "regiostar"], True),   # the other stages are done already
+    (["merge", "totals"], False),               # only the raw stages
+])
+def test_extend_accepts_one_source(tmp_path, on, extend):
+    check_extend_inputs(_stages(tmp_path, on, extend))
+
+
 def test_denoise_is_skipped_without_the_switch(tmp_path):
     cfg = _cfg(tmp_path, "")
     actions = {s["name"]: s["action"] for s in plan(cfg)}
@@ -127,6 +168,9 @@ ADDS = {"tenure": "EigentuemerHH_Tenure_100m-Gitter", "vacancy": "BewohntWhg_Lee
 
 
 def _files(name, cfg):
+    if name == "topics8_100m" and cfg.mode == "subset":
+        path = cfg.work_dir / names.work("topics8", "100m")
+        return [path.with_name(path.stem + "_SUBSET.parquet")]
     if name == "extend_1km":
         return [cfg.out_1]
     if name == "extend_100m":
@@ -202,6 +246,7 @@ def run(monkeypatch):
             ran.append(name)
         return ran
     run.raw, run.fail_between_files = 1, False
+    run.stage = lambda name, cfg: real[name](cfg) if name in real else stage(name, cfg)
     return run
 
 
@@ -300,6 +345,216 @@ def test_without_the_switch_nothing_of_this_is_looked_at(tmp_path, run, monkeypa
     for name in ("_outputs", "_denoise_complete"):
         monkeypatch.setattr(pipeline, name, None)  # a call would fail
     assert run(cfg) == [] and run(cfg, from_stage="extend") == []
+
+
+@pytest.fixture
+def run_real(run, monkeypatch):
+    """``run_real(cfg, die_in=None, **options)``: run_pipeline itself, on the stand-in stages of ``run``."""
+    def start(cfg, die_in=None, raw=None, **kw):
+        run.raw = raw or run.raw
+        ran = []
+
+        def stand_in(name):
+            def execute(cfg):
+                if name == die_in:
+                    raise OSError("disk full")
+                if name != "sanity":
+                    run.stage(name, cfg)
+                    ran.append(name)
+            return execute
+        monkeypatch.setattr(pipeline, "REGISTRY", tuple(replace(s, run=stand_in(s.name)) for s in REGISTRY))
+        monkeypatch.setattr(pipeline, "_MAX_PARALLEL", 1)  # in this process, which sees the stand-ins
+        if die_in:
+            with pytest.raises(OSError, match="disk full"):
+                run_pipeline(cfg, **kw)
+        else:
+            run_pipeline(cfg, **kw)
+        return ran
+    return start
+
+
+def _note(cfg):
+    return cfg.work_dir / "forced_run.json"
+
+
+@pytest.mark.parametrize("die_in", ["merge", "ages_100m", "extend_1km", "extend_100m"])
+def test_old_files_of_an_interrupted_force_run_are_not_taken_as_finished(tmp_path, run_real, die_in):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    done = run_real(cfg, die_in=die_in, raw=2, force=True)
+    before = _snapshot(tmp_path)
+    for options in ({}, {"from_stage": "vacancy"}, {"from_stage": "vacancy", "force": True}):
+        with pytest.raises(ValueError, match=rf"{die_in}.*--from {die_in} --force, or .*forced_run\.json"):
+            run_pipeline(cfg, **options)
+    assert _snapshot(tmp_path) == before
+    assert run_real(cfg, from_stage="sanity") == []
+    again = run_real(cfg, from_stage=die_in, force=True)
+    assert set(done) | set(again) == {s for s in STAGE_NAMES if s not in ("sanity", "denoise")}
+    assert _raw(cfg.out_1) == _raw(cfg.out_100) == {2}
+    assert run_real(cfg) == [] and not _note(cfg).exists()
+
+
+@pytest.mark.parametrize("die_in, rest", [("tenure", ["tenure", "vacancy"]), ("vacancy", ["vacancy"])])
+def test_columns_that_an_interrupted_force_run_did_not_add_follow_by_themselves(tmp_path, run_real, die_in, rest):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    run_real(cfg, die_in=die_in, force=True)  # the files of extend are new and lack them
+    assert run_real(cfg) == rest and run_real(cfg) == [] and not _note(cfg).exists()
+
+
+def test_interrupted_force_run_with_denoising(tmp_path, run_real):
+    """Denoising redoes outdated stages by itself, but not merge, before which nothing is newer."""
+    cfg = _run_config(tmp_path)
+    run_real(cfg)
+    run_real(cfg, die_in="merge", raw=2, force=True)
+    with pytest.raises(ValueError, match="--from merge --force"):
+        run_real(cfg)
+    run_real(cfg, die_in="gender", force=True)
+    assert run_real(cfg)[0] == "gender"
+    assert _raw(cfg.out_100) == {2} and run_real(cfg) == [] and not _note(cfg).exists()
+
+
+def test_interrupted_force_run_of_another_tag(tmp_path, run_real):
+    a, b = (_run_config(tmp_path, tag, enabled=False) for tag in "ab")
+    run_real(a)
+    run_real(b)
+    run_real(a, die_in="extend_1km", force=True)
+    assert run_real(b) == []  # the output files of A are not its own
+    run_real(a, die_in="gender", force=True)
+    with pytest.raises(ValueError, match="gender, topics8_1km.*regiostar. Compute"):
+        run_real(b)  # the work files are
+
+
+def test_national_and_subset_run_do_not_hide_what_the_other_left(tmp_path, run_real):
+    national = _run_config(tmp_path, "a", enabled=False)
+    subset = _run_config(tmp_path, "a", enabled=False, subset=True)
+    run_real(national)
+    run_real(subset)
+    # the shared 1 km file has lost the added columns
+    run_real(subset, die_in="extend_100m", force=True, from_stage="extend")
+    with pytest.raises(ValueError, match="tenure, vacancy. Compute them again with --from extend --force, or"):
+        run_real(national)
+    run_real(subset, force=True, from_stage="extend")
+    assert run_real(national) == run_real(subset) == []
+    # a subset run cannot write the national tables of topics8
+    run_real(national, die_in="topics8_100m", raw=2, force=True)
+    with pytest.raises(ValueError, match='--from topics8_100m --force and a config with mode = "national"'):
+        run_real(subset)
+    run_real(national, from_stage="topics8_100m", force=True)
+    assert _raw(national.out_100) == {2} and run_real(national) == []
+
+
+@pytest.mark.parametrize("start", ["merge", "gender", "topics8"])
+def test_subset_run_that_would_mix_new_tables_with_the_old_national_one_is_refused(tmp_path, run_real, start):
+    national = _run_config(tmp_path, "a", enabled=False)
+    subset = _run_config(tmp_path, "a", enabled=False, subset=True)
+    run_real(national)
+    before = _snapshot(tmp_path)
+    with pytest.raises(ValueError, match='a subset run cannot rebuild them.*"national" first'):
+        run_real(subset, raw=2, force=True, from_stage=start)
+    assert _snapshot(tmp_path) == before
+    assert run_real(subset, force=True, from_stage="aggs")[0] == "aggs" and not _note(subset).exists()
+
+
+def _stages_config(tmp_path, *stages):
+    path = tmp_path / "some_stages.toml"
+    path.write_text('[data]\nversion_tag = "a"\n[stages]\n' + "".join(f"{s} = true\n" for s in stages)
+                    + f"extend = {str('regiostar' in stages).lower()}\n", encoding="utf-8")
+    return load_config(path)
+
+
+def test_interrupted_force_run_and_a_config_with_fewer_stages(tmp_path, run_real):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    run_real(cfg, die_in="gender", force=True)
+    assert run_real(_stages_config(tmp_path, "merge", "totals")) == []  # reads none of the old files
+    some = _stages_config(tmp_path, "ages", "topics8", "regiostar")
+    with pytest.raises(ValueError, match="--from gender --force and a config with gender = true, aggs = true, or"):
+        run_real(some)
+    run_real(cfg, from_stage="gender", force=True)
+    assert run_real(some) == [] and not _note(cfg).exists()
+
+
+@pytest.mark.parametrize("broken, start", [("national", "merge"), ("national", "gender"), ("national", "aggs"),
+                                           ("national", "extend"), ("subset", "aggs"), ("subset", "extend")])
+def test_the_command_in_the_message_always_leads_out(tmp_path, run_real, broken, start):
+    """After an interruption at any later stage, both modes run again once the messages were followed."""
+    configs = {"national": _run_config(tmp_path, "a", enabled=False),
+               "subset": _run_config(tmp_path, "a", enabled=False, subset=True)}
+    for cfg in configs.values():
+        run_real(cfg)
+    behind = STAGE_NAMES[STAGE_NAMES.index("extend_1km" if start == "extend" else start):-1]
+    for die_in in [s for s in behind if s != "denoise"]:
+        run_real(configs[broken], die_in=die_in, force=True, from_stage=start)
+        for mode in ("subset", "national", "subset"):
+            try:
+                run_real(configs[mode])
+            except ValueError as refusal:
+                message = str(refusal)
+                needed = "national" if 'mode = "national"' in message else mode
+                stage = message.split("--from ")[1].split(" --force")[0]
+                run_real(configs[needed], force=True, from_stage=stage)
+                run_real(configs[mode])
+        assert run_real(configs["national"]) == run_real(configs["subset"]) == [], die_in
+        assert not _note(cfg).exists(), die_in
+
+
+def test_force_run_over_work_files_with_their_old_names(tmp_path, run_real):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    new = cfg.work_dir / names.work("aggs", "100m")
+    new.rename(new.with_name(names.legacy_aliases(new.name)[0]))
+    run_real(cfg, force=True)
+    assert not _note(cfg).exists()
+
+
+def test_failed_tenure_rerun_names_the_way_out(tmp_path, run_real, monkeypatch):
+    """--from tenure --force broke off: the 1 km and the 100 m file can hold columns of different runs."""
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    run_real(cfg, die_in="tenure", force=True, from_stage="tenure")
+    with pytest.raises(ValueError, match="--from extend --force"):
+        run_real(cfg)
+    assert run_real(cfg, force=True, from_stage="extend") == ["extend_1km", *FINAL] and run_real(cfg) == []
+
+
+@pytest.mark.parametrize("keep_old_files", [False, True])
+def test_interrupted_force_run_on_tables_with_ages_of_the_other_fit(tmp_path, run_real, keep_old_files):
+    """The tables behind the interruption are from before the --force run and have the former ages: two
+    checks apply. Each names a command that leads out, the one on the interruption first."""
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg, die_in="extend_1km")  # the output files are still to be made from these tables
+    for stage in ("gemeinde", "gender", "topics8", "aggs", "regiostar"):
+        path = cfg.work_dir / names.work(stage, "100m")
+        pd.read_parquet(path).assign(AGE_16=2.0).to_parquet(path)
+    with pytest.raises(ValueError, match="holds other ages than .*--from gemeinde --force"):
+        run_real(cfg)
+    run_real(cfg, die_in="gender", force=True, from_stage="gemeinde")
+
+    expected = "a --force run was interrupted.*--from gender --force, or keep the old files by deleting"
+    with pytest.raises(ValueError, match=expected):
+        run_real(cfg)
+    if keep_old_files:  # the other way out of the first message leads to the second check
+        _note(cfg).unlink()
+        with pytest.raises(ValueError, match="holds other ages than .*--from gender --force"):
+            run_real(cfg)
+    assert run_real(cfg, from_stage="gender", force=True)[0] == "gender"
+    assert run_real(cfg) == [] and not _note(cfg).exists()
+
+
+def test_sanity_does_not_describe_an_old_file_of_an_interrupted_force_run_by_new_settings(tmp_path, run_real):
+    """The interruption alone would only be a warning, but the manifest names the settings of the config."""
+    former = replace(_run_config(tmp_path, "a", enabled=False), full_weight_dwelling_types=False)
+    cfg = replace(former, full_weight_dwelling_types=True)
+    run_real(former)
+    run_real(cfg, die_in="extend_100m", force=True, from_stage="extend")
+    with pytest.raises(ValueError, match=f"{cfg.out_100.name}.*full_weight_dwelling_types is false in the file"
+                                         ".*--from extend --force"):
+        run_real(cfg, from_stage="sanity")
+    with pytest.raises(ValueError, match="a --force run was interrupted.*--from extend_100m --force"):
+        run_real(cfg)
+    assert run_real(cfg, from_stage="extend_100m", force=True) == [*FINAL] and run_real(cfg) == []
+    assert run_real(cfg, from_stage="sanity") == []
 
 
 def test_finished_runs_of_several_tags_and_scopes_stay_cached(tmp_path, run):

@@ -66,9 +66,10 @@ def rake_to_margins(X: np.ndarray,
                     tol: float = 1e-10,
                     max_iter: int = 1000,
                     denom_eps: float = 1e-12,
-                    seed_eps: float = 1e-15) -> None:
+                    seed_eps: float = 1e-15) -> bool:
     """
     In-place IPF so rows -> row_targets and cols -> col_targets.
+    Returns False if it stopped at max_iter before both margins were met.
     Adds tiny 'support seeding' so columns with positive targets aren't stuck at zero.
     """
     assert X.ndim == 2
@@ -101,7 +102,8 @@ def rake_to_margins(X: np.ndarray,
 
         if (np.allclose(X.sum(axis=0), col_targets, rtol=1e-12, atol=1e-12) and
             np.allclose(X.sum(axis=1), row_targets, rtol=1e-12, atol=1e-12)):
-            break
+            return True
+    return False
 
 
 
@@ -292,6 +294,8 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
     diffcouter = 0
     rescaled_counter = 0
     max_rescale_rel = 0.0
+    not_converged = 0
+    max_margin_error = 0.0
     for k in tqdm(range(len(pids)), total=len(pids), disable=not kw["verbose"]):
         pid = pids[k]
         a, b = int(starts[k]), int(starts[k + 1])
@@ -358,7 +362,7 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
                 X *= rs
 
             # final rake (with support seeding, but only for positive cols)
-            rake_to_margins(
+            converged = rake_to_margins(
                 X, row_targets=t, col_targets=p,
                 tol=rake_tol, max_iter=rake_max_iter,
                 denom_eps=1e-12, seed_eps=1e-15
@@ -369,6 +373,10 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
         X_out[a:b, :] = X
 
         calc_rows = X.sum(axis=1)
+        if not converged:     # in the last outer iteration, whose result is kept
+            not_converged += 1
+            max_margin_error = max(max_margin_error, float(np.abs(calc_rows - t).max()),
+                                   float(np.abs(X.sum(axis=0) - p).max()))
         rel = np.abs(calc_rows - t) / np.maximum(t, 1.0)
         if rel.max(initial=0.0) > validate_row_tol:
             raise AssertionError(
@@ -395,17 +403,20 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
                     log.debug("WARNING: rel difference > 0.02")
 
     counters = dict(parent_sum_0=parent_sum_0_counter, rescaled=rescaled_counter,
-                    max_rescale_rel=max_rescale_rel, diff=diffcouter)
+                    max_rescale_rel=max_rescale_rel, diff=diffcouter,
+                    not_converged=not_converged, max_margin_error=max_margin_error)
     return X_out, counters
 
 
 def _merge_counters(parts: List[dict]) -> dict:
-    """Combine per-chunk diagnostic counters (sums; max for the largest rescale)."""
+    """Combine per-chunk diagnostic counters (sums; max for the largest values)."""
     return dict(
         parent_sum_0=sum(c["parent_sum_0"] for c in parts),
         rescaled=sum(c["rescaled"] for c in parts),
         max_rescale_rel=max([0.0] + [c["max_rescale_rel"] for c in parts]),
         diff=sum(c["diff"] for c in parts),
+        not_converged=sum(c["not_converged"] for c in parts),
+        max_margin_error=max([0.0] + [c["max_margin_error"] for c in parts]),
     )
 
 
@@ -603,6 +614,12 @@ def downscale_topics_parallel(
             getattr(spec, "name", "?"), n_parents[ti], c["rescaled"],
             c["max_rescale_rel"], c["parent_sum_0"], c["diff"],
         )
+        if c["not_converged"]:
+            log.warning(
+                "%s (%s): IPF stopped at its limit of %d iterations in %d of %d parents, "
+                "largest remaining margin error %.3g",
+                spec.name, spec.child_row_total_col, kw["rake_max_iter"], c["not_converged"],
+                n_parents[ti], c["max_margin_error"])
         results[spec.name] = pd.DataFrame(outs.pop(ti), index=child_df.index,
                                           columns=spec.child_cat_cols)
         if _log_progress and len(specs) > 1:

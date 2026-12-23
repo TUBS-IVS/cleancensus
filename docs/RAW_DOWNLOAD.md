@@ -72,7 +72,12 @@ automatically:
 ```toml
 [stages]
 merge = true
+extend = false
 ```
+
+`extend` is on by default and reads the tables of `ages`, `topics8` and `regiostar`. Leave it off
+while you only assemble the raw tables; for a full run switch on all stages
+([`config_full.toml`](../config_full.toml)).
 
 Downloads are cached in `data/raw/z22/` (gitignored). Re-runs are skipped if files exist.
 See [`docs/Z22_GATE_REPORT.md`](Z22_GATE_REPORT.md) for the validation of this ingest path
@@ -198,26 +203,22 @@ machine-enumerated.  For every topic listed with `zip = ""` in
 
 ---
 
-## Where the CSVs land and how the merge stage uses them
+## Where the CSVs land
 
-Unzipped CSVs are placed in `<out>/csv/` (default: `data/raw/csv/`).
+Unzipped CSVs are placed in `<out>/csv/` (default: `data/raw/csv/`), under the names Destatis gave
+them: `Zensus2022_<Thema>_<level>-Gitter.csv`, e.g. `Zensus2022_Bevoelkerung_100m-Gitter.csv`.
 
-The merge stage (enabled via `[stages] merge = true` in your config) globs for files
-matching `*<level>-Gitter*.csv` in the directory configured as `raw_dir`, for example:
+They are for inspection and your own analyses: no stage of the pipeline reads this folder. The
+`merge` stage takes the z22data Parquet files in `data/raw/z22/`, which it downloads itself, and the
+23 Destatis ZIPs in `data/raw/destatis/`, which `tools/download_raw_data.sh` fetches. If the ZIPs
+are somewhere else, name the folder in the config:
 
 ```toml
 [data]
-raw_dir = "data/raw/csv"
+destatis_raw_dir = "path/to/destatis-zips"
 ```
 
-The expected filename convention from Destatis is:
-```
-Zensus2022_<Thema>_<level>-Gitter.csv
-```
-e.g. `Zensus2022_Bevoelkerung_100m-Gitter.csv`.
-
-Make sure `raw_dir` in your config points to the same directory where the downloader
-places the CSVs (`data/raw/csv` by default).
+The tool ends with exit code 1 if a download failed.
 
 ---
 

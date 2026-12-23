@@ -43,7 +43,7 @@ up to the published totals and the three levels disagree (the problem this pipel
   2022*; grid geometry — *© GeoBasis-DE / BKG 2023* (https://www.bkg.bund.de).
 - **Automated download:** see [docs/RAW_DOWNLOAD.md](RAW_DOWNLOAD.md) for the manifest-driven
   downloader (`tools/download_zensus_grid.py`) that fetches and unzips the ZIPs into
-  `data/raw/csv/` for consumption by the merge stage.
+  `data/raw/csv/`. The merge stage does not read this folder.
 
 ## Pipeline input files and work_dir intermediates
 
@@ -159,7 +159,7 @@ In `Geburtsland` and `Pers_StaatsangGruppen`, `Ausland_Sonstige_*` is the sum of
 
 ### Destatis-CSV supplement columns (7 tables, all gated EXACT)
 
-The `merge` stage optionally ingests 7 Destatis CSV ZIPs from `data/raw/destatis/`
+The `merge` stage optionally ingests 7 Destatis CSV ZIPs from `data/raw/destatis/` (or `destatis_raw_dir`)
 that supply topics absent from z22data (z11-only in z22data's feature set).
 All 33 + 14 produced columns gate EXACT against the notebook-era T: artifacts
 (see `docs/Z22_GATE_REPORT.md`).
@@ -398,9 +398,9 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | Field | Type | Content |
 |---|---|---|
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
-| `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
+| `git_sha` | string | Commit of the checkout cleancensus runs from, or `"unknown"` (for example for an installed package) |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `two_level_topics`, `full_weight_dwelling_types`, `owner_quote_dash_as_zero`, `vacancy_gaps_from_households`, `fine_age_groups`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, `two_level_topics`, `full_weight_dwelling_types`, `owner_quote_dash_as_zero`, `vacancy_gaps_from_households`, `fine_age_groups`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |

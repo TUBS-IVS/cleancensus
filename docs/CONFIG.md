@@ -11,6 +11,9 @@ uv run cleancensus --config config.toml --dry-run   # prints the plan, no I/O
 The config file is loaded by `cleancensus/config.py:load_config()`.
 All paths in the config are resolved relative to the directory that contains the config file.
 
+An unknown section or key is an error that names the valid ones, so a typo cannot be ignored. On/off
+keys must be `true` or `false` without quotes.
+
 ---
 
 ## Sections and keys
@@ -22,7 +25,7 @@ All paths in the config are resolved relative to the directory that contains the
 | `inputs_dir` | string (path) | `"data/inputs"` | Must exist at run time | Directory containing the three canonical input files |
 | `outputs_dir` | string (path) | `"data/outputs"` | Created if absent | Destination for versioned output parquet files and the run manifest |
 | `version_tag` | string | `"v2"` | Any string; avoid spaces and slashes | Appended to output file names to distinguish pipeline runs |
-| `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the Destatis CSV ZIPs directory (default: `data/raw/destatis/` sibling of `inputs_dir`). Populated automatically by the merge stage if the directory exists. |
+| `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the directory with the Destatis ZIPs that `merge` reads, including the archive of the fine age groups (default: `data/raw/destatis/`, next to `inputs_dir`). `tools/download_raw_data.sh` fills the default folder. If the key is set and the folder holds none of the topic ZIPs, `merge` stops. |
 | `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`. Without either, the stage stops with an error. |
 | `regiostar_sheet` | string | `""` | Optional | Sheet name within the `regiostar_ref` workbook. Leave empty for auto-detection. |
 | `regionaltabellen_xlsx` | string (path) | *(derived)* | Optional | Path to `Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` for `--gemeinde-controls`. Default: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`. |
@@ -49,7 +52,7 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 | `full_weight_dwelling_types` | bool | `true` | — | Fits `Whg_Gebaeudetyp` to the published values of the cell itself instead of pulling cells below 50 dwellings to the mix of their square (see `docs/METHOD.md`, section 3). `false` restores the former fit. Existing files keep the old values until `extend` runs again (`--from extend --force`); until then a run with the other value is refused, as for `two_level_topics`. |
 | `owner_quote_dash_as_zero` | bool | `true` | — | Only with `derived_tenure`: a cell that the published owner quote lists with a dash has no owner (see `docs/METHOD.md`, "Quote semantics"). Reads `data/raw/z22/{1km,100m}/owner_occupier_0.parquet`, also in runs on prepared inputs, and downloads the two files (10 MB) if they are missing. `false` takes every quote of 0 as a missing value, as before. Existing files keep the old values until `tenure` runs again (`--from extend --force`); until then a run with the other value is refused, as for `two_level_topics`. |
 | `vacancy_gaps_from_households` | bool | `true` | — | Only with `derived_vacancy`: a square or cell without a published vacancy rate has no vacant dwelling if as many households as dwellings are published, otherwise a small fixed number, and a square at least what its own cells publish (see `docs/DATA.md`, "Vacancy columns"). `false` gives it the rate of the area around it, as before. Existing files keep the old values until `vacancy` runs again (`--from extend --force`); until then a run with the other value is refused, as for `two_level_topics`. |
-| `fine_age_groups` | bool | `true` | — | `merge` also reads the published table with eleven fine age groups, and `ages` fits the 10 km and 1 km squares to it (see `docs/METHOD.md`, "Single ages"). Without its archive in `data/raw/destatis/` `merge` stops at once; `tools/download_raw_data.sh` fetches it. `false` restores the former fit without the table. Existing files keep the old ages until all stages from `merge` on run again (`--from merge --force`). A run that would build on work files of the other fit, or whose finished output files were fitted with the other value, is refused before it starts. With the stage `ages` off and no cached work file of the ages in use, the ages come from prepared inputs and are not checked. |
+| `fine_age_groups` | bool | `true` | — | `merge` also reads the published table with eleven fine age groups, and `ages` fits the 10 km and 1 km squares to it (see `docs/METHOD.md`, "Single ages"). Without its archive in `destatis_raw_dir` `merge` stops at once; `tools/download_raw_data.sh` fetches it into the default folder. `false` restores the former fit without the table. Existing files keep the old ages until all stages from `merge` on run again (`--from merge --force`). A run that would build on work files of the other fit, or whose finished output files were fitted with the other value, is refused before it starts. With the stage `ages` off and no cached work file of the ages in use, the ages come from prepared inputs and are not checked. |
 
 ### `[scope]`
 
@@ -59,6 +62,10 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 | `ars_prefixes` | list of strings | `[]` | Required and non-empty when `mode = "subset"`; must be absent (or empty) when `mode = "national"` | ARS-5 codes (2-digit Land + 1-digit Regierungsbezirk + 2-digit Kreis) used to select 1 km parent cells for subset runs |
 
 `mode = "subset"` without `ars_prefixes` (and vice versa: `ars_prefixes` set with `mode = "national"`) raises a `ValueError` at config load, before anything runs.
+
+With the raw stages on, a subset run uses the 100 m tables a national run has left in `data/work/`. It cannot
+rebuild them: if they are missing, or `--force` covers them, the run is refused. Start it with
+`--from aggs --force` or later.
 
 ### `[run]`
 
@@ -88,6 +95,12 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_ref` |
 | `extend` | **`true`** | Harmonize additional topics from the catalog (stage_a 10 km→1 km, stage_b 1 km→100 m) | Prepared input files in `data/inputs/` (or `regiostar` output) |
 
+**Inputs of `extend`.** It reads the 10 km table of `ages`, the 1 km table of `topics8` and the 100 m
+table of `regiostar`, and for each of these stages that is off the prepared file in `inputs_dir`. New
+and old tables must not be mixed: with `extend` on, either all three stages are on (finished ones are
+not run again) or no raw→prepared stage at all. Any other combination stops before the first stage, also
+with `--dry-run`. To run only some raw stages, set `extend = false`.
+
 **External reference file config keys** (set these under `[data]` in the TOML):
 
 | Config key | Stage | Default resolution | Description |
@@ -101,9 +114,10 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | Flag | Description |
 |---|---|
 | `--dry-run` | Print the resolved execution plan and exit; no I/O |
-| `--force` | Re-run stages even if their outputs already exist (bypass cache). Resuming a broken-off run with denoising: see [`[denoise]`](#denoise) |
-| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete) |
+| `--force` | Re-run stages even if their outputs already exist (bypass cache). If the run breaks off, the files it had not replaced yet stay listed in `data/work/forced_run.json`. A later run that would take one of them as finished stops and names the command that computes them again; only `--from sanity` starts, with a warning |
+| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete). From there on, stages whose output is missing run; add `--force` to recompute finished ones. `--from tenure --force` recomputes only `tenure` and `vacancy`: they replace their own columns in the files of `extend` |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
+| `--fill {none,harmonize}` | Suppressed cells of the Gemeinde tables: keep them empty (`none`, default) or estimate them. Only with `--gemeinde-controls`, otherwise an error |
 
 ### `[denoise]`
 
@@ -154,8 +168,8 @@ the denoised values. The next run without `--from` puts that right.
 
 **Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
 changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
-broke off before that, `--force` is needed again. A stage that breaks off while it writes can leave an
-unreadable file that counts as finished; delete that file before resuming.
+broke off before that, or was started with `--from`, the next one can stop and name the `--force` command to use. A stage that breaks off while it writes
+leaves the former file as it was.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is

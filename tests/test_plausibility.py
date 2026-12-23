@@ -4,6 +4,7 @@ import logging
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 
 from cleancensus import names
@@ -65,6 +66,24 @@ def test_report_writes_the_cells_without_failing_the_run(tmp_path):
     pl.report_person_household_conflicts(cfg)
     written = pd.read_parquet(cfg.outputs_dir / "person_household_conflicts_t.parquet")
     assert len(written) == 3
+
+
+def test_interrupted_report_keeps_the_former_one(tmp_path, monkeypatch):
+    (tmp_path / "c.toml").write_text('[data]\noutputs_dir = "out"\nversion_tag = "t"\n', encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    cfg.outputs_dir.mkdir()
+    _frame(CELLS).to_parquet(cfg.out_100, index=False)
+    path = cfg.outputs_dir / "person_household_conflicts_t.parquet"
+    path.write_text("former")
+
+    def break_off(self, *args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pq.ParquetWriter, "write_table", break_off)
+    with pytest.raises(OSError, match="disk full"):
+        pl.report_person_household_conflicts(cfg)
+    assert path.read_text() == "former"
+    assert set(cfg.outputs_dir.iterdir()) == {path, cfg.out_100}
 
 
 def _run_extend(tmp_path, monkeypatch, cells, scope):

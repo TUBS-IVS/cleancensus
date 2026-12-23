@@ -217,6 +217,21 @@ def test_a_crash_of_the_report_does_not_end_the_run(tmp_path, monkeypatch, caplo
     assert not old.exists()  # it describes other files
 
 
+def test_an_interrupted_write_leaves_no_half_report(tmp_path, monkeypatch):
+    cfg = _config(tmp_path)
+    _write_sanity_inputs(cfg)
+    real = pd.DataFrame.to_csv
+
+    def break_off(self, path, **kwargs):
+        real(self.head(1), path, **kwargs)
+        raise OSError("disk full")
+    monkeypatch.setattr(pd.DataFrame, "to_csv", break_off)
+    before = set(cfg.outputs_dir.iterdir())
+    with pytest.raises(OSError, match="disk full"):
+        consistency.report_consistency(cfg)
+    assert set(cfg.outputs_dir.iterdir()) == before
+
+
 def test_an_old_report_that_cannot_be_deleted_is_named(tmp_path, monkeypatch, caplog):
     """On Windows another program that has the file open keeps it from being replaced."""
     monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)

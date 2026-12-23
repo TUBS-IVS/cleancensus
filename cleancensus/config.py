@@ -55,6 +55,10 @@ class Config:
     # data/raw/regiostar/. The stage stops if it is absent.
     regiostar_ref: Path | None = field(default=None, compare=False)
     regiostar_sheet: str = field(default="", compare=False)
+    # [data] sources outside of their default folders, see destatis_raw_dir and
+    # gemeinde_controls.run_gemeinde_controls. None means the default.
+    destatis_dir: Path | None = field(default=None, compare=False)
+    regionaltabellen_xlsx: Path | None = field(default=None, compare=False)
     # [data] external reference file paths for the gemeinde and gender stages.
     # Resolution order: (1) config key if set, (2) data/raw/ local copy.
     # Both default to None — the stages resolve them via _resolve_vg250 / _resolve_1000a_csv.
@@ -181,9 +185,12 @@ class Config:
     @property
     def destatis_raw_dir(self) -> Path:
         """Directory containing the 6 Destatis CSV ZIPs (copied from Downloads).
-        Defaults to data/raw/destatis (sibling of inputs_dir, gitignored).
+        Set by [data].destatis_raw_dir; defaults to data/raw/destatis (sibling of
+        inputs_dir, gitignored).
         Create it and populate it before enabling the merge stage.
         """
+        if self.destatis_dir is not None:
+            return self.destatis_dir
         return self.inputs_dir.parent / "raw" / "destatis"
 
     @property
@@ -205,11 +212,46 @@ PRODUCER_STAGES = (
 )
 
 
-def _resolve_stages(stages_cfg: dict) -> dict:
-    unknown = set(stages_cfg) - set(PRODUCER_STAGES)
+# Every section and key a config may contain. load_config refuses anything else, so a
+# misspelled key cannot be ignored.
+KNOWN_KEYS = {
+    "data": ("inputs_dir", "outputs_dir", "version_tag", "destatis_raw_dir",
+             "regionaltabellen_xlsx", "regiostar_ref", "regiostar_sheet",
+             "vg250_gpkg_path", "gemeinde_age_csv_path"),
+    "harmonize": ("topics", "tiers", "derived_tenure", "derived_vacancy", "two_level_topics",
+                  "full_weight_dwelling_types", "owner_quote_dash_as_zero",
+                  "vacancy_gaps_from_households", "fine_age_groups"),
+    "scope": ("mode", "ars_prefixes"),
+    "run": ("sanity", "write_manifest", "consistency_report"),
+    "stages": PRODUCER_STAGES,
+    "denoise": tuple(DenoiseConfig.__dataclass_fields__),
+}
+# The on/off keys among them. bool("false") is True, so they must be TOML booleans.
+SWITCHES = ("derived_tenure", "derived_vacancy", "two_level_topics", "full_weight_dwelling_types",
+            "owner_quote_dash_as_zero", "vacancy_gaps_from_households", "fine_age_groups",
+            "write_manifest", "consistency_report", "enabled", *PRODUCER_STAGES)
+
+
+def _check_keys(raw: dict) -> None:
+    unknown = set(raw) - set(KNOWN_KEYS)
     if unknown:
-        raise ValueError(
-            f"[stages] unknown stage(s): {sorted(unknown)}; valid: {list(PRODUCER_STAGES)}")
+        raise ValueError(f"unknown section(s) or keys outside of a section: {sorted(unknown)}; "
+                         f"valid sections: {list(KNOWN_KEYS)}")
+    for section, values in raw.items():
+        if not isinstance(values, dict):
+            raise ValueError(f"{section!r} must be a section [{section}], got {values!r}")
+        unknown = set(values) - set(KNOWN_KEYS[section])
+        if unknown:
+            what = "stage(s)" if section == "stages" else "key(s)"
+            raise ValueError(f"[{section}] unknown {what}: {sorted(unknown)}; "
+                             f"valid: {list(KNOWN_KEYS[section])}")
+        for key, value in values.items():
+            if key in SWITCHES and not isinstance(value, bool):
+                raise ValueError(f"[{section}] {key} must be true or false without quotes, "
+                                 f"got {value!r}")
+
+
+def _resolve_stages(stages_cfg: dict) -> dict:
     # default: only the additional-topics harmonization runs (today's behavior); the
     # raw->prepared stages are off until explicitly enabled (they consume raw CSVs).
     resolved = {s: False for s in PRODUCER_STAGES}
@@ -221,11 +263,6 @@ def _resolve_stages(stages_cfg: dict) -> dict:
 
 def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
                      stages: dict) -> DenoiseConfig:
-    unknown = set(denoise) - set(DenoiseConfig.__dataclass_fields__)
-    if unknown:
-        raise ValueError(
-            f"[denoise] unknown key(s): {sorted(unknown)}; "
-            f"valid: {list(DenoiseConfig.__dataclass_fields__)}")
     convert = {
         "enabled": bool, "noise_sd": float, "noise_max_shift": int, "learn_share": float,
         "seed": int, "model_path": lambda p: (repo_root / p).resolve(),
@@ -289,6 +326,7 @@ def load_config(path: str | Path) -> Config:
     path = Path(path).resolve()
     with open(path, "rb") as f:
         raw = tomllib.load(f)
+    _check_keys(raw)
 
     data = raw.get("data", {})
     harmonize = raw.get("harmonize", {})
@@ -311,6 +349,9 @@ def load_config(path: str | Path) -> Config:
     repo_root = path.parent
     inputs_dir = (repo_root / data.get("inputs_dir", "data/inputs")).resolve()
     outputs_dir = (repo_root / data.get("outputs_dir", "data/outputs")).resolve()
+
+    def optional_path(key: str) -> Path | None:
+        return (repo_root / data[key]).resolve() if key in data else None
 
     # RegioStaR reference: explicit TOML override, otherwise None (enrich.py auto-discovers)
     regiostar_ref_raw = data.get("regiostar_ref", None)
@@ -347,6 +388,8 @@ def load_config(path: str | Path) -> Config:
         write_manifest=bool(run.get("write_manifest", True)),
         stages=stages,
         config_path=path,
+        destatis_dir=optional_path("destatis_raw_dir"),
+        regionaltabellen_xlsx=optional_path("regionaltabellen_xlsx"),
         regiostar_ref=regiostar_ref,
         regiostar_sheet=regiostar_sheet,
         vg250_gpkg_path=vg250_gpkg_path,

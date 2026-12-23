@@ -15,18 +15,24 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from cleancensus import __version__, names, report
+from cleancensus.atomic import replacing
 from cleancensus.config import load_config
 from cleancensus.logsetup import get_logger, setup_logging
-from cleancensus.pipeline import plan, run_pipeline
+from cleancensus.pipeline import check_extend_inputs, plan, run_pipeline
 
 log = get_logger("cli")
 
 
 def _git_sha() -> str:
+    """Commit of the checkout this package runs from, "unknown" without one."""
+    checkout = Path(__file__).resolve().parent.parent
+    if not (checkout / ".git").exists():
+        return "unknown"
     try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+        out = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True,
                              text=True, timeout=10, check=True)
         return out.stdout.strip()
     except Exception:
@@ -45,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--force", action="store_true",
                     help="re-run enabled stages even if their output already exists")
     ap.add_argument("--from", dest="from_stage", default=None,
-                    help="run from this stage onward (earlier enabled stages are skipped)")
+                    help="skip the stages before this one; from here on, stages whose output "
+                         "is missing run (with --force: all of them)")
     ap.add_argument(
         "--gemeinde-controls",
         action="store_true",
@@ -65,7 +72,6 @@ def main(argv: list[str] | None = None) -> int:
         "--fill",
         dest="fill",
         choices=["none", "harmonize"],
-        default="none",
         help=(
             "Suppression handling for Gemeinde tables (requires --gemeinde-controls). "
             "none (default): keep NaN for suppressed cells. "
@@ -80,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-q", "--quiet", action="store_true",
                     help="quiet logging (WARNING): only warnings and errors")
     args = ap.parse_args(argv)
+    if args.fill is not None and not args.gemeinde_controls:
+        ap.error("--fill requires --gemeinde-controls")
 
     level = "DEBUG" if args.verbose else "WARNING" if args.quiet else "INFO"
     setup_logging(level)
@@ -90,10 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.gemeinde_controls:
         from cleancensus.gemeinde_controls import run_gemeinde_controls
         log.info("parsing Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx ...")
-        run_gemeinde_controls(cfg, fill=args.fill)
+        run_gemeinde_controls(cfg, fill=args.fill or "none")
         log.info("gemeinde-controls done")
         return 0
 
+    check_extend_inputs(cfg)
     steps = plan(cfg, force=args.force, from_stage=args.from_stage)
 
     report.print_banner(cfg, steps)
@@ -123,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             "config_resolved": {
                 "version_tag": cfg.version_tag,
                 "topics": cfg.topics,
+                "derived_vacancy": cfg.derived_vacancy,
                 "derived_tenure": cfg.derived_tenure,
                 "two_level_topics": cfg.two_level_topics,
                 "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
@@ -151,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
             },
         }
         mpath = cfg.outputs_dir / f"run_manifest_{cfg.version_tag}.json"
-        mpath.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        with replacing(mpath) as tmp:
+            tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log.info("wrote manifest %s", mpath.name)
 
     existing_outputs = [p for p in (cfg.out_1, cfg.out_100) if p.exists()]

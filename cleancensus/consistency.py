@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 
 from cleancensus import names
 from cleancensus.ages_stage import age_cols, make_fiveclass_bins, make_tenyear_bins
+from cleancensus.atomic import replacing
 from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
 from cleancensus.logsetup import get_logger
@@ -537,7 +538,8 @@ def report_consistency(cfg) -> None:
     report = report[["level", "topic", "rule", "guaranteed", "status", "checked",
                      "violations", "at_least_one", "absolute_sum", "maximum"]]
     report = report.astype({"violations": "Int64", "at_least_one": "Int64"})
-    report.to_csv(path, index=False)
+    with replacing(path) as tmp:
+        report.to_csv(tmp, index=False)
     log.info(f"[INFO] consistency report: {len(report):,} rules, "
              f"{int(report['violations'].fillna(0).gt(0).sum()):,} with deviations "
              f"({len(summary) - len(report):,} inactive or without data left out), wrote {path}")

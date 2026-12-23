@@ -26,6 +26,7 @@ and verified against that file (local equivalence gate):
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Sequence
 
@@ -35,6 +36,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.config import Config
 from cleancensus.logsetup import get_logger
 
@@ -218,36 +220,35 @@ def run_aggs(cfg: Config) -> None:
     # Adaptive batch size: ~500k rows for national, all-at-once for small files
     batch_size = 500_000 if n_rows > 2_000_000 else n_rows
 
-    for batch in pf.iter_batches(batch_size=batch_size):
-        tbl = pa.Table.from_batches([batch])
-        df  = tbl.to_pandas()
+    with replacing(out_path) as tmp, ExitStack() as open_writer:
+        for batch in pf.iter_batches(batch_size=batch_size):
+            tbl = pa.Table.from_batches([batch])
+            df  = tbl.to_pandas()
 
-        aggs_df = _compute_aggs(df)
+            aggs_df = _compute_aggs(df)
 
-        # Add agg columns. M_TOTAL/F_TOTAL already exist (written by the gender
-        # stage and carried through topics8) — OVERWRITE them in place rather than
-        # appending, which would create duplicate field names and break the
-        # downstream pyarrow dataset reader (extend stage_b).
-        for col in aggs_df.columns:
-            arr = pa.array(aggs_df[col].to_numpy(dtype="float64"))
-            if col in tbl.schema.names:
-                tbl = tbl.set_column(tbl.schema.get_field_index(col), col, arr)
-            else:
-                tbl = tbl.append_column(col, arr)
+            # Add agg columns. M_TOTAL/F_TOTAL already exist (written by the gender
+            # stage and carried through topics8) — OVERWRITE them in place rather than
+            # appending, which would create duplicate field names and break the
+            # downstream pyarrow dataset reader (extend stage_b).
+            for col in aggs_df.columns:
+                arr = pa.array(aggs_df[col].to_numpy(dtype="float64"))
+                if col in tbl.schema.names:
+                    tbl = tbl.set_column(tbl.schema.get_field_index(col), col, arr)
+                else:
+                    tbl = tbl.append_column(col, arr)
 
-        # fail-fast: never write a table with duplicate columns
-        if len(set(tbl.schema.names)) != len(tbl.schema.names):
-            from collections import Counter
-            dups = [n for n, c in Counter(tbl.schema.names).items() if c > 1]
-            raise ValueError(f"[aggs] duplicate columns after build: {dups}")
+            # fail-fast: never write a table with duplicate columns
+            if len(set(tbl.schema.names)) != len(tbl.schema.names):
+                from collections import Counter
+                dups = [n for n, c in Counter(tbl.schema.names).items() if c > 1]
+                raise ValueError(f"[aggs] duplicate columns after build: {dups}")
 
-        if writer is None:
-            writer = pq.ParquetWriter(out_path, tbl.schema, compression="snappy")
-        writer.write_table(tbl)
-        rows_written += len(tbl)
-
-    if writer is not None:
-        writer.close()
+            if writer is None:
+                writer = open_writer.enter_context(
+                    pq.ParquetWriter(tmp, tbl.schema, compression="snappy"))
+            writer.write_table(tbl)
+            rows_written += len(tbl)
 
     log_aggs.info(f"wrote {rows_written:,} rows -> {out_path}")
     log_aggs.info(f"new columns: {ALL_AGG_OUTPUT_COLS}")
@@ -426,32 +427,31 @@ def run_regiostar(cfg: Config) -> None:
 
     batch_size = 500_000 if n_rows > 2_000_000 else n_rows
 
-    for batch in pf.iter_batches(batch_size=batch_size):
-        tbl = pa.Table.from_batches([batch])
-        ars_col = tbl[ARS_COL].to_pylist()
+    with replacing(out_path) as tmp, ExitStack() as open_writer:
+        for batch in pf.iter_batches(batch_size=batch_size):
+            tbl = pa.Table.from_batches([batch])
+            ars_col = tbl[ARS_COL].to_pylist()
 
-        # Derive 8-digit AGS from ARS
-        ags8_series = pd.Series(ars_col, dtype=object).apply(
-            lambda x: _ars_to_ags8(x) if x is not None else None
-        )
+            # Derive 8-digit AGS from ARS
+            ags8_series = pd.Series(ars_col, dtype=object).apply(
+                lambda x: _ars_to_ags8(x) if x is not None else None
+            )
 
-        for col in REGIOSTAR_COLS:
-            mapped = ags8_series.map(lookup[col])  # NaN for no match
-            arr = pa.array(mapped.to_numpy(dtype="float64"), type=pa.float64())
-            tbl = tbl.append_column(col, arr)
+            for col in REGIOSTAR_COLS:
+                mapped = ags8_series.map(lookup[col])  # NaN for no match
+                arr = pa.array(mapped.to_numpy(dtype="float64"), type=pa.float64())
+                tbl = tbl.append_column(col, arr)
 
-        # Tally match rate (once per batch using first RegioStaR col)
-        n_matched = int((~ags8_series.map(lookup[REGIOSTAR_COLS[0]]).isna()).sum())
-        total_matched   += n_matched
-        total_unmatched += len(ags8_series) - n_matched
+            # Tally match rate (once per batch using first RegioStaR col)
+            n_matched = int((~ags8_series.map(lookup[REGIOSTAR_COLS[0]]).isna()).sum())
+            total_matched   += n_matched
+            total_unmatched += len(ags8_series) - n_matched
 
-        if writer is None:
-            writer = pq.ParquetWriter(out_path, tbl.schema, compression="snappy")
-        writer.write_table(tbl)
-        rows_written += len(tbl)
-
-    if writer is not None:
-        writer.close()
+            if writer is None:
+                writer = open_writer.enter_context(
+                    pq.ParquetWriter(tmp, tbl.schema, compression="snappy"))
+            writer.write_table(tbl)
+            rows_written += len(tbl)
 
     log_regiostar.info(
         f"wrote {rows_written:,} rows -> {out_path}\n"

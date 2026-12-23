@@ -27,9 +27,11 @@ def _run(tmp_path, spec, behaviour, **kw):
 ORDER_SPEC = [("R", ()), ("A", ("R",)), ("B", ("R",)), ("C", ("A",)), ("D", ("B", "C"))]
 
 
-def scenario_order(tmp_path) -> list[str]:
-    """Every stage starts only after all of its dependencies have ended."""
-    cfg, _ = _run(tmp_path, ORDER_SPEC, {"A": {"sleep": 1.0}, "B": {"sleep": 0.2}})
+def scenario_order(tmp_path, hold=1.0) -> list[str]:
+    """Every stage starts only after all of its dependencies have ended.
+
+    A stays open for ``hold`` seconds, or until C, which depends on it, has started."""
+    cfg, _ = _run(tmp_path, ORDER_SPEC, {"A": {"hold": ("C", hold)}, "B": {"sleep": 0.2}})
     anc = pl._ancestors(make_registry(ORDER_SPEC))
     bad = []
     for name, _deps in ORDER_SPEC:
@@ -238,7 +240,8 @@ MUT_ORIG = {}
 
 # mutant: (attribute, replacement, scenario that must catch it, scenario kwargs)
 MUTANTS = {
-    "dependencies_ignored": ("_ready_stages", _ready_ignoring_deps, "order", {}),
+    "dependencies_ignored": ("_ready_stages", _ready_ignoring_deps, "order",
+                             {"hold": 60.0}),
     "serial_scheduler": ("_MAX_PARALLEL", 1, "concurrency", {"timeout": 3.0}),
     "threads_instead_of_processes": ("_start_stage_process", _ThreadHandle, "concurrency", {}),
     "siblings_killed_on_failure": ("_on_stage_failure", _kill_siblings, "failure", {}),

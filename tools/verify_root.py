@@ -23,6 +23,7 @@ Nothing a candidate run writes may reach the reference root:
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -101,6 +102,11 @@ def _build_raw(raw: Path, golden_raw: Path) -> None:
             dst.symlink_to(entry, target_is_directory=entry.is_dir())
 
 
+def _toml_string(value) -> str:
+    """TOML basic string. The escapes of JSON (backslash, quote) are valid there, too."""
+    return json.dumps(str(value), ensure_ascii=False)
+
+
 def build(args) -> Path:
     root = args.root.resolve()
     gd = args.golden_data.resolve()
@@ -147,10 +153,12 @@ def build(args) -> Path:
         "[data]",
         'inputs_dir = "data/inputs"',
         'outputs_dir = "data/outputs"',
-        f'version_tag = "{args.version_tag}"',
-        f'vg250_gpkg_path = "{raw_g / "vg250" / "DE_VG250.gpkg"}"',
-        f'gemeinde_age_csv_path = "{raw_g / "genesis" / "1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"}"',
-        f'regiostar_ref = "{raw_g / "regiostar" / "bbsr-referenz-gebietsstand-2022.xlsx"}"',
+        f"version_tag = {_toml_string(args.version_tag)}",
+        f"vg250_gpkg_path = {_toml_string(raw_g / 'vg250' / 'DE_VG250.gpkg')}",
+        "gemeinde_age_csv_path = " + _toml_string(
+            raw_g / "genesis" / "1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"),
+        "regiostar_ref = " + _toml_string(
+            raw_g / "regiostar" / "bbsr-referenz-gebietsstand-2022.xlsx"),
         "",
         "[harmonize]",
         f"topics = {topics}",
@@ -167,7 +175,7 @@ def build(args) -> Path:
         "[stages]",
     ] + [f"{s} = {str(on).lower()}" for s, on in stages.items()]
     cfg = root / "config.toml"
-    cfg.write_text("\n".join(lines) + "\n")
+    cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return cfg
 
 

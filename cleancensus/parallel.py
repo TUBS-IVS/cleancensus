@@ -3,6 +3,7 @@
 * :func:`default_workers` - how many worker processes to use: the CPUs this process may
   run on (affinity, capped by a cgroup CPU quota if one is set) minus 2, at least 1.
   ``CLEANCENSUS_MAX_WORKERS`` overrides it (tests, or throttling next to another job).
+  On Windows it is at most 61, the most a process pool can wait for there.
 * :func:`mp_context` - ``forkserver`` where available (safe even when the calling process
   has threads), else ``spawn``.
 * :func:`partition_contiguous` / :func:`group_starts` - split an ordered list of
@@ -14,12 +15,14 @@ from __future__ import annotations
 import logging
 import math
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
 
 ENV_MAX_WORKERS = "CLEANCENSUS_MAX_WORKERS"
 RESERVED_CORES = 2
+WINDOWS_MAX_WORKERS = 61   # ProcessPoolExecutor refuses more there
 
 
 def _cgroup_cpu_limit() -> float | None:
@@ -53,21 +56,24 @@ def usable_cpus() -> int:
 
 
 def default_workers() -> int:
-    """Worker processes to use: usable CPUs minus 2 (min 1), or the env override."""
+    """Worker processes to use: usable CPUs minus 2 (min 1), or the env override; at most
+    WINDOWS_MAX_WORKERS on Windows."""
     env = os.environ.get(ENV_MAX_WORKERS, "").strip()
     if env:
         n = int(env)
         if n < 1:
             raise ValueError(f"{ENV_MAX_WORKERS} must be >= 1, got {env!r}")
-        return n
-    return max(1, usable_cpus() - RESERVED_CORES)
+    else:
+        n = max(1, usable_cpus() - RESERVED_CORES)
+    return min(n, WINDOWS_MAX_WORKERS) if sys.platform == "win32" else n
 
 
 def describe_workers(workers: int) -> str:
     env = os.environ.get(ENV_MAX_WORKERS, "").strip()
-    if env:
-        return f"{workers} worker(s) ({ENV_MAX_WORKERS}={env})"
-    return f"{workers} worker(s) ({usable_cpus()} usable CPUs - {RESERVED_CORES})"
+    source = f"{ENV_MAX_WORKERS}={env}" if env else f"{usable_cpus()} usable CPUs - {RESERVED_CORES}"
+    if sys.platform == "win32" and workers == WINDOWS_MAX_WORKERS:
+        source += f", at most {WINDOWS_MAX_WORKERS} on Windows"
+    return f"{workers} worker(s) ({source})"
 
 
 def mp_context():

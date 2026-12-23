@@ -253,7 +253,10 @@ def harmonize_hierarchy(
     Use original topic categories and totals. Unknown observations should be NA.
     Priors are documented regional weights in catalog order, supplied separately
     for the top categories and the foreign subgroups. Missing priors leave positive
-    mass without a local or parent signal unresolved (NA categories).
+    mass without a local or parent signal unresolved (NA categories). An NA child
+    total counts as 0, without an event, if other children of its group have mass:
+    the grid tables do not list empty cells. In a group without any mass it is
+    estimated.
 
     Supply every child of every linked group. If a child frame carries
     `attrs["complete_parent_ids"]`, linked groups must appear in that collection.

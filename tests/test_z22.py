@@ -1,6 +1,10 @@
 """Unit tests for cleancensus.z22 (no network access required)."""
 from __future__ import annotations
 
+import io
+from types import SimpleNamespace
+
+import pandas as pd
 import pytest
 
 
@@ -219,3 +223,86 @@ class TestGebaeudetypSemanticDirection:
                    if f == "dwelling_building_size" and c > 0]
         assert targets, "dwelling_building_size categories missing from FEATURE_MAP"
         assert all("_Wohnung_Gebaeudetyp_Groesse" in t for t in targets), targets
+
+
+# ---------------------------------------------------------------------------
+# Downloads
+# ---------------------------------------------------------------------------
+
+class TestDownload:
+    """A cached file counts only if it is a readable parquet file."""
+
+    FEATURE = ("population", 0)
+
+    @pytest.fixture
+    def server(self, monkeypatch):
+        """Stands in for the mirror: serves ``responses`` one after the other."""
+        from cleancensus import z22
+
+        responses, requested = [], []
+
+        def urlopen(req, timeout):
+            requested.append(req.full_url)
+            return io.BytesIO(responses.pop(0))
+
+        monkeypatch.setattr(z22.urllib.request, "urlopen", urlopen)
+        monkeypatch.setattr(z22.time, "sleep", lambda s: None)
+        return SimpleNamespace(responses=responses, requested=requested)
+
+    @staticmethod
+    def _parquet() -> bytes:
+        buf = io.BytesIO()
+        pd.DataFrame({"x": [1], "y": [2], "value": [3]}).to_parquet(buf)
+        return buf.getvalue()
+
+    def _download(self, tmp_path):
+        from cleancensus.z22 import download_z22
+
+        path, = download_z22("10km", [self.FEATURE], tmp_path)
+        return path
+
+    def test_readable_cached_file_is_kept(self, tmp_path, server):
+        (tmp_path / "population_0.parquet").write_bytes(self._parquet())
+        self._download(tmp_path)
+        assert server.requested == []
+
+    @pytest.mark.parametrize("cut", [0, 4, -20], ids=["empty", "header only", "short"])
+    def test_broken_cached_file_is_downloaded_again(self, tmp_path, server, cut):
+        good = self._parquet()
+        (tmp_path / "population_0.parquet").write_bytes(good[:cut])
+        server.responses.append(good)
+        path = self._download(tmp_path)
+        assert path.read_bytes() == good
+
+    def test_cached_file_with_a_damaged_footer_is_downloaded_again(self, tmp_path, server):
+        good = self._parquet()
+        size = int.from_bytes(good[-8:-4], "little")
+        damaged = good[:-8 - size] + b"\xff" * size + good[-8:]  # length and end mark are intact
+        (tmp_path / "population_0.parquet").write_bytes(damaged)
+        server.responses.append(good)
+        assert self._download(tmp_path).read_bytes() == good
+
+    def test_response_that_is_no_parquet_is_retried(self, tmp_path, server):
+        good = self._parquet()
+        server.responses += [b"<html>busy</html>", good]
+        assert self._download(tmp_path).read_bytes() == good
+
+    def test_failed_download_leaves_no_file(self, tmp_path, server):
+        server.responses += [b"<html>busy</html>"] * 3
+        with pytest.raises(RuntimeError, match="after 3 attempts"):
+            self._download(tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("exists", [False, True])
+def test_wrong_destatis_folder_from_the_config_stops_before_the_merge(tmp_path, monkeypatch, exists):
+    """Without the check, tables without these columns would count as finished."""
+    from cleancensus import z22
+    from cleancensus.config import load_config
+
+    monkeypatch.setattr(z22, "download_z22", lambda *a, **k: pytest.fail("the merge has started"))
+    if exists:
+        (tmp_path / "destatsi").mkdir()
+    (tmp_path / "c.toml").write_text('[data]\ndestatis_raw_dir = "destatsi"\n', encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match=r"destatis_raw_dir.*destatsi"):
+        z22.run_merge_z22(load_config(tmp_path / "c.toml"))

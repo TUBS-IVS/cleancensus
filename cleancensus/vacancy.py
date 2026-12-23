@@ -23,12 +23,12 @@ rather than writing separate outputs.
 """
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 
+from cleancensus.atomic import replacing
 from cleancensus.harmonization import (
     TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
@@ -243,7 +243,6 @@ def run_vacancy(cfg) -> None:
     _add_vacancy(df1, df100, df100[counts] if from_households else None)
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
-    tmp_path = cfg.out_100.with_suffix(".tmp.parquet")
     dataset = ds.dataset(cfg.out_100, format="parquet")
     keep_cols = [c for c in dataset.schema.names if c not in (OCC_100, VAC_100)]  # a second run replaces them
     full_schema = pa.schema(
@@ -251,25 +250,21 @@ def run_vacancy(cfg) -> None:
         + [pa.field(OCC_100, pa.float32()), pa.field(VAC_100, pa.float32())],
         metadata=fit_metadata(_fit(cfg, cfg.out_100)),
     )
-    writer, pos = None, 0
+    pos = 0
     scanner = dataset.scanner(columns=keep_cols, batch_size=1_000_000)
-    for rb in scanner.to_reader():
-        tbl = pa.Table.from_batches([rb])
-        n = tbl.num_rows
-        for c in (OCC_100, VAC_100):
-            tbl = tbl.append_column(
-                c,
-                pa.array(df100[c].iloc[pos : pos + n].to_numpy(), type=pa.float32()),
-            )
-        tbl = tbl.select([f.name for f in full_schema])
-        if writer is None:
-            writer = pq.ParquetWriter(tmp_path, full_schema)
-        writer.write_table(tbl)
-        pos += n
-    if writer:
-        writer.close()
-    assert pos == len(df100), f"row mismatch: streamed {pos} vs frame {len(df100)}"
-    os.replace(tmp_path, cfg.out_100)
+    with replacing(cfg.out_100) as tmp, pq.ParquetWriter(tmp, full_schema) as writer:
+        for rb in scanner.to_reader():
+            tbl = pa.Table.from_batches([rb])
+            n = tbl.num_rows
+            for c in (OCC_100, VAC_100):
+                tbl = tbl.append_column(
+                    c,
+                    pa.array(df100[c].iloc[pos : pos + n].to_numpy(), type=pa.float32()),
+                )
+            tbl = tbl.select([f.name for f in full_schema])
+            writer.write_table(tbl)
+            pos += n
+        assert pos == len(df100), f"row mismatch: streamed {pos} vs frame {len(df100)}"
     log.info(f"wrote {cfg.out_100} (+2 cols, {pos:,} rows)")
 
 
@@ -331,7 +326,9 @@ def check_vacancy(cfg) -> int:
         )
 
     sub = df[[OCC_100, VAC_100]]
-    chk("no NaN", int(sub.isna().sum().sum()) == 0)
+    # Comparisons with NaN are false, so the checks above do not notice a missing value.
+    nan = df[[OCC_100, VAC_100, DWG_ADJ_100]].isna().sum()
+    chk("no NaN", not nan.any(), ", ".join(f"{c}: {n}" for c, n in nan[nan > 0].items()))
     chk("no negatives", float(sub.min().min()) >= 0)
 
     # 1km margin echo

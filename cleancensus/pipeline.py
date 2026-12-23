@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import Callable
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.config import Config, DenoiseConfig
 from cleancensus.logsetup import get_logger
 
@@ -412,6 +413,8 @@ _ANCESTORS = _ancestors(REGISTRY)
 
 # --- planning & execution --------------------------------------------------
 
+_RAW_STAGES = tuple(n for n in STAGE_NAMES if n not in ("extend_1km", "extend_100m", "tenure", "vacancy", "sanity"))
+
 _LEVELS_WRITTEN = {"merge": names.LEVELS, "totals": names.LEVELS, "ages_1km": ("10km", "1km"),
                    "topics8_1km": ("1km",)}  # all other stages with work files: 100m
 
@@ -691,11 +694,24 @@ _WRITE_SHARED_1KM: dict[str, Callable[[Config], bool]] = {
 }
 
 
-def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False) -> None:
+def _without_columns(stage: str, path: Path, cfg: Config) -> bool:
+    """Whether tenure or vacancy still has to add its columns to this output file."""
+    if stage not in ("tenure", "vacancy"):
+        return False
+    from cleancensus import tenure, vacancy
+    spec = {"tenure": tenure.SPEC, "vacancy": vacancy.SPEC}[stage]
+    own = spec.parent_cat_cols if path == cfg.out_1 else spec.child_cat_cols
+    return not set(own) & set(_columns_of(path))
+
+
+def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
+                      unfinished: frozenset[tuple[str, str]] = frozenset()) -> None:
     """Refuse to build on, check or describe output files that were fitted with other settings.
 
     Also if only sanity runs: the manifest names the settings of the config. A run does not refit the
     1 km file under the 100 m file of the other mode either; with ``force`` it does, with a warning.
+    ``unfinished``: (stage, file) that ``_check_forced_left`` has warned about. Without the columns of
+    the stage such a file has no settings to compare.
     """
     from cleancensus.stages import read_fit
 
@@ -721,6 +737,8 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False)
         wanted = settings(cfg)
         if actions[stage] != "run":
             for path in files(cfg):
+                if (stage, str(path)) in unfinished and path.exists() and _without_columns(stage, path, cfg):
+                    continue
                 differ = differing(path, wanted) if path.exists() else {}
                 if differ:
                     raise ValueError(
@@ -745,15 +763,92 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False)
 
 
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
-    """Refuse a subset run with denoising that would have to rebuild the shared 100 m tables.
+    """Refuse a subset run that would have to rebuild the shared 100 m tables.
 
     In subset mode topics8_100m writes a file of its own, so aggs would take over the old
     national one, and topics8_100m would never count as up to date.
     """
-    if _denoising(cfg) and cfg.mode == "subset" and actions.get("topics8_100m") == "run":
-        raise ValueError(f'the 100 m tables in {cfg.work_dir} are missing or outdated (or --force '
+    if (actions.get("topics8_100m") == "run" and cfg.mode == "subset"
+            and (_denoising(cfg) or actions.get("aggs") == "run")):
+        first, = _outputs("topics8_100m", cfg)
+        raise ValueError(f'the 100 m tables from {first} on are missing or outdated (or --force '
                          f'covers them), and a subset run cannot rebuild them. Run the config with '
                          f'mode = "national" first')
+
+
+# --- interrupted --force runs ---
+# A forced run writes down which files it is going to replace, and takes each one off the list
+# when its stage has finished. What is still listed when no run is active is from before the
+# forced run, although it exists, and must not count as finished.
+
+def _forced_run_path(cfg: Config) -> Path:
+    return cfg.work_dir / "forced_run.json"
+
+
+def _forced_left(cfg: Config) -> set[tuple[str, str]]:
+    path = _forced_run_path(cfg)
+    return {(stage, file) for stage, file in json.loads(path.read_text("utf-8"))} if path.exists() else set()
+
+
+def _save_forced_left(cfg: Config, left: set[tuple[str, str]]) -> None:
+    path = _forced_run_path(cfg)
+    if not left:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with replacing(path) as tmp:
+        tmp.write_text(json.dumps(sorted(left), indent=1), encoding="utf-8")
+
+
+def _forced_entries(name: str, cfg: Config) -> set[tuple[str, str]]:
+    """(stage, file) for all files a stage writes, under the names it writes them to."""
+    if name == "sanity" or name == "topics8_100m" and cfg.mode == "subset":
+        return set()  # writes no file, or one that no stage reads
+    if name == "extend_1km":
+        files = [cfg.out_1]
+    elif name == "extend_100m":
+        files = [_final_100m_path(cfg)]
+    elif name in ("tenure", "vacancy"):
+        files = [cfg.out_1, _final_100m_path(cfg)]
+    else:
+        files = [cfg.work_dir / names.work(name.split("_")[0], level)
+                 for level in _LEVELS_WRITTEN.get(name, ("100m",))]
+    return {(name, str(f)) for f in files}
+
+
+def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | None) -> frozenset[tuple[str, str]]:
+    """Refuse a run on files that an interrupted --force run was to replace, unless it replaces them.
+
+    ``--from sanity`` only gets a warning; the result is what it warns about, as (stage, file).
+    """
+    left = _forced_left(cfg)
+    if not left:
+        return frozenset()
+    enabled = [name for name, a in actions.items() if a != "skip-disabled"]
+    used = set().union(*(_forced_entries(name, cfg) for name in enabled))
+    # The enabled raw stages also rest on the work files of all stages before them, switched off
+    # or not; national and subset runs share these files.
+    national = replace(cfg, mode="national")
+    behind = {a for name in enabled if name in _RAW_STAGES for a in (name, *_ANCESTORS[name])}
+    left &= used.union(*(_forced_entries(name, national) for name in behind))
+    replaced = set().union(*(_forced_entries(name, cfg) for name, a in actions.items() if a == "run"))
+    if left <= replaced:
+        return frozenset()
+
+    old = [name for name in STAGE_NAMES if any(name == stage for stage, _ in left)]
+    # tenure and vacancy add columns to the files of extend, so they start from new ones
+    start = "extend" if old[0] in ("tenure", "vacancy") else old[0]
+    needs = [f"{key} = true" for key in dict.fromkeys(n.split("_")[0] for n in old if n not in enabled)]
+    if cfg.mode == "subset" and STAGE_NAMES.index(old[0]) <= STAGE_NAMES.index("topics8_100m"):
+        needs.append('mode = "national"')  # see _check_subset
+    config = f" and a config with {', '.join(needs)}" if needs else ""
+    message = (f"a --force run was interrupted, and the files of these stages are still from before it: "
+               f"{', '.join(old)}. Compute them again with --from {start} --force{config}, or keep the old "
+               f"files by deleting {_forced_run_path(cfg)}")
+    if from_stage != "sanity":
+        raise ValueError(message)
+    log.warning(message)
+    return frozenset(left)
 
 
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
@@ -787,9 +882,12 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
+    # Before the checks of the fit: after an interruption the tables can be of two fits, and this
+    # message starts at the first table that is old, without a hint to change the config.
+    unfinished = _check_forced_left(cfg, actions, from_stage) if registry is REGISTRY else frozenset()
     _check_age_fit(cfg, actions)
     _check_birth_fit(cfg, actions)
-    _check_output_fit(cfg, actions, force)
+    _check_output_fit(cfg, actions, force, unfinished)
     return out
 
 
@@ -926,8 +1024,7 @@ def _decode_result(name: str, msg):
 def _on_stage_failure(name: str, running: dict) -> None:
     """Called when a stage failed while others still run: let them finish.
 
-    Running stages are never killed: a half-written artifact would count as complete
-    (``is_complete`` checks existence) on the next run.
+    Running stages are never killed: their finished output is the cache of the next run.
     """
     if running:
         log.warning("stage %s failed; waiting for running stage(s) %s to finish before "
@@ -959,15 +1056,35 @@ def _eta(pending, running, ancestors, prev_timings, order) -> str:
     return f"~{format_duration(max(finish.values()))}"
 
 
+# The stage that writes each input table of extend; if it is off, extend reads that table
+# from inputs_dir (Config.resolved_path_*).
+_EXTEND_INPUTS = {"ages": "10 km", "topics8": "1 km", "regiostar": "100 m"}
+
+
+def check_extend_inputs(cfg: Config) -> None:
+    """Refuse [stages] with which extend would mix new tables with old prepared ones."""
+    on = [s for s, enabled in cfg.stages.items() if enabled and s != "extend"]
+    off = [s for s in _EXTEND_INPUTS if s not in on]
+    if cfg.stages.get("extend") and on and off:
+        raise ValueError(
+            f"[stages] with {', '.join(on)} on and {', '.join(off)} off, extend would read the "
+            f"{', '.join(_EXTEND_INPUTS[s] for s in off)} table from {cfg.inputs_dir}, which the "
+            f"stages before it do not write. Either switch on {', '.join(off)} (finished stages "
+            f"are not run again) or set extend = false")
+
+
 def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None,
                  *, registry=None):
     """Execute the enabled stages along their dependencies. Returns (timings, sanity_failures).
 
-    Raises NotImplementedError if a config enables a not-yet-implemented stage; a stage's
-    exception is re-raised after any concurrently running stages have finished.
+    Raises ValueError if extend would mix new and old input tables, and NotImplementedError
+    if a config enables a not-yet-implemented stage; a stage's exception is re-raised after
+    any concurrently running stages have finished.
     """
     from cleancensus.progress import format_duration, load_stage_timings, save_stage_timings
 
+    if registry is None:
+        check_extend_inputs(cfg)
     registry = REGISTRY if registry is None else tuple(registry)
     ancestors = _ANCESTORS if registry is REGISTRY else _ancestors(registry)
     steps = plan(cfg, force=force, from_stage=from_stage, registry=registry)
@@ -994,6 +1111,13 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     planned = {s["name"] for s in steps if s["action"] == "planned"}
     N = len(pending)
     k = 0
+
+    # Written before the first stage and shortened with each finished one, so that the next run
+    # knows after an interruption which files are still those from before the forced run.
+    left = _forced_left(cfg) if registry is REGISTRY else set()
+    if force and registry is REGISTRY:
+        left = left.union(*(_forced_entries(n, cfg) for n in pending))
+        _save_forced_left(cfg, left)
     done: set[str] = set()
     running: dict = {}
     error: BaseException | None = None
@@ -1003,6 +1127,9 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
         nonlocal sanity_failures
         timings[name] = round(dur, 1)
         done.add(name)
+        if left and left & _forced_entries(name, cfg):
+            left.difference_update(_forced_entries(name, cfg))
+            _save_forced_left(cfg, left)
         if name == "sanity" and isinstance(result, int):
             sanity_failures = result
         log.info(
