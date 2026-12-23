@@ -1,3 +1,4 @@
+import dataclasses
 import itertools
 import json
 import os
@@ -469,3 +470,36 @@ def test_unreadable_or_foreign_birth_file(tmp_path):
     path.write_text("not a parquet file")
     with pytest.raises(ValueError, match=path.name):
         plan(cfg)
+
+
+def test_resumed_run_does_not_take_over_births_of_the_other_fit_from_later_tables(tmp_path):
+    """A forced run broke off after topics8: aggs and regiostar still hold the former fit."""
+    cfg = _birth_config(tmp_path, True, extra="regiostar = true")
+    old = {s: names.work(s, "100m") for s in ("aggs", "regiostar")}
+
+    def put(stage, two_level):
+        path = _put_births(cfg, "100m", two_level=two_level, name=old[stage])
+        pd.read_parquet(path).assign(M_AGE_0_9_agg=1, RegioStaR2=1).to_parquet(path)
+
+    _put_births(cfg, "1km", two_level=True)
+    _put_births(cfg, "100m", two_level=True)
+    for stage in old:
+        put(stage, False)
+    assert not cfg.out_100.exists()
+    for stage in old:  # the command in the message starts at the first table that is old
+        with pytest.raises(ValueError, match=f"{old[stage]}.*--from {stage} --force") as error:
+            plan(cfg)
+        assert "two_level_topics = false" in str(error.value)
+        actions = {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage=stage)}
+        assert actions["topics8_100m"] == "skip-cached"
+        assert actions[stage] == actions["regiostar"] == actions["extend_100m"] == "run"
+        put(stage, True)
+    plan(cfg)
+
+    # aggs cannot be computed again before the missing table it reads
+    put("aggs", False)
+    (cfg.work_dir / names.work("topics8", "100m")).unlink()
+    with pytest.raises(ValueError, match=f"{old['aggs']}.*--from topics8 --force"):
+        plan(cfg)
+    # a table of a stage that is switched off is not judged
+    plan(dataclasses.replace(cfg, stages={**cfg.stages, "topics8": False, "aggs": False}))
