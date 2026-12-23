@@ -9,6 +9,7 @@ import pytest
 from cleancensus import names, pipeline
 from cleancensus.config import load_config, PRODUCER_STAGES
 from cleancensus.denoise_stage import manifest_block
+from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
 
 
@@ -377,3 +378,94 @@ def test_national_and_subset_output_of_a_tag_keep_their_own_report(tmp_path, run
     assert run(subset) == [*FINAL]
     assert manifest_block(national)["noise_sd"] == 1.385 and manifest_block(subset)["noise_sd"] == 2.5
     assert (national.outputs_dir / names.denoise_model("a_dn", subset=True)).read_text() == "2.5"
+
+
+# --- cached country-of-birth files of the other fit ------------------------------------------
+
+def _put_births(cfg, level, *, two_level, foreign=20.0, name=None):
+    """A topics8 work file as the two-step or the former fit leaves it: 100 persons per cell."""
+    spec = next(s for s in build_topic_specs_for_level(level) if s.name == "Geburtsland")
+    values = [100 - foreign, foreign] + [foreign / 4] * 4
+    if not two_level:
+        values = [v * 100 / (100 + foreign) for v in values]  # all six add up to the persons
+    frame = pd.DataFrame([values] * 3, columns=spec.child_cat_cols, dtype="float32")
+    frame[spec.child_row_total_col + "_adj"] = 100.0
+    cfg.work_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.work_dir / (name or names.work("topics8", level))
+    frame.to_parquet(path)
+    return path
+
+
+def _birth_config(tmp_path, two_level, *, topics8=True, extra=""):
+    return _cfg(tmp_path, f"[harmonize]\ntwo_level_topics = {str(two_level).lower()}\n"
+                          f"[stages]\ntopics8 = {str(topics8).lower()}\naggs = true\n{extra}\n")
+
+
+@pytest.mark.parametrize("level", ["1km", "100m"])
+@pytest.mark.parametrize("wanted", [True, False])
+def test_cached_births_of_the_other_fit_are_refused(tmp_path, level, wanted):
+    cfg = _birth_config(tmp_path, wanted)
+    paths = {lv: _put_births(cfg, lv, two_level=wanted if lv != level else not wanted) for lv in ("1km", "100m")}
+    with pytest.raises(ValueError) as error:
+        plan(cfg)
+    message = str(error.value)
+    assert str(paths[level]) in message
+    assert "--from topics8 --force" in message
+    assert f"two_level_topics = {str(not wanted).lower()}" in message
+    # the first way out is open, and so is the second
+    plan(cfg, force=True, from_stage="topics8")
+    for lv in ("1km", "100m"):
+        _put_births(cfg, lv, two_level=not wanted)
+    plan(_birth_config(tmp_path, not wanted))
+
+
+def test_cached_births_are_checked_under_the_old_file_name_and_before_the_from_window(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    path = _put_births(cfg, "100m", two_level=False, name=names.legacy_aliases("06_topics8_100m.parquet")[0])
+    for options in ({}, {"from_stage": "extend"}):
+        with pytest.raises(ValueError, match=path.name):
+            plan(cfg, **options)
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_cached_births_that_fit_are_accepted(tmp_path, wanted):
+    cfg = _birth_config(tmp_path, wanted)
+    for foreign in (20.0, 0.0):
+        for level in ("1km", "100m"):
+            # without foreign-born persons both fits give the same values
+            _put_births(cfg, level, two_level=wanted if foreign else not wanted, foreign=foreign)
+        actions = {s["name"]: s["action"] for s in plan(cfg)}
+        assert actions["topics8_1km"] == actions["topics8_100m"] == "skip-cached"
+        assert actions["aggs"] == "run"
+
+
+def test_cached_births_do_not_matter_if_nothing_is_built_on_them(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    _put_births(cfg, "1km", two_level=False)
+    _put_births(cfg, "100m", two_level=False)
+    plan(cfg, from_stage="sanity")
+    plan(_birth_config(tmp_path, True, topics8=False))
+
+
+def test_subset_run_checks_the_national_births_that_aggs_reads(tmp_path):
+    """In subset mode topics8_100m writes a file of its own, which no later stage reads."""
+    cfg = _birth_config(tmp_path, True, extra='[scope]\nmode = "subset"\nars_prefixes = ["03101"]')
+    _put_births(cfg, "1km", two_level=True)
+    national = _put_births(cfg, "100m", two_level=True)
+    _put_births(cfg, "100m", two_level=False, name="06_topics8_100m_SUBSET.parquet")
+    plan(cfg)
+    _put_births(cfg, "100m", two_level=False)
+    for options in ({}, {"force": True, "from_stage": "topics8"}):
+        with pytest.raises(ValueError, match='mode = "national"') as error:
+            plan(cfg, **options)
+        assert str(national) in str(error.value)
+
+
+def test_unreadable_or_foreign_birth_file(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    path = _put_births(cfg, "1km", two_level=True)
+    pd.DataFrame({"other": [1]}).to_parquet(path)
+    plan(cfg)  # no country of birth in it: not judged
+    path.write_text("not a parquet file")
+    with pytest.raises(ValueError, match=path.name):
+        plan(cfg)
