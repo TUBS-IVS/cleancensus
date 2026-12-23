@@ -151,3 +151,19 @@ def test_parent_fill_uses_households_in_dwellings_as_weights():
     # Square C has no quote: (100 % x 10 + 20 % x 30) / 40 = 40 %.
     np.testing.assert_allclose(out[OWN_1], [10.0, 6.0, 20.0], atol=1e-4)
     np.testing.assert_allclose(out[RENT_1], [990.0, 24.0, 30.0], atol=1e-4)
+
+
+def test_second_run_replaces_the_columns_of_the_first(result):
+    """A forced rerun starts from files that already have the owner and renter columns."""
+    cells, squares, cfg = result
+    path = cfg.out_100 if cfg.mode == "national" else cfg.out_100.with_name(
+        cfg.out_100.stem + "_SUBSET.parquet")
+    stale = cells.reset_index().assign(later=1.0)      # a column of a later stage
+    stale[[OWN_100, RENT_100]] = -1.0
+    stale.to_parquet(path, index=False)
+    run_tenure(cfg)
+    again = pd.read_parquet(path).set_index("GITTER_ID_100m")
+    pd.testing.assert_frame_equal(again[cells.columns], cells)
+    assert sorted(again.columns) == sorted([*cells.columns, "later"])
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km"), squares)

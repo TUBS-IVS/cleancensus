@@ -12,12 +12,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleancensus.config import load_config
 from cleancensus.vacancy import (
     build_parent_vacancy,
+    run_vacancy,
     QUOTE_1,
+    QUOTE_100,
     DWG_ADJ_1,
+    DWG_ADJ_100,
     OCC_1,
+    OCC_100,
     VAC_1,
+    VAC_100,
 )
 
 
@@ -154,3 +160,36 @@ def test_registry_includes_vacancy():
         "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m", "tenure", "vacancy",
         "sanity",
     )
+
+
+# ---------------------------------------------------------------------------
+# The stage on a small national file
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def finished(tmp_path, monkeypatch):
+    """Config of a national run whose vacancy stage is finished."""
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    (tmp_path / "c.toml").write_text('[data]\noutputs_dir = "out"\n', encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    cfg.outputs_dir.mkdir()
+    _make_df1([4.0, 5.0], [100.0, 60.0]).assign(GITTER_ID_1km=["A", "B"]).to_parquet(
+        cfg.out_1, index=False)
+    pd.DataFrame({
+        "GITTER_ID_100m": ["a1", "a2", "b1", "b2"], "GITTER_ID_1km": ["A", "A", "B", "B"],
+        "is_orphan": False, QUOTE_100: [5.0, 0.0, 0.0, 10.0],
+        DWG_ADJ_100: [70.0, 30.0, 40.0, 20.0]}).to_parquet(cfg.out_100, index=False)
+    run_vacancy(cfg)
+    return cfg
+
+
+def test_second_run_replaces_the_columns_of_the_first(finished):
+    """A forced rerun starts from files that already have the two columns."""
+    first, first_1km = pd.read_parquet(finished.out_100), pd.read_parquet(finished.out_1)
+    first.assign(**{OCC_100: -1.0, VAC_100: -1.0, "later": 1.0}).to_parquet(
+        finished.out_100, index=False)
+    run_vacancy(finished)
+    again = pd.read_parquet(finished.out_100)
+    pd.testing.assert_frame_equal(again[first.columns], first)
+    assert sorted(again.columns) == sorted([*first.columns, "later"])
+    pd.testing.assert_frame_equal(pd.read_parquet(finished.out_1), first_1km)
