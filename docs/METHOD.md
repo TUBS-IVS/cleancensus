@@ -690,5 +690,9 @@ share of the age is used in two cases:
 The number of persons concerned is logged. Inhabited cells without a square have no ages from the fit. They receive the ages of
 their municipality before they are divided in the same way.
 
+The share of men agrees with the official municipal table (Regionaltabelle Demografie) for Germany (49.2 %) but not for each small
+municipality. In the national file `v6_midctrl`, it deviates by 2.1 percentage points on average in municipalities with fewer than
+1,000 residents and by 0.2 percentage points in those with 2,000 residents or more.
+
 The boundaries of the municipalities refer to 1 January 2022, whereas the tables refer to 15 May 2022. The keys that changed in
 between (Schwedt/Oder, Pinnow) are converted in the stage `gemeinde`.
