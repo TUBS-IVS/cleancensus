@@ -350,7 +350,9 @@ def check_tenure(cfg) -> int:
         )
 
     sub = df[[OWN_100, RENT_100]]
-    chk("no NaN", int(sub.isna().sum().sum()) == 0)
+    # Comparisons with NaN are false, so the checks above do not notice a missing value.
+    nan = df[[OWN_100, RENT_100, HH_ADJ_100, DWG_ADJ_100] + [senior_col] * has_senior].isna().sum()
+    chk("no NaN", not nan.any(), ", ".join(f"{c}: {n}" for c, n in nan[nan > 0].items()))
     chk("no negatives", float(sub.min().min()) >= 0)
 
     # 1km margin echo (read cfg.out_1 which already has tenure cols)

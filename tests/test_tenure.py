@@ -167,3 +167,16 @@ def test_second_run_replaces_the_columns_of_the_first(result):
     assert sorted(again.columns) == sorted([*cells.columns, "later"])
     pd.testing.assert_frame_equal(
         pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km"), squares)
+
+
+@pytest.mark.parametrize("column", [HH_ADJ_100, DWG_ADJ_100, OWN_100, SENIOR])
+def test_missing_value_fails_the_checks_by_name(result, caplog, monkeypatch, column):
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    cells, _, cfg = result
+    national = cfg.mode == "national"
+    path = cfg.out_100 if national else cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
+    cells.loc["normal", column] = np.nan
+    cells.reset_index().to_parquet(path, index=False)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_tenure(cfg) > (1 if national else 0)
+    assert f"[FAIL] no NaN {column}: 1" in caplog.text

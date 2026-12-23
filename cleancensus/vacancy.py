@@ -292,7 +292,9 @@ def check_vacancy(cfg) -> int:
         )
 
     sub = df[[OCC_100, VAC_100]]
-    chk("no NaN", int(sub.isna().sum().sum()) == 0)
+    # Comparisons with NaN are false, so the checks above do not notice a missing value.
+    nan = df[[OCC_100, VAC_100, DWG_ADJ_100]].isna().sum()
+    chk("no NaN", not nan.any(), ", ".join(f"{c}: {n}" for c, n in nan[nan > 0].items()))
     chk("no negatives", float(sub.min().min()) >= 0)
 
     # 1km margin echo

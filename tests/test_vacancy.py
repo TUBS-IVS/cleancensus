@@ -6,6 +6,7 @@ Tests cover:
 - Config: derived_vacancy defaults to False
 - Stage order: vacancy appears after tenure, before sanity in STAGE_NAMES
 """
+import logging
 import textwrap
 
 import numpy as np
@@ -15,6 +16,7 @@ import pytest
 from cleancensus.config import load_config
 from cleancensus.vacancy import (
     build_parent_vacancy,
+    check_vacancy,
     run_vacancy,
     QUOTE_1,
     QUOTE_100,
@@ -193,3 +195,15 @@ def test_second_run_replaces_the_columns_of_the_first(finished):
     pd.testing.assert_frame_equal(again[first.columns], first)
     assert sorted(again.columns) == sorted([*first.columns, "later"])
     pd.testing.assert_frame_equal(pd.read_parquet(finished.out_1), first_1km)
+
+
+@pytest.mark.parametrize("column", [DWG_ADJ_100, OCC_100, VAC_100])
+def test_missing_value_fails_the_checks_by_name(finished, caplog, monkeypatch, column):
+    assert check_vacancy(finished) == 0
+    cells = pd.read_parquet(finished.out_100)
+    cells.loc[1, column] = np.nan
+    cells.to_parquet(finished.out_100, index=False)
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_vacancy(finished) > 0
+    assert f"[FAIL] no NaN {column}: 1" in caplog.text
