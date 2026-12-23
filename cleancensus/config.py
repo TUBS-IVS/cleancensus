@@ -66,6 +66,8 @@ class Config:
     two_level_topics: bool = True
     # [harmonize] dwellings by building type: the own values of a cell count in full.
     full_weight_dwelling_types: bool = True
+    # [harmonize] a cell listed with a dash in the owner quote has no owner; false: value missing.
+    owner_quote_dash_as_zero: bool = True
     # [run] write the consistency report at the end of sanity.
     consistency_report: bool = True
 
@@ -342,5 +344,6 @@ def load_config(path: str | Path) -> Config:
         denoise=denoise,
         two_level_topics=bool(harmonize.get("two_level_topics", True)),
         full_weight_dwelling_types=bool(harmonize.get("full_weight_dwelling_types", True)),
+        owner_quote_dash_as_zero=bool(harmonize.get("owner_quote_dash_as_zero", True)),
         consistency_report=bool(run.get("consistency_report", True)),
     )

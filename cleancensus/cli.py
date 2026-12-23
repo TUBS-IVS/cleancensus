@@ -120,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
                 "derived_tenure": cfg.derived_tenure,
                 "two_level_topics": cfg.two_level_topics,
                 "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
+                "owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero,
                 "consistency_report": cfg.consistency_report,
                 "mode": cfg.mode,
                 "ars_prefixes": cfg.ars_prefixes,

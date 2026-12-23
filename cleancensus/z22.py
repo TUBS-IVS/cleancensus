@@ -570,6 +570,27 @@ def _download_file(url: str, dest: Path, retries: int = 3) -> None:
 # Table builder
 # ---------------------------------------------------------------------------
 
+def raw_dir(cfg, level: str) -> Path:
+    """Where the z22data files of a level lie."""
+    return cfg.inputs_dir.parent / "raw" / "z22" / level
+
+
+def dash_cells(cfg, level: str, feature: tuple[str, int]) -> "pd.Index":
+    """GITTER_IDs of the cells that the raw table of a feature lists with a dash, not a number.
+
+    In the official tables a dash means "exactly zero or changed to zero"; a cell without a
+    published value is not listed at all. The merged table holds NaN for both. The raw file is
+    downloaded if it is not there.
+    """
+    import pandas as pd
+    import pyarrow.parquet as pq
+
+    path, = download_z22(level, [feature], raw_dir(cfg, level))
+    table = pq.read_table(path)
+    dash = pd.to_numeric(table["value"].to_pandas(), errors="coerce").isna().to_numpy()
+    return pd.Index(make_gitter_ids(table["x"].to_numpy()[dash], table["y"].to_numpy()[dash], level))
+
+
 def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
     """Read all needed feature parquets and assemble the wide merged table.
 
@@ -735,9 +756,9 @@ def run_merge_z22(cfg) -> None:
 
     levels = ["10km", "1km", "100m"]
     for level in levels:
-        raw_dir = cfg.inputs_dir.parent / "raw" / "z22" / level
-        log.info(f"level={level}: downloading to {raw_dir} ...")
-        download_z22(level, features, raw_dir)
+        src_dir = raw_dir(cfg, level)
+        log.info(f"level={level}: downloading to {src_dir} ...")
+        download_z22(level, features, src_dir)
 
         # The Destatis supplement does not depend on the z22 table until the join
         # below, so it is read (in its own worker processes) while the z22 table is
@@ -751,7 +772,7 @@ def run_merge_z22(cfg) -> None:
                 destatis_future = side.submit(merge_destatis_tables, level, destatis_dir)
 
             log.info(f"level={level}: building z22 merged table ...")
-            df = build_merged_table(level, raw_dir)
+            df = build_merged_table(level, src_dir)
             destatis_df = destatis_future.result() if destatis_future is not None else None
 
         # ---- Destatis-CSV supplement ----------------------------------------
