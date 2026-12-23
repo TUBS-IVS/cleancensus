@@ -52,14 +52,16 @@ def output(level, tag: str, *, subset: bool = False) -> str:
     return f"zensus2022_grid_{_lvl(level)}_de_{tag}{suffix}.parquet"
 
 
-def denoise_model(tag: str) -> str:
+def denoise_model(tag: str, *, subset: bool = False) -> str:
     """The model of the denoise stage, kept next to the outputs of the run."""
-    return f"denoise_model_{tag}.npz"
+    suffix = "_SUBSET" if subset else ""
+    return f"denoise_model_{tag}{suffix}.npz"
 
 
-def denoise_report(tag: str) -> str:
+def denoise_report(tag: str, *, subset: bool = False) -> str:
     """The report of the denoise stage, kept next to the outputs of the run."""
-    return f"denoise_report_{tag}.json"
+    suffix = "_SUBSET" if subset else ""
+    return f"denoise_report_{tag}{suffix}.json"
 
 
 # work_dir intermediates: NN_<stage>_<level>.parquet

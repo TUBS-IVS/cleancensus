@@ -102,8 +102,10 @@ the stage `denoise` writes three more files there. Keys: [CONFIG.md](CONFIG.md#d
 | `09_denoise_report.json` | `denoise` | Aggregates only: the parameters used (`parameters`), numbers of cells, error and remaining variances of the hidden values, fields left out, small cells that keep half of the published ages |
 
 When `extend_100m` has written the 100 m output, the model and the report are copied to `outputs_dir`,
-as `denoise_model_<version_tag>.npz` and `denoise_report_<version_tag>.json`, also if `denoise` itself was
-skipped. They describe the output files of the same tag, while `work_denoise` is shared by all tags. With the
+as `denoise_model_<version_tag>.npz` and `denoise_report_<version_tag>.json` (subset runs:
+`..._SUBSET.npz` and `..._SUBSET.json`), also if `denoise` itself was
+skipped. They describe the 100 m output of the same name, while `work_denoise` is shared by all tags;
+without them `extend_100m` does not count as finished. With the
 model as `model_path` a run gives the same values without learning. With a loaded model
 `parameters.model_path` names its file, and `learn_share` and `seed` only choose the cells of the
 hidden values.

@@ -349,3 +349,31 @@ def test_subset_run_never_rebuilds_the_shared_100m_tables(tmp_path, run):
     assert _snapshot(tmp_path) == before
     run(_run_config(tmp_path, "b_dn", noise_sd=2.5))
     assert run(changed) == ["extend_1km", *FINAL]
+
+
+def test_output_without_its_model_or_report_is_not_finished(tmp_path, run, monkeypatch):
+    from cleancensus import denoise_stage
+    run(_run_config(tmp_path))
+    cfg = _run_config(tmp_path, noise_sd=2.5)
+
+    def full_disk(cfg):
+        raise OSError("disk full")
+    with monkeypatch.context() as patch:
+        patch.setattr(denoise_stage, "keep_with_outputs", full_disk)
+        with pytest.raises(OSError):
+            run(cfg)
+    assert _made_with(cfg.out_100) == {2.5} and not list(cfg.outputs_dir.glob("denoise_*"))
+    assert run(cfg) == [*FINAL]
+    assert manifest_block(cfg)["noise_sd"] == 2.5
+    for name in (names.denoise_model("a_dn"), names.denoise_report("a_dn")):
+        (cfg.outputs_dir / name).unlink()
+        assert run(cfg) == [*FINAL] and run(cfg) == []
+
+
+def test_national_and_subset_output_of_a_tag_keep_their_own_report(tmp_path, run):
+    national, subset = _run_config(tmp_path), _run_config(tmp_path, subset=True, noise_sd=2.5)
+    run(national)
+    run(_run_config(tmp_path, "b_dn", noise_sd=2.5))
+    assert run(subset) == [*FINAL]
+    assert manifest_block(national)["noise_sd"] == 1.385 and manifest_block(subset)["noise_sd"] == 2.5
+    assert (national.outputs_dir / names.denoise_model("a_dn", subset=True)).read_text() == "2.5"

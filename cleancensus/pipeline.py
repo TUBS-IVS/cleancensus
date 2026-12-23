@@ -92,7 +92,11 @@ def _extend_1km_complete(cfg: Config) -> bool:
 
 
 def _extend_100m_complete(cfg: Config) -> bool:
-    return _final_100m_path(cfg).exists()
+    files = [_final_100m_path(cfg)]
+    if _denoising(cfg):
+        from cleancensus.denoise_stage import kept_files
+        files += kept_files(cfg)
+    return all(f.exists() for f in files)
 
 
 def _tenure_complete(cfg: Config) -> bool:
@@ -290,10 +294,14 @@ def _run_extend_1km(cfg: Config):
 
 def _run_extend_100m(cfg: Config):
     from cleancensus.stages import run_stage_b
+    if not _denoising(cfg):
+        run_stage_b(cfg)
+        return
+    from cleancensus.denoise_stage import keep_with_outputs, kept_files
+    for old in kept_files(cfg):
+        old.unlink(missing_ok=True)
     run_stage_b(cfg)
-    if _denoising(cfg):
-        from cleancensus.denoise_stage import keep_with_outputs
-        keep_with_outputs(cfg)
+    keep_with_outputs(cfg)
 
 
 def _add_columns(run, cfg: Config):

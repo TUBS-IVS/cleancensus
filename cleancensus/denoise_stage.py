@@ -99,19 +99,25 @@ def run_denoise(cfg) -> None:
     log.info(f"wrote {_VALUES}, {_MODEL}, {_REPORT} to {work}")
 
 
-def keep_with_outputs(cfg) -> None:
-    """Copy the model and the report to outputs_dir under the version tag.
+def kept_files(cfg) -> tuple[Path, Path]:
+    """The model and the report in outputs_dir that describe the 100 m output of this run.
 
-    Called when the 100 m output of the tag has been written, so that they always
-    describe that file; work_dir is shared by all tags.
+    extend_100m removes them before it writes the output and copies them afterwards
+    (``keep_with_outputs``); without them the output does not count as finished.
     """
+    subset = cfg.mode == "subset"
+    return (cfg.outputs_dir / names.denoise_model(cfg.version_tag, subset=subset),
+            cfg.outputs_dir / names.denoise_report(cfg.version_tag, subset=subset))
+
+
+def keep_with_outputs(cfg) -> None:
+    """Copy the model and the report from work_dir, which all tags share, to ``kept_files``."""
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
-    for source, name in ((_MODEL, names.denoise_model(cfg.version_tag)),
-                         (_REPORT, names.denoise_report(cfg.version_tag))):
-        temporary = cfg.outputs_dir / f"{name}.tmp"
+    for source, kept in zip((_MODEL, _REPORT), kept_files(cfg)):
+        temporary = kept.with_name(f"{kept.name}.tmp")
         shutil.copyfile(cfg.work_dir / source, temporary)
-        os.replace(temporary, cfg.outputs_dir / name)
-        log.info(f"wrote {name} to {cfg.outputs_dir}")
+        os.replace(temporary, kept)
+        log.info(f"wrote {kept.name} to {cfg.outputs_dir}")
 
 
 def _parameters(report: Path) -> dict:
@@ -146,7 +152,7 @@ def manifest_block(cfg) -> dict:
     output can be checked with --from sanity and any config) or none are recorded.
     """
     in_config = cfg.denoise.parameters()
-    kept = cfg.outputs_dir / names.denoise_report(cfg.version_tag)
+    _, kept = kept_files(cfg)
     report = kept if kept.exists() else cfg.work_dir / _REPORT
     used = _parameters(report) if report.exists() else {}
     if not used:
