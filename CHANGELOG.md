@@ -55,6 +55,19 @@ Dates are the date the run was validated or the version was released.
 - **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
   `v5_midctrl` and `v5_midctrl_dn`. The values change, so the old names stay with the old files.
 
+### Dwellings by building type change
+
+- `Whg_Gebaeudetyp` is now fitted to the published values of the cell itself
+  (`[harmonize] full_weight_dwelling_types`, default `true`; method in `docs/METHOD.md`, section 3).
+  Before, every cell below 50 dwellings was pulled towards the mix of its 1 km square, which put
+  dwellings in multi-family houses into cells that publish none.
+- Eight districts around Braunschweig: of 301,155 dwellings in multi-family houses 19,542 were in cells
+  whose published types show none, now 196. The cells meet the sums of every 1 km square; before, one of
+  2,410 squares missed by 3.7 dwellings.
+- Only the ten dwelling-type columns change, at 1 km and at 100 m. `full_weight_dwelling_types = false`
+  reproduces the former output exactly.
+- Existing files keep the old values until `extend` runs again (`--from extend --force`).
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**

@@ -118,6 +118,16 @@ the true category distribution, so they are partially pulled toward the parent d
 Large cells, on the other hand, have enough counts that their own observed distribution
 is trusted more strongly.
 
+**Exception: dwellings by building type.** Building types cluster, so the mix of a square says
+little about one of its cells. With `K = 10` the rule above would pull every cell below 50 dwellings
+towards that mix and put flats into cells that have one-family houses only. `Whg_Gebaeudetyp`
+therefore uses `w = 0.999` in every cell, at both levels (`[harmonize] full_weight_dwelling_types`,
+default `true`; `false` restores the former fit). The remaining 0.1 % keeps every type possible in
+every cell; with a weight of exactly 1 the raking cannot always meet the sums of the square. A cell
+without any published type still gets the mix of its square, because the fit starts from it. For
+households the pull does help. Test, numbers and rejected alternatives:
+[design](superpowers/specs/2026-12-23-own-dwelling-types-design.md).
+
 For each category `k`, a blended target is formed:
 
 ```
