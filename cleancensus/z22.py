@@ -754,9 +754,11 @@ def run_merge_z22(cfg) -> None:
 
     from cleancensus.destatis_csv import DESTATIS_TABLES, DESTATIS_TOTALS_ONLY, merge_destatis_tables
 
-    if cfg.destatis_dir is not None and not cfg.destatis_dir.is_dir():
-        # Without its columns the merged tables would still count as finished.
-        raise FileNotFoundError(f"[data] destatis_raw_dir in the config is not a folder: {cfg.destatis_dir}")
+    zips = [*DESTATIS_TABLES, *DESTATIS_TOTALS_ONLY]
+    if cfg.destatis_dir is not None and not any((cfg.destatis_dir / z).exists() for z in zips):
+        # Without their columns the merged tables would still count as finished.
+        raise FileNotFoundError(f"[data] destatis_raw_dir in the config holds none of the {len(zips)} "
+                                f"Destatis ZIPs: {cfg.destatis_dir}")
 
     features = list(FEATURE_MAP.keys())
 
@@ -814,7 +816,7 @@ def run_merge_z22(cfg) -> None:
             log.warning(
                 f"level={level}: {destatis_dir} not found — "
                 "Destatis supplement skipped (z22-only mode). "
-                f"Copy the {len(DESTATIS_TABLES) + len(DESTATIS_TOTALS_ONLY)} ZIPs there to include their topics."
+                f"Copy the {len(zips)} ZIPs there to include their topics."
             )
         # ----------------------------------------------------------------------
 

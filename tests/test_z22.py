@@ -294,12 +294,15 @@ class TestDownload:
         assert list(tmp_path.iterdir()) == []
 
 
-def test_missing_destatis_folder_from_the_config_stops_before_the_merge(tmp_path, monkeypatch):
+@pytest.mark.parametrize("exists", [False, True])
+def test_wrong_destatis_folder_from_the_config_stops_before_the_merge(tmp_path, monkeypatch, exists):
     """Without the check, tables without these columns would count as finished."""
     from cleancensus import z22
     from cleancensus.config import load_config
 
     monkeypatch.setattr(z22, "download_z22", lambda *a, **k: pytest.fail("the merge has started"))
+    if exists:
+        (tmp_path / "destatsi").mkdir()
     (tmp_path / "c.toml").write_text('[data]\ndestatis_raw_dir = "destatsi"\n', encoding="utf-8")
     with pytest.raises(FileNotFoundError, match=r"destatis_raw_dir.*destatsi"):
         z22.run_merge_z22(load_config(tmp_path / "c.toml"))
