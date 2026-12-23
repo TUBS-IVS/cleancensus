@@ -136,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
                 "derived_tenure": cfg.derived_tenure,
                 "two_level_topics": cfg.two_level_topics,
                 "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
+                "building_types_from_dwellings": cfg.building_types_from_dwellings,
                 "owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero,
                 "vacancy_gaps_from_households": cfg.vacancy_gaps_from_households,
                 "fine_age_groups": cfg.fine_age_groups,

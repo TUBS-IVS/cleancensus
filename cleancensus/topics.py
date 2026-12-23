@@ -145,15 +145,20 @@ MID_CONTROLLABLE_DEFAULT = ("Whg_Gebaeudetyp", "HH_Seniorenstatus")
 
 
 def build_new_topic_specs(level: str, tiers=DEFAULT_TIERS, names=None, *,
-                          full_weight_dwelling_types: bool = False):
+                          full_weight_dwelling_types: bool = False,
+                          building_types_from_dwellings: bool = False):
     """Mirror of build_topic_specs_for_level for the NEW topics.
 
     level: "1km" (parent 10km) or "100m" (parent 1km).
     names: optional explicit topic-name subset (overrides tiers).
     full_weight_dwelling_types: fit Whg_Gebaeudetyp to the own values of a cell instead of
         pulling small cells to the mix of the parent square (docs/METHOD.md, section 3).
-        Matters for the fit only, so only the two extend stages pass it.
+    building_types_from_dwellings: the same for Geb_Gebaeudetyp, whose hidden numbers the extend
+        stages fill first (building_types.py).
+    Both matter for the fit only, so only the two extend stages pass them.
     """
+    own_values = {name for name, on in (
+        ("Whg_Gebaeudetyp", full_weight_dwelling_types), ("Geb_Gebaeudetyp", building_types_from_dwellings)) if on}
     if names is not None:
         all_names = {name for topics in RAW_TOPICS.values() for name, _, _, _ in topics}
         unknown = set(names) - all_names
@@ -178,6 +183,6 @@ def build_new_topic_specs(level: str, tiers=DEFAULT_TIERS, names=None, *,
             specs.append(TopicSpec(
                 name=name, parent_cat_cols=parent_cols, child_cat_cols=child_cols,
                 child_row_total_col=child_total, alpha=alpha,
-                blend=BLEND_OWN if full_weight_dwelling_types and name == "Whg_Gebaeudetyp" else BLEND_STD,
+                blend=BLEND_OWN if name in own_values else BLEND_STD,
             ))
     return specs

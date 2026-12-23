@@ -842,8 +842,8 @@ def test_damaged_birth_table_is_named(tmp_path):
 
 # --- output files of another fit ---------------------------------------------------------------
 
-FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False}
-NEW = {"two_level_topics": True, "full_weight_dwelling_types": True}
+FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False, "building_types_from_dwellings": False}
+NEW = {name: True for name in FORMER}
 
 
 def _output_config(tmp_path, settings, *, subset=False, extend=True):

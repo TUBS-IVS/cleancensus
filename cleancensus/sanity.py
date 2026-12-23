@@ -98,24 +98,42 @@ def run_sanity(cfg) -> int:
         )
 
     # 2) universe equality of *_adj totals across topics that share a universe
-    def pair(a, b, label, tol=0.5):
-        d = (df[a] - df[b]).abs()
+    def same(a, b, label, tol):
+        d = (a - b).abs()
         check(label, int((d > tol).sum()) == 0, f"max|d|={d.max():.4f}")
+
+    def pair(a, b, label, tol=0.5):
+        same(df[a], df[b], label, tol)
 
     by_name = {s.name: s for s in specs}
 
     def adj_of(name):
         return by_name[name].child_row_total_col + "_adj"
 
+    def types_pair(other, label, tol=0.5):
+        """The buildings by type against another building table.
+
+        With building_types_from_dwellings only the types have a total in cells that publish none, and
+        the other cells of the square make room for it. The cells with a published total must still
+        have the same shares of their square, so there the types are scaled to the other table.
+        """
+        types, others = df[adj_of("Geb_Gebaeudetyp")], df[other]
+        if cfg.building_types_from_dwellings:
+            published = (df[by_name["Geb_Gebaeudetyp"].child_row_total_col] > 0).to_numpy()
+            square = pd.read_parquet(path_100, columns=["GITTER_ID_1km"])["GITTER_ID_1km"].astype(str)
+            square = square.to_numpy()[published]
+            types, others = types[published].astype(float), others[published].astype(float)
+            of_square = types.groupby(square).transform("sum")
+            scale = others.groupby(square).transform("sum") / of_square.where(of_square > 0)
+            types = types * scale.fillna(1.0)
+        same(types, others, label, tol)
+
     if {"Geb_Gebaeudetyp", "Geb_AnzahlWohnungen"} <= by_name.keys():
-        pair(adj_of("Geb_Gebaeudetyp"), adj_of("Geb_AnzahlWohnungen"),
-             "Gebaeude adj: Typ==AnzWhg")
+        types_pair(adj_of("Geb_AnzahlWohnungen"), "Gebaeude adj: Typ==AnzWhg")
     if {"Geb_Gebaeudetyp", "Geb_Baujahr"} <= by_name.keys():
-        pair(adj_of("Geb_Gebaeudetyp"), adj_of("Geb_Baujahr"),
-             "Gebaeude adj: Typ==Baujahr")
+        types_pair(adj_of("Geb_Baujahr"), "Gebaeude adj: Typ==Baujahr")
     if "Geb_Gebaeudetyp" in by_name and ANCHOR_GEB_HEIZ in df.columns:
-        pair(adj_of("Geb_Gebaeudetyp"), ANCHOR_GEB_HEIZ,
-             "Gebaeude adj: new==existing Heizungsart(Geb) adj", tol=1.0)
+        types_pair(ANCHOR_GEB_HEIZ, "Gebaeude adj: new==existing Heizungsart(Geb) adj", tol=1.0)
     if {"Whg_Gebaeudetyp", "Whg_Heizungsart"} <= by_name.keys():
         pair(adj_of("Whg_Gebaeudetyp"), adj_of("Whg_Heizungsart"),
              "Wohnungen-B adj: Typ==Heizungsart")

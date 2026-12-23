@@ -87,4 +87,5 @@ Ergebnis (Region Braunschweig, 2.410 ganze Quadrate, 23.12.2026, Rohtabellen ohn
 
 ## Nicht Teil dieser Änderung
 
-Die Gebäudetabelle (`Geb_Gebaeudetyp`) hat dieselbe Schwäche, geht aber nicht in den Vergleich ein.
+Die Gebäudetabelle (`Geb_Gebaeudetyp`) hat dieselbe Schwäche, geht aber nicht in den Vergleich ein. Behoben ist sie mit
+[Gebäude nach Gebäudetyp: Lücken aus den Wohnungen derselben Zelle](2026-12-23-building-types-from-dwellings-design.md).
