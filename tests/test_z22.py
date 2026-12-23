@@ -274,6 +274,14 @@ class TestDownload:
         path = self._download(tmp_path)
         assert path.read_bytes() == good
 
+    def test_cached_file_with_a_damaged_footer_is_downloaded_again(self, tmp_path, server):
+        good = self._parquet()
+        size = int.from_bytes(good[-8:-4], "little")
+        damaged = good[:-8 - size] + b"\xff" * size + good[-8:]  # length and end mark are intact
+        (tmp_path / "population_0.parquet").write_bytes(damaged)
+        server.responses.append(good)
+        assert self._download(tmp_path).read_bytes() == good
+
     def test_response_that_is_no_parquet_is_retried(self, tmp_path, server):
         good = self._parquet()
         server.responses += [b"<html>busy</html>", good]
@@ -284,3 +292,14 @@ class TestDownload:
         with pytest.raises(RuntimeError, match="after 3 attempts"):
             self._download(tmp_path)
         assert list(tmp_path.iterdir()) == []
+
+
+def test_missing_destatis_folder_from_the_config_stops_before_the_merge(tmp_path, monkeypatch):
+    """Without the check, tables without these columns would count as finished."""
+    from cleancensus import z22
+    from cleancensus.config import load_config
+
+    monkeypatch.setattr(z22, "download_z22", lambda *a, **k: pytest.fail("the merge has started"))
+    (tmp_path / "c.toml").write_text('[data]\ndestatis_raw_dir = "destatsi"\n', encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match=r"destatis_raw_dir.*destatsi"):
+        z22.run_merge_z22(load_config(tmp_path / "c.toml"))

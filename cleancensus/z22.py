@@ -560,7 +560,9 @@ def _is_parquet(path: Path) -> bool:
         return False
     try:
         pq.read_metadata(path)
-    except pa.ArrowInvalid as exc:
+    except PermissionError:   # another program holds the file; that says nothing about its content
+        raise
+    except (pa.ArrowInvalid, OSError) as exc:
         log.warning("%s is not a readable parquet file (%s), downloading it again", path, exc)
         return False
     return True
@@ -735,7 +737,7 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
 def run_merge_z22(cfg) -> None:
     """Merge stage: download z22data parquets and build per-level wide tables.
 
-    Additionally ingests the 6 Destatis-CSV ZIP supplements (if present in
+    Additionally ingests the Destatis-CSV ZIP supplements (if present in
     cfg.destatis_raw_dir) and left-joins them onto the z22 table.
 
     Writes ``work_dir/merged_{level}_gitter.parquet`` for each level.
@@ -750,7 +752,11 @@ def run_merge_z22(cfg) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from cleancensus.destatis_csv import merge_destatis_tables
+    from cleancensus.destatis_csv import DESTATIS_TABLES, DESTATIS_TOTALS_ONLY, merge_destatis_tables
+
+    if cfg.destatis_dir is not None and not cfg.destatis_dir.is_dir():
+        # Without its columns the merged tables would still count as finished.
+        raise FileNotFoundError(f"[data] destatis_raw_dir in the config is not a folder: {cfg.destatis_dir}")
 
     features = list(FEATURE_MAP.keys())
 
@@ -808,7 +814,7 @@ def run_merge_z22(cfg) -> None:
             log.warning(
                 f"level={level}: {destatis_dir} not found — "
                 "Destatis supplement skipped (z22-only mode). "
-                "Copy the 6 ZIPs there to include the 6 missing topics."
+                f"Copy the {len(DESTATIS_TABLES) + len(DESTATIS_TOTALS_ONLY)} ZIPs there to include their topics."
             )
         # ----------------------------------------------------------------------
 
