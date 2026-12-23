@@ -11,19 +11,19 @@ identified by 12-digit ARS key. Suppressed values ('/' in the source) become NaN
 
 Each Kreis output table contains only Kreis-level rows (Regionalebene contains
 'Stadtkreis/kreisfreie Stadt/Landkreis'), identified by a 5-digit ARS prefix.
-Kreis tables have 0% suppression (all 400 Kreise fully observed).
+All 400 Kreise are there. Erwerbsstatus is complete, the Bildung tables have a few suppressed
+values in fine categories.
 
-Optional fill (--fill harmonize): suppressed Gemeinde cells are estimated by downscaling
-the Kreis distribution to each Gemeinde using the repo's harmonization machinery.
-Child row totals for suppressed Gemeinden are population-weighted remainders from the Kreis.
-An is_estimated bool column flags rows where ANY category or total was suppressed.
+Optional fill (--fill harmonize): suppressed Gemeinde values get what the published ones leave
+of their Kreis. Published values stay, apart from the rounding differences between the two levels.
+An is_estimated bool column flags rows where the total or a main category was suppressed.
 
 These tables are NOT pipeline stages — they are Gemeinde-level, not grid cells.
 They serve as PopulationSim (eqasim) Gemeinde-level controls, not as inputs to
 the grid harmonization pipeline.
 
 Coverage note:
-  - Erwerbsstatus universe: residents 15+ classified by employment status (80,777,360 total)
+  - Erwerbsstatus universe: residents of all ages by employment status (80,777,360 total)
   - Schulabschluss universe: persons 15+ by highest school qualification (69,439,520 total)
   - Berufl. Abschluss universe: persons 15+ by highest vocational qualification (same total)
 """
@@ -47,7 +47,7 @@ log = get_logger("gemeinde-controls")
 # Total code: ERWERBSTAT_KURZ_STP (no suffix)
 # Category codes correspond to the suffix after __ in the column name
 ERWERBSSTATUS_CATS = {
-    "Insgesamt": "ERWERBSTAT_KURZ_STP",           # 15+ Bevölkerung
+    "Insgesamt": "ERWERBSTAT_KURZ_STP",           # Personen aller Altersgruppen
     "Erwerbspersonen": "ERWERBSTAT_KURZ_STP__1",   # Erwerbspersonen gesamt
     "Erwerbstaetige": "ERWERBSTAT_KURZ_STP__11",   # Erwerbstätige
     "Erwerbslose": "ERWERBSTAT_KURZ_STP__12",      # Erwerbslose (ILO)
@@ -192,7 +192,7 @@ def build_kreis_controls(
 ) -> dict[str, pd.DataFrame]:
     """Parse each CSV-sheet into a tidy Kreis-only DataFrame.
 
-    Kreis rows have 0% suppression (all 400 Kreise complete, including ZGB Kreise).
+    All 400 Kreise are there; a few fine categories of the Bildung tables are suppressed (NaN).
     The ARS key for Kreis rows is 5 digits (Land 2 + RB 1 + Kreis 2), zero-padded to 12
     then truncated to 5 for use as a join key.
 
@@ -202,7 +202,7 @@ def build_kreis_controls(
 
     Returns:
         dict mapping logical name -> DataFrame with columns:
-          ARS_kreis (str, 5-digit), Name (str), + all data columns (float64, no NaN).
+          ARS_kreis (str, 5-digit), Name (str), + all data columns (float64, NaN for suppressed).
     """
     xlsx_path = Path(xlsx_path)
     if sheets is None:
@@ -252,6 +252,50 @@ def _load_gemeinde_population(bevoelkerung_xlsx: Path) -> pd.Series:
     return pd.Series(ewz.values, index=gem["_RS"].values, name="EWZ")
 
 
+def complete_kreis(kreis_df: pd.DataFrame, total_col: str, cat_cols: list[str]) -> pd.DataFrame:
+    """Fill suppressed categories of a Kreis with what the published ones leave of its total.
+
+    Several gaps in one Kreis share that remainder like the Kreise without gaps do.
+    """
+    out = kreis_df.copy()
+    cats = out[cat_cols]
+    gaps = cats.isna()
+    if not gaps.any(axis=None) or total_col not in out.columns:
+        return out
+    rest = (out[total_col] - cats.sum(axis=1)).clip(lower=0.0)
+    usual = cats[~gaps.any(axis=1)].sum()
+    if usual.sum() <= 0:
+        usual[:] = 1.0
+    weight = gaps * usual
+    share = weight.div(weight.sum(axis=1).replace(0.0, np.nan), axis=0)
+    share = share.where(share.notna(), gaps.div(gaps.sum(axis=1).clip(lower=1), axis=0))
+    out[cat_cols] = cats.where(~gaps, share.mul(rest, axis=0))
+    return out
+
+
+def _spread(rows: np.ndarray, cols: np.ndarray, gaps: np.ndarray) -> np.ndarray:
+    """Values for the cells in ``gaps`` that add up to ``cols`` and, as far as possible, to ``rows``.
+
+    Published values are rounded, so the two can contradict each other by a few persons. The
+    column sums win.
+    """
+    cols = np.where(gaps.any(axis=0), cols, 0.0)
+    if cols.sum() <= 0:
+        return np.zeros(gaps.shape)
+    # A row without anything left can still have to take a rounding difference.
+    rows = np.where(gaps.any(axis=1), np.maximum(rows, 1e-9 * cols.sum()), 0.0)
+    rows = rows * cols.sum() / rows.sum()
+    x = gaps * cols
+    for _ in range(500):
+        sums = x.sum(axis=1)
+        if np.abs(sums - rows).max() < 1e-6:
+            break
+        x *= np.divide(rows, sums, out=np.zeros_like(rows), where=sums > 0)[:, None]
+        sums = x.sum(axis=0)
+        x *= np.divide(cols, sums, out=np.zeros_like(cols), where=sums > 0)
+    return x
+
+
 def fill_gemeinde_harmonize(
     gemeinde_df: pd.DataFrame,
     kreis_df: pd.DataFrame,
@@ -260,210 +304,181 @@ def fill_gemeinde_harmonize(
     total_col: str,
     cat_cols: list[str],
     ewz: pd.Series,
-    alpha: float = 0.85,
 ) -> pd.DataFrame:
-    """Fill suppressed Gemeinde cells using Kreis distributions via harmonization.
+    """Fill suppressed Gemeinde values with what the published ones leave of their Kreis.
 
-    Algorithm per Kreis:
-    1. Build is_estimated mask (any NaN in categories or total).
-    2. For suppressed Gemeinden, estimate child_row_total as:
-       population-weighted share of (Kreis_total - sum(unsuppressed Gemeinden_total)).
-    3. Fill category NaNs with 0 (no-signal prior) before downscaling.
-    4. Run downscale_topic (trust-blended IPF) — parent = Kreis distribution,
-       child = Gemeinden with their estimated/observed totals.
-    5. Post: overwrite category columns with downscaled output;
-       rake columns so Σ(Gemeinden) == Kreis per category (assert < 0.5 abs).
-    6. Add is_estimated bool column.
+    Per Kreis:
+    1. A missing total gets a share of (Kreis total - published totals), by population.
+    2. Missing categories get what the published ones leave of the Kreis category and of the
+       Gemeinde total (IPF over the missing cells only).
+    3. Where the sum still misses the published Kreis value, the category is scaled to it. These
+       are the rounding differences of the published tables.
 
     Args:
         gemeinde_df: Gemeinde table with ARS (12-digit), Name, total_col, cat_cols.
                      NaN = suppressed.
-        kreis_df: Kreis table with ARS_kreis (5-digit), cat_cols (same names).
+        kreis_df: Kreis table with ARS_kreis (5-digit), total_col, cat_cols (same names).
         table_name: Logical name for logging.
         total_col: Name of the total/Insgesamt column.
-        cat_cols: Category columns to downscale (excluding total_col).
+        cat_cols: Categories that add up to total_col.
         ewz: Series indexed by 12-digit ARS with Gemeinde Einwohnerzahl.
-        alpha: Damping exponent for trust blend (default 0.85).
 
     Returns:
-        Copy of gemeinde_df with cat_cols filled, total_col filled, is_estimated added.
+        Copy of gemeinde_df without gaps in total_col and cat_cols, with is_estimated added
+        (True where any of these values was suppressed).
     """
-    from cleancensus.harmonization import TopicSpec, downscale_topic, BLEND_STD
-
     gem = gemeinde_df.copy().reset_index(drop=True)
+    cat_cols = [c for c in cat_cols if c in kreis_df.columns]
+    estimated = gem[[total_col, *cat_cols]].isna().any(axis=1).to_numpy()
 
-    # Pre-fill NaN mask: True where ANY of cat_cols or total_col was originally NaN
-    nan_in_any_cat = gem[cat_cols].isna().any(axis=1)
-    nan_in_total = gem[total_col].isna()
-    is_estimated_mask = (nan_in_any_cat | nan_in_total).values.copy()
+    published = kreis_df.set_index("ARS_kreis")
+    kreis = complete_kreis(published, total_col, cat_cols)
+    people = ewz.reindex(gem["ARS"]).fillna(0.0).to_numpy(float)
+    totals = gem[total_col].to_numpy(float, copy=True)
+    values = gem[cat_cols].to_numpy(float, copy=True)
 
-    # ARS_kreis for each Gemeinde = first 5 chars of 12-digit ARS
-    gem["_kreis_key"] = gem["ARS"].str[:5]
+    max_scale = 0.0
+    for key, idx in gem.groupby(gem["ARS"].str[:5]).indices.items():
+        if key not in kreis.index:
+            raise ValueError(f"[{table_name}] no Kreis row for {key}")
+        target = kreis.loc[key, cat_cols].to_numpy(float)
+        total = float(kreis.loc[key, total_col])
+        v, t = values[idx], totals[idx]
+        gaps, known = np.isnan(v), np.nansum(v, axis=1)
 
-    # Build Kreis lookup: ARS_kreis -> {col -> value}
-    kreis_lookup = kreis_df.set_index("ARS_kreis")
+        no_total = np.isnan(t)
+        if no_total.any():
+            w = people[idx] * no_total
+            w = w if w.sum() > 0 else no_total.astype(float)
+            t[no_total] = (max(0.0, total - np.nansum(t)) * w / w.sum())[no_total]
+            t = np.maximum(t, np.where(no_total, known, 0.0))
+        if gaps.any():
+            v = np.where(gaps, _spread(np.maximum(t - known, 0.0),
+                                       np.maximum(target - np.nansum(v, axis=0), 0.0), gaps), v)
 
-    # Fill category NaNs with 0 (no local signal)
-    for col in cat_cols:
-        gem[col] = gem[col].fillna(0.0)
+        sums = v.sum(axis=0)
+        off = (np.abs(sums - target) >= 0.5) & (sums > 0) & published.loc[key, cat_cols].notna().to_numpy()
+        if off.any():
+            scale = np.where(off, target / np.where(sums > 0, sums, 1.0), 1.0)
+            max_scale = max(max_scale, float(np.abs(sums - target)[off].max()))
+            v = v * scale
+        values[idx], totals[idx] = v, t
 
-    # --- Compute child_row_total per Gemeinde ---
-    # For unsuppressed Gemeinden: use observed total
-    # For suppressed Gemeinden: population-weighted remainder
-    child_totals = gem[total_col].copy().astype(float)
+    gem[total_col] = totals
+    gem[cat_cols] = values
+    gem["is_estimated"] = estimated
 
-    # Per-Kreis remainder allocation
-    for kreis_key, grp_idx in gem.groupby("_kreis_key").groups.items():
-        grp = gem.loc[grp_idx]
-
-        if kreis_key not in kreis_lookup.index:
-            # Unknown Kreis: leave totals as-is (will be 0 for suppressed)
-            continue
-
-        kreis_total = float(kreis_lookup.loc[kreis_key, total_col]) if total_col in kreis_lookup.columns else np.nan
-        if not np.isfinite(kreis_total) or kreis_total <= 0:
-            continue
-
-        orig_total = gemeinde_df.loc[grp_idx, total_col]  # original (with NaN)
-        supp_mask = orig_total.isna().values
-        n_supp = int(supp_mask.sum())
-
-        if n_supp == 0:
-            continue
-
-        # Sum of unsuppressed Gemeinden totals
-        obs_sum = float(orig_total.fillna(0.0).sum())
-        remainder = max(0.0, kreis_total - obs_sum)
-
-        if remainder <= 0:
-            # Degenerate: no remainder to allocate; log and assign zeros
-            log.warning(
-                f"[{table_name}] Kreis {kreis_key}: "
-                f"remainder ≤0 ({remainder:.1f}); assigning 0 to {n_supp} suppressed Gemeinden"
-            )
-            child_totals.loc[grp_idx[supp_mask]] = 0.0
-            continue
-
-        # Population weights for suppressed Gemeinden
-        supp_idx = grp_idx[supp_mask]
-        supp_ars = gem.loc[supp_idx, "ARS"].values
-        pop_weights = ewz.reindex(supp_ars).fillna(0.0).values
-        pop_sum = float(pop_weights.sum())
-
-        if pop_sum <= 0:
-            # No population info: split equally
-            pop_weights = np.ones(n_supp)
-            pop_sum = float(n_supp)
-
-        alloc = remainder * pop_weights / pop_sum
-        np.clip(alloc, 0.0, None, out=alloc)
-        child_totals.loc[supp_idx] = alloc
-
-    gem[total_col] = child_totals
-
-    # Normalize child totals onto the parent CATEGORY mass per Kreis (the
-    # make_child_totals_adj principle used throughout the pipeline). The published
-    # Gemeinde/Kreis "Insgesamt" values are independently rounded/suppressed, so
-    # sums can drift by a few persons (e.g. kreisfreie Stadt 01004: delta=10,
-    # rel 1.3e-4) which exceeds downscale_topic's hard 1e-4 feasibility bound.
-    # A per-Kreis scalar rescale makes the margins exactly feasible; observed
-    # Gemeinden shift only by that scalar (typically rel < 1e-3, reported below).
-    _pcat = kreis_df.set_index("ARS_kreis")[[c for c in cat_cols if c in kreis_df.columns]]
-    _psum = _pcat.fillna(0.0).sum(axis=1)
-    max_total_rescale = 0.0
-    gem[total_col] = gem[total_col].fillna(0.0)
-    n_degenerate = 0
-    for kreis_key, grp_idx in gem.groupby("_kreis_key").groups.items():
-        if kreis_key not in _psum.index:
-            continue
-        psum = float(_psum.loc[kreis_key])
-        tsum = float(gem.loc[grp_idx, total_col].sum())
-        if psum > 0 and tsum > 0:
-            scale = psum / tsum
-            max_total_rescale = max(max_total_rescale, abs(scale - 1.0))
-            gem.loc[grp_idx, total_col] = gem.loc[grp_idx, total_col] * scale
-        elif psum > 0:
-            # degenerate: parent mass but zero child signal (e.g. the Kreis value of
-            # this category's own total was suppressed, so no remainder was allocated)
-            # -> equal split, mirroring make_child_totals_adj's degenerate case.
-            n_degenerate += 1
-            gem.loc[grp_idx, total_col] = psum / len(grp_idx)
-        else:
-            gem.loc[grp_idx, total_col] = 0.0
-    if n_degenerate:
-        log.warning(f"[{table_name}] degenerate Kreise (parent>0, no child "
-              f"signal -> equal split): {n_degenerate}")
-    log.info(f"[{table_name}] child-total rescale onto parent mass: "
-          f"max |scale-1| = {max_total_rescale:.2e}")
-
-    # Build parent (Kreis) frame for downscale_topic
-    # parent_cat_cols = cat_cols (same names used at Kreis level)
-    parent_for_ds = kreis_df[["ARS_kreis"] + [c for c in cat_cols if c in kreis_df.columns]].copy()
-    parent_for_ds = parent_for_ds.rename(columns={"ARS_kreis": "_kreis_key"})
-
-    # Ensure all cat_cols exist in parent
-    for col in cat_cols:
-        if col not in parent_for_ds.columns:
-            parent_for_ds[col] = 0.0
-
-    # Downscale spec: parent_cat_cols == child_cat_cols (same column names, different rows)
-    spec = TopicSpec(
-        name=table_name,
-        parent_cat_cols=cat_cols,
-        child_cat_cols=cat_cols,
-        child_row_total_col=total_col,
-        alpha=alpha,
-        blend=BLEND_STD,
-    )
-
-    # Run downscale_topic
-    out_cats = downscale_topic(
-        parent_df=parent_for_ds,
-        child_df=gem,
-        parent_id_col="_kreis_key",
-        child_parent_id_col="_kreis_key",
-        spec=spec,
-    )
-
-    # Write filled category columns back
-    gem[cat_cols] = out_cats[cat_cols].values
-
-    # Final rake: ensure Σ(Gemeinden) == Kreis per category (< 0.5 abs)
-    max_abs_diff = 0.0
-    for kreis_key, grp_idx in gem.groupby("_kreis_key").groups.items():
-        if kreis_key not in kreis_lookup.index:
-            continue
-        for col in cat_cols:
-            if col not in kreis_lookup.columns:
-                continue
-            kreis_val = float(kreis_lookup.loc[kreis_key, col])
-            child_sum = float(gem.loc[grp_idx, col].sum())
-            diff = abs(child_sum - kreis_val)
-            if diff > max_abs_diff:
-                max_abs_diff = diff
-            if diff >= 0.5:
-                # Should not happen after IPF, but rake explicitly if needed
-                if child_sum > 0:
-                    gem.loc[grp_idx, col] = gem.loc[grp_idx, col] * (kreis_val / child_sum)
-
-    # Add is_estimated flag
-    gem["is_estimated"] = is_estimated_mask
-
-    # Log honest summary
-    n_estimated = int(is_estimated_mask.sum())
-    n_total = len(gem)
-    est_pop = float(ewz.reindex(gem.loc[is_estimated_mask, "ARS"]).fillna(0.0).sum())
-    total_pop = float(ewz.reindex(gem["ARS"]).fillna(0.0).sum())
-    pop_share = 100.0 * est_pop / max(total_pop, 1.0)
+    est_pop, total_pop = people[estimated].sum(), people.sum()
     log.info(
         f"[{table_name}] estimated Gemeinden: "
-        f"{n_estimated:,}/{n_total:,} | pop share: {pop_share:.1f}% | "
-        f"max sum-vs-Kreis abs diff: {max_abs_diff:.4f}"
+        f"{int(estimated.sum()):,}/{len(gem):,} | pop share: {100.0 * est_pop / max(total_pop, 1.0):.1f}% | "
+        f"largest rounding difference between Gemeinden and Kreis: {max_scale:.0f} persons"
     )
-
-    # Drop helper column
-    gem = gem.drop(columns=["_kreis_key"])
     return gem
+
+
+# Per table the groups of categories that add up to a total, as (total, [categories]), in the order
+# in which the fill completes them: a total is filled as a category of an earlier group. Erwerbsstatus:
+# total = __11 + __12 + __2 = __1 + __2, Schulabschluss: total = __1 + __2 + __3 and __2 = __21 + ... + __24,
+# Berufl. Abschluss: total = __1 + __2 and __1 = __11 + ... + __17. All: total = _M + _W.
+_TABLE_PARTITION_GROUPS: dict[str, list[tuple[str, list[str]]]] = {
+    "erwerbsstatus": [
+        # Main coarse partition: ET + EL + NEP = total
+        ("ERWERBSTAT_KURZ_STP",
+         ["ERWERBSTAT_KURZ_STP__11", "ERWERBSTAT_KURZ_STP__12", "ERWERBSTAT_KURZ_STP__2"]),
+        # Gender: M + W = total
+        ("ERWERBSTAT_KURZ_STP",
+         ["ERWERBSTAT_KURZ_STP__M", "ERWERBSTAT_KURZ_STP__W"]),
+        # EP + NEP = total
+        ("ERWERBSTAT_KURZ_STP",
+         ["ERWERBSTAT_KURZ_STP__1", "ERWERBSTAT_KURZ_STP__2"]),
+        # Gender sub-partitions (within sub-totals)
+        ("ERWERBSTAT_KURZ_STP__1",
+         ["ERWERBSTAT_KURZ_STP__1_M", "ERWERBSTAT_KURZ_STP__1_W"]),
+        ("ERWERBSTAT_KURZ_STP__11",
+         ["ERWERBSTAT_KURZ_STP__11_M", "ERWERBSTAT_KURZ_STP__11_W"]),
+        ("ERWERBSTAT_KURZ_STP__12",
+         ["ERWERBSTAT_KURZ_STP__12_M", "ERWERBSTAT_KURZ_STP__12_W"]),
+        ("ERWERBSTAT_KURZ_STP__2",
+         ["ERWERBSTAT_KURZ_STP__2_M", "ERWERBSTAT_KURZ_STP__2_W"]),
+    ],
+    "schulabschluss": [
+        # Main partition: InAusb + MitAbschluss + OhneAbschluss = total
+        ("SCHULABS_STP",
+         ["SCHULABS_STP__1", "SCHULABS_STP__2", "SCHULABS_STP__3"]),
+        # Gender: M + W = total
+        ("SCHULABS_STP",
+         ["SCHULABS_STP__M", "SCHULABS_STP__W"]),
+        # Sub-partition within MitAbschluss: Haupt + POS + Real + Abitur = __2
+        ("SCHULABS_STP__2",
+         ["SCHULABS_STP__21", "SCHULABS_STP__22", "SCHULABS_STP__23", "SCHULABS_STP__24"]),
+        # Gender within sub-groups
+        ("SCHULABS_STP__1",
+         ["SCHULABS_STP__1_M", "SCHULABS_STP__1_W"]),
+        ("SCHULABS_STP__2",
+         ["SCHULABS_STP__2_M", "SCHULABS_STP__2_W"]),
+        ("SCHULABS_STP__21",
+         ["SCHULABS_STP__21_M", "SCHULABS_STP__21_W"]),
+        ("SCHULABS_STP__22",
+         ["SCHULABS_STP__22_M", "SCHULABS_STP__22_W"]),
+        ("SCHULABS_STP__23",
+         ["SCHULABS_STP__23_M", "SCHULABS_STP__23_W"]),
+        ("SCHULABS_STP__24",
+         ["SCHULABS_STP__24_M", "SCHULABS_STP__24_W"]),
+        ("SCHULABS_STP__3",
+         ["SCHULABS_STP__3_M", "SCHULABS_STP__3_W"]),
+    ],
+    "berufl_abschluss": [
+        # Main partition: MitBerufsabs + OhneBerufsabs = total (0 Kreis NaN)
+        ("BERUFABS_AUSF_STP",
+         ["BERUFABS_AUSF_STP__1", "BERUFABS_AUSF_STP__2"]),
+        # Gender: M + W = total
+        ("BERUFABS_AUSF_STP",
+         ["BERUFABS_AUSF_STP__M", "BERUFABS_AUSF_STP__W"]),
+        # Sub-partition within MitBerufsabs (leaf cats, may have Kreis NaN for __13)
+        ("BERUFABS_AUSF_STP__1",
+         ["BERUFABS_AUSF_STP__11", "BERUFABS_AUSF_STP__12", "BERUFABS_AUSF_STP__13",
+          "BERUFABS_AUSF_STP__14", "BERUFABS_AUSF_STP__15", "BERUFABS_AUSF_STP__16",
+          "BERUFABS_AUSF_STP__17"]),
+        # Gender within sub-groups
+        ("BERUFABS_AUSF_STP__1",
+         ["BERUFABS_AUSF_STP__1_M", "BERUFABS_AUSF_STP__1_W"]),
+        ("BERUFABS_AUSF_STP__11",
+         ["BERUFABS_AUSF_STP__11_M", "BERUFABS_AUSF_STP__11_W"]),
+        ("BERUFABS_AUSF_STP__12",
+         ["BERUFABS_AUSF_STP__12_M", "BERUFABS_AUSF_STP__12_W"]),
+        ("BERUFABS_AUSF_STP__13",
+         ["BERUFABS_AUSF_STP__13_M", "BERUFABS_AUSF_STP__13_W"]),
+        ("BERUFABS_AUSF_STP__14",
+         ["BERUFABS_AUSF_STP__14_M", "BERUFABS_AUSF_STP__14_W"]),
+        ("BERUFABS_AUSF_STP__15",
+         ["BERUFABS_AUSF_STP__15_M", "BERUFABS_AUSF_STP__15_W"]),
+        ("BERUFABS_AUSF_STP__16",
+         ["BERUFABS_AUSF_STP__16_M", "BERUFABS_AUSF_STP__16_W"]),
+        ("BERUFABS_AUSF_STP__17",
+         ["BERUFABS_AUSF_STP__17_M", "BERUFABS_AUSF_STP__17_W"]),
+        ("BERUFABS_AUSF_STP__2",
+         ["BERUFABS_AUSF_STP__2_M", "BERUFABS_AUSF_STP__2_W"]),
+    ],
+}
+
+
+def fill_table(name: str, df: pd.DataFrame, kreis_df: pd.DataFrame, ewz: pd.Series) -> pd.DataFrame:
+    """Complete a Gemeinde table group by group. ``is_estimated`` refers to the first group, the
+    main categories."""
+    kreis = kreis_df.copy()
+    out, estimated = df, None
+    for i, (total_col, cats) in enumerate(_TABLE_PARTITION_GROUPS.get(name, [])):
+        cats = [c for c in cats if c in df.columns]
+        if not cats or total_col not in df.columns:
+            continue
+        # A total of this group may be a category that an earlier group completed.
+        this = kreis_df.assign(**{total_col: kreis[total_col]})
+        out = fill_gemeinde_harmonize(out, this, table_name=f"{name}[{i}]",
+                                      total_col=total_col, cat_cols=cats, ewz=ewz)
+        kreis = complete_kreis(kreis, total_col, cats)
+        estimated = out["is_estimated"] if estimated is None else estimated
+    return out if estimated is None else out.assign(is_estimated=estimated)
 
 
 def run_gemeinde_controls(cfg, *, fill: str = "none") -> None:
@@ -541,139 +556,9 @@ def run_gemeinde_controls(cfg, *, fill: str = "none") -> None:
         log.info(f"loading Gemeinde population from {bev_path.name} ...")
         ewz = _load_gemeinde_population(bev_path)
 
-    # Table-specific metadata: list of (total_col, [cat_cols]) flat-partition groups.
-    # Each group must be a flat non-overlapping partition: sum(cat_cols) == total_col.
-    # downscale_topic requires sum(child row totals) == sum(parent cat_cols).
-    # Multiple groups per table handle the hierarchical/gender sub-partitions independently.
-    #
-    # Erwerbsstatus flat partitions:
-    #   total = ET + EL + NEP               (main)
-    #   total = EP + NEP                    (coarser — redundant, skip)
-    #   total = M + W                       (gender)
-    #   EP    = ET_M + ET_W (skip fine-grained; gender of subtotals handled via gender group)
-    # => We fill: (total, [ET, EL, NEP]), (total, [M, W]), (EP, [EP_M, EP_W]),
-    #             (ET, [ET_M, ET_W]), (EL, [EL_M, EL_W]), (NEP, [NEP_M, NEP_W])
-    #
-    # Schulabschluss: total = __1 + __2 + __3; __2 = __21 + __22 + __23 + __24
-    # Berufl_Abschluss: total = __1 + __2; __1 = __11+__12+__13+__14+__15+__16+__17
-    _TABLE_PARTITION_GROUPS: dict[str, list[tuple[str, list[str]]]] = {
-        "erwerbsstatus": [
-            # Main coarse partition: ET + EL + NEP = total
-            ("ERWERBSTAT_KURZ_STP",
-             ["ERWERBSTAT_KURZ_STP__11", "ERWERBSTAT_KURZ_STP__12", "ERWERBSTAT_KURZ_STP__2"]),
-            # Gender: M + W = total
-            ("ERWERBSTAT_KURZ_STP",
-             ["ERWERBSTAT_KURZ_STP__M", "ERWERBSTAT_KURZ_STP__W"]),
-            # EP + NEP = total
-            ("ERWERBSTAT_KURZ_STP",
-             ["ERWERBSTAT_KURZ_STP__1", "ERWERBSTAT_KURZ_STP__2"]),
-            # Gender sub-partitions (within sub-totals)
-            ("ERWERBSTAT_KURZ_STP__1",
-             ["ERWERBSTAT_KURZ_STP__1_M", "ERWERBSTAT_KURZ_STP__1_W"]),
-            ("ERWERBSTAT_KURZ_STP__11",
-             ["ERWERBSTAT_KURZ_STP__11_M", "ERWERBSTAT_KURZ_STP__11_W"]),
-            ("ERWERBSTAT_KURZ_STP__12",
-             ["ERWERBSTAT_KURZ_STP__12_M", "ERWERBSTAT_KURZ_STP__12_W"]),
-            ("ERWERBSTAT_KURZ_STP__2",
-             ["ERWERBSTAT_KURZ_STP__2_M", "ERWERBSTAT_KURZ_STP__2_W"]),
-        ],
-        "schulabschluss": [
-            # Main partition: InAusb + MitAbschluss + OhneAbschluss = total
-            ("SCHULABS_STP",
-             ["SCHULABS_STP__1", "SCHULABS_STP__2", "SCHULABS_STP__3"]),
-            # Gender: M + W = total
-            ("SCHULABS_STP",
-             ["SCHULABS_STP__M", "SCHULABS_STP__W"]),
-            # Sub-partition within MitAbschluss: Haupt + POS + Real + Abitur = __2
-            ("SCHULABS_STP__2",
-             ["SCHULABS_STP__21", "SCHULABS_STP__22", "SCHULABS_STP__23", "SCHULABS_STP__24"]),
-            # Gender within sub-groups
-            ("SCHULABS_STP__1",
-             ["SCHULABS_STP__1_M", "SCHULABS_STP__1_W"]),
-            ("SCHULABS_STP__2",
-             ["SCHULABS_STP__2_M", "SCHULABS_STP__2_W"]),
-            ("SCHULABS_STP__21",
-             ["SCHULABS_STP__21_M", "SCHULABS_STP__21_W"]),
-            ("SCHULABS_STP__22",
-             ["SCHULABS_STP__22_M", "SCHULABS_STP__22_W"]),
-            ("SCHULABS_STP__23",
-             ["SCHULABS_STP__23_M", "SCHULABS_STP__23_W"]),
-            ("SCHULABS_STP__24",
-             ["SCHULABS_STP__24_M", "SCHULABS_STP__24_W"]),
-            ("SCHULABS_STP__3",
-             ["SCHULABS_STP__3_M", "SCHULABS_STP__3_W"]),
-        ],
-        "berufl_abschluss": [
-            # Main partition: MitBerufsabs + OhneBerufsabs = total (0 Kreis NaN)
-            ("BERUFABS_AUSF_STP",
-             ["BERUFABS_AUSF_STP__1", "BERUFABS_AUSF_STP__2"]),
-            # Gender: M + W = total
-            ("BERUFABS_AUSF_STP",
-             ["BERUFABS_AUSF_STP__M", "BERUFABS_AUSF_STP__W"]),
-            # Sub-partition within MitBerufsabs (leaf cats, may have Kreis NaN for __13)
-            ("BERUFABS_AUSF_STP__1",
-             ["BERUFABS_AUSF_STP__11", "BERUFABS_AUSF_STP__12", "BERUFABS_AUSF_STP__13",
-              "BERUFABS_AUSF_STP__14", "BERUFABS_AUSF_STP__15", "BERUFABS_AUSF_STP__16",
-              "BERUFABS_AUSF_STP__17"]),
-            # Gender within sub-groups
-            ("BERUFABS_AUSF_STP__1",
-             ["BERUFABS_AUSF_STP__1_M", "BERUFABS_AUSF_STP__1_W"]),
-            ("BERUFABS_AUSF_STP__11",
-             ["BERUFABS_AUSF_STP__11_M", "BERUFABS_AUSF_STP__11_W"]),
-            ("BERUFABS_AUSF_STP__12",
-             ["BERUFABS_AUSF_STP__12_M", "BERUFABS_AUSF_STP__12_W"]),
-            ("BERUFABS_AUSF_STP__13",
-             ["BERUFABS_AUSF_STP__13_M", "BERUFABS_AUSF_STP__13_W"]),
-            ("BERUFABS_AUSF_STP__14",
-             ["BERUFABS_AUSF_STP__14_M", "BERUFABS_AUSF_STP__14_W"]),
-            ("BERUFABS_AUSF_STP__15",
-             ["BERUFABS_AUSF_STP__15_M", "BERUFABS_AUSF_STP__15_W"]),
-            ("BERUFABS_AUSF_STP__16",
-             ["BERUFABS_AUSF_STP__16_M", "BERUFABS_AUSF_STP__16_W"]),
-            ("BERUFABS_AUSF_STP__17",
-             ["BERUFABS_AUSF_STP__17_M", "BERUFABS_AUSF_STP__17_W"]),
-            ("BERUFABS_AUSF_STP__2",
-             ["BERUFABS_AUSF_STP__2_M", "BERUFABS_AUSF_STP__2_W"]),
-        ],
-    }
-
     for name, df in tables.items():
         if fill == "harmonize" and ewz is not None:
-            partition_groups = _TABLE_PARTITION_GROUPS.get(name, [])
-            # Pass 1: fill the first (main coarse) group — this establishes is_estimated.
-            # Subsequent passes use the filled values as new row totals.
-            is_estimated_col: "pd.Series | None" = None
-            for i, (total_col, cat_cols) in enumerate(partition_groups):
-                actual_cat_cols = [c for c in cat_cols if c in df.columns]
-                if not actual_cat_cols or total_col not in df.columns:
-                    continue
-                # For passes after the first, also filter Kreis parent to only rows with
-                # non-NaN in all cat_cols (avoid passing NaN Kreis cats to downscale_topic).
-                kreis_sub = kreis_tables[name].copy()
-                # Drop Kreis rows where any of the cat_cols is NaN (e.g. __13 in West Kreise)
-                kreis_sub = kreis_sub.dropna(subset=[c for c in actual_cat_cols if c in kreis_sub.columns])
-                if kreis_sub.empty:
-                    continue
-                filled = fill_gemeinde_harmonize(
-                    df,
-                    kreis_sub,
-                    table_name=f"{name}[{i}]",
-                    total_col=total_col,
-                    cat_cols=actual_cat_cols,
-                    ewz=ewz,
-                )
-                # Merge filled columns back into df
-                for col in actual_cat_cols:
-                    if col in filled.columns:
-                        df[col] = filled[col].values
-                # Also update total_col if it was filled (for sub-partition row totals)
-                df[total_col] = filled[total_col].values
-                # Capture is_estimated from the FIRST partition group
-                if i == 0 and "is_estimated" in filled.columns:
-                    is_estimated_col = filled["is_estimated"]
-            # Re-attach is_estimated from first group
-            if is_estimated_col is not None:
-                df["is_estimated"] = is_estimated_col.values
+            df = fill_table(name, df, kreis_tables[name], ewz)
 
         out_path = out_dir / f"{name}.parquet"
         df.to_parquet(out_path, index=False)
