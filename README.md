@@ -300,7 +300,11 @@ uv run cleancensus --config config_mid_controls.toml             # national run
 
 A national run with all 14 additional topics took 14.7 min on average (three runs, 13.9 to 15.2 min) on an Intel i9-14900K with
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
-15 December 2026, i.e. before the corrections of this version. In addition, about 1.5 GB of raw data are downloaded once.
+15 December 2026, i.e. before the corrections of this version.
+
+The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on a Linux server on
+23 December 2026. Each run took 44 min, and its largest process used 49 GB, both without and with denoising. The two measurements
+are not comparable, since the computers differ. In addition, about 1.5 GB of raw data are downloaded once.
 
 By default, the stages use all available processor cores except two. `CLEANCENSUS_MAX_WORKERS=N` sets the number of worker
 processes per stage. Since several stages can run at the same time, the total number can be higher. The results do not depend on
@@ -361,8 +365,8 @@ the result are written: the [consistency report](docs/DATA.md#consistency-report
 | Owners | 43.8 % of all households | 44.3 % of the occupied dwellings in residential buildings without dormitories ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)) |
 | Vacant dwellings | 4.3 % of 41.8 million dwellings | 4.3 % ([Destatis 2024](https://www.destatis.de/DE/Presse/Pressemitteilungen/Zensus2022-Pressemitteilungen/PM_zenus2022_46.html)) |
 
-The values of cleancensus originate from the national test runs described in the [changelog](CHANGELOG.md). Since the pipeline
-uses the published rates itself, the agreement confirms the calculation, but it does not validate the values of single cells.
+The values of cleancensus originate from the national file `v6_midctrl`. Since the pipeline uses the published rates itself, the
+agreement confirms the calculation, but it does not validate the values of single cells.
 
 <details>
 <summary><b>Comparison with the original notebooks</b></summary>

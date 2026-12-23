@@ -204,7 +204,8 @@ changed, since all other stages follow after `merge` and count as outdated. If t
 `--from`, the next run can stop and name the required command. A stage that is interrupted while it writes leaves the former file
 unchanged.
 
-**Memory.** A national run needs about 46 GB of main memory. This is an estimate for the planning, which has not been measured yet.
+**Memory.** A national run with denoising needs as much main memory as a run without it
+([README](../README.md#run-time-and-memory)).
 
 `uv run python -m tools.denoise_check` tests the procedure on the raw data.
 

@@ -272,10 +272,11 @@ these cells, the calculation consists of three steps:
    capped, the owners of the square would be pushed into other cells.
 3. The households that were taken out are added to the renters.
 
-The published tables contain 13,164 such cells with 461,943 households beyond the rooms table, i.e. 1.2 % of the 39.6 M households
-in the 100 m table. In 12,209 of these cells, the table of the dwellings by building type lists at least as many dwellings as
-households. Most of these households therefore probably live in dwellings that the rooms table leaves out. Dormitories are one
-candidate, but no table names these dwellings.
+In the published tables, 13,164 cells have at least 10 more households than dwellings. These 461,943 households beyond the rooms table
+correspond to 1.2 % of the 39.6 M households in the 100 m table. In 12,209 of these cells, the table of the dwellings by building
+type lists at least as many dwellings as households. Most of the households therefore probably live in dwellings that the rooms table
+leaves out. Dormitories are one candidate, but no table names these dwellings. In the national file `v6_midctrl`, the condition also
+holds for the harmonized counts of 12,441 cells, so that 456,149 households are added to the renters.
 
 It is assumed that all of these households rent, since no census table contains their tenure. Owner-occupiers among them are
 therefore missed. In the opposite direction, the rooms table can contain dwellings that the rate does not cover, and their
@@ -598,18 +599,17 @@ no shared group was found among 965 such pairs, with a mean share of −0.2 %.
 
 ### Check in the other federal states
 
-The procedure was selected in three areas around Braunschweig. To examine whether the effect also occurs elsewhere, two national files
-with and without denoising were compared with the published mean age:
+The procedure was selected in three areas around Braunschweig. To examine whether the effect also occurs elsewhere, the national
+files without and with denoising (`v6_midctrl` and `v6_midctrl_dn`) were compared with the published mean age:
 
 | Error of the mean age (M1) | 100 m cells | Without denoising | With denoising |
 |---|---:|---:|---:|
 | Germany without Lower Saxony | 2,671,801 | 2.33 years | 1.58 years |
-| Lower Saxony | 416,047 | 3.29 years | 2.23 years |
+| Lower Saxony | 416,047 | 3.28 years | 2.22 years |
 
 The error decreases by 32 % in both parts. It also decreases in each of the other 15 federal states and in all of their 355 districts.
-The comparison refers to the ages of the cells and not to a finished synthetic population. It was computed before the
-[fine age groups](#single-ages-ages-stage) were added. The limits of the comparison and the script are documented in the
-[design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German).
+The comparison refers to the ages of the cells and not to a finished synthetic population. Its limits and the script are documented
+in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German).
 
 ### Known limits
 
