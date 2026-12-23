@@ -350,7 +350,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
 | `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
 | `[denoise]` | `enabled`, `noise_sd`, … | see [`docs/CONFIG.md`](docs/CONFIG.md#denoise) | off | Census denoising; needs a `version_tag` ending in `_dn` |
-| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N) |
+| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N); never more than 61 on Windows |
 
 ### CLI flags
 
@@ -359,9 +359,9 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `--config PATH` | Path to the TOML config (required) |
 | `--dry-run` | Print the resolved plan and exit without writing any files |
 | `--force` | Re-run enabled stages even if their output already exists |
-| `--from STAGE` | Run from this stage onward; treat earlier enabled stages as cached |
+| `--from STAGE` | Skip the stages before this one; from here on, stages whose output is missing run (with `--force`: all of them) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level control parquets; skips all pipeline stages |
-| `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (requires `--gemeinde-controls`) |
+| `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (an error without `--gemeinde-controls`) |
 | `--verbose`, `-v` | Increase log verbosity to DEBUG (default: INFO) |
 | `--quiet`, `-q` | Reduce log verbosity to WARNING and above |
 

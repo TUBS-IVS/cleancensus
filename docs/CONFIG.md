@@ -11,6 +11,9 @@ uv run cleancensus --config config.toml --dry-run   # prints the plan, no I/O
 The config file is loaded by `cleancensus/config.py:load_config()`.
 All paths in the config are resolved relative to the directory that contains the config file.
 
+An unknown section or key is an error that names the valid ones, so a typo cannot be ignored. On/off
+keys must be `true` or `false` without quotes.
+
 ---
 
 ## Sections and keys
@@ -22,7 +25,7 @@ All paths in the config are resolved relative to the directory that contains the
 | `inputs_dir` | string (path) | `"data/inputs"` | Must exist at run time | Directory containing the three canonical input files |
 | `outputs_dir` | string (path) | `"data/outputs"` | Created if absent | Destination for versioned output parquet files and the run manifest |
 | `version_tag` | string | `"v2"` | Any string; avoid spaces and slashes | Appended to output file names to distinguish pipeline runs |
-| `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the Destatis CSV ZIPs directory (default: `data/raw/destatis/` sibling of `inputs_dir`). Populated automatically by the merge stage if the directory exists. |
+| `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the Destatis CSV ZIPs directory (default: `data/raw/destatis/`, next to `inputs_dir`). `tools/download_raw_data.sh` fills the default folder. |
 | `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`. Without either, the stage stops with an error. |
 | `regiostar_sheet` | string | `""` | Optional | Sheet name within the `regiostar_ref` workbook. Leave empty for auto-detection. |
 | `regionaltabellen_xlsx` | string (path) | *(derived)* | Optional | Path to `Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` for `--gemeinde-controls`. Default: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`. |
@@ -82,6 +85,12 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_ref` |
 | `extend` | **`true`** | Harmonize additional topics from the catalog (stage_a 10 km→1 km, stage_b 1 km→100 m) | Prepared input files in `data/inputs/` (or `regiostar` output) |
 
+**Inputs of `extend`.** It reads the 10 km table of `ages`, the 1 km table of `topics8` and the 100 m
+table of `regiostar`, and for each of these stages that is off the prepared file in `inputs_dir`. New
+and old tables must not be mixed: with `extend` on, either all three stages are on (finished ones are
+not run again) or no raw→prepared stage at all. Any other combination stops before the first stage, also
+with `--dry-run`. To run only some raw stages, set `extend = false`.
+
 **External reference file config keys** (set these under `[data]` in the TOML):
 
 | Config key | Stage | Default resolution | Description |
@@ -96,8 +105,9 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 |---|---|
 | `--dry-run` | Print the resolved execution plan and exit; no I/O |
 | `--force` | Re-run stages even if their outputs already exist (bypass cache). Resuming a broken-off run with denoising: see [`[denoise]`](#denoise) |
-| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete) |
+| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete). From there on, stages whose output is missing run; add `--force` to recompute finished ones |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
+| `--fill {none,harmonize}` | Suppressed cells of the Gemeinde tables: keep them empty (`none`, default) or estimate them. Only with `--gemeinde-controls`, otherwise an error |
 
 ### `[denoise]`
 
@@ -148,8 +158,8 @@ the denoised values. The next run without `--from` puts that right.
 
 **Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
 changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
-broke off before that, `--force` is needed again. A stage that breaks off while it writes can leave an
-unreadable file that counts as finished; delete that file before resuming.
+broke off before that, `--force` is needed again. A stage that breaks off while it writes leaves the
+former file as it was.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is

@@ -289,8 +289,7 @@ def cmd_download(
 
     print(f"\nUnzipped CSVs are in: {csv_dir.resolve()}")
     print(
-        "The merge stage expects *_<level>-Gitter*.csv files in the directory\n"
-        "pointed to by raw_dir in your config (e.g. data/raw/csv)."
+        "The merge stage does not read them, see docs/RAW_DOWNLOAD.md."
     )
     print(ATTRIBUTION)
     return len(failed)

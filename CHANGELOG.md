@@ -33,6 +33,26 @@ Dates are the date the run was validated or the version was released.
 - **Several denoised tags:** `denoise` and the stages behind it are redone when the `[denoise]` values
   differ from those of the shared work files; `--from` refuses to build on foreign values.
 
+### Run safety
+
+- **No half-written files:** stage outputs, the conflict report and z22 downloads get their final name
+  only when they are complete. An interrupted run can be resumed without deleting files.
+- **Strict config:** unknown sections and keys and on/off values in quotes are errors. Before, they were
+  ignored or read as `true`. `destatis_raw_dir` and `regionaltabellen_xlsx` now have an effect.
+- **`extend` no longer mixes new and old tables:** with raw stages on, `ages`, `topics8` and `regiostar`
+  must be on as well, or `extend = false`; otherwise the run stops before the first stage.
+- **Checks notice missing values:** `sanity` fails if a harmonized total or category is missing and names
+  the column. With `sanity = "skip"` the run summary says that the checks were skipped.
+- **IPF at its iteration limit:** a warning per topic and level names the number of parents and the largest
+  margin error left. Results are unchanged.
+- **More than 61 cores on Windows** no longer stop the ages and topic stages.
+- **Run manifest:** records `derived_vacancy`, and the commit of cleancensus instead of that of the
+  folder the run was started from.
+- **CLI:** `--fill` without `--gemeinde-controls` is an error. Help and docs of `--from` say that finished
+  stages are only recomputed with `--force`.
+- **Tools:** `download_zensus_grid.py` ends with exit code 1 if a download failed; `verify_raw_data.py`
+  accepts GENESIS exports whose flag columns are labelled, too; `verify_root.py` works with Windows paths.
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**
