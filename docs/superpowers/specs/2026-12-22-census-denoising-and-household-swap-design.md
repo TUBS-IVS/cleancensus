@@ -132,6 +132,111 @@ IPF-Schritt erreichte der Prototyp 3,87 / 5,40 / 4,50 (Stadt, Raum Gifhorn, Süd
 Alle Zahlen stammen aus Wegwerf-Prototypen. Die Skripte liegen lokal unter
 `data/work/denoise-prototype/` (nicht im Git). Sie sind Beleg und Vorlage, kein Produktcode.
 
+### 2.5 Nachrechnung außerhalb Niedersachsens
+
+*Ergänzt am 23.12.2026.* Das Verfahren wurde an den drei Gebieten um Braunschweig ausgewählt. Hier ist
+geprüft, ob der Gewinn auch im übrigen Deutschland eintritt. Anders als in 2.1 bis 2.4 stammen die
+Zahlen aus dem fertigen Code, nicht aus den Prototypen.
+
+**Vorgehen.** Derselbe Stand rechnet zwei bundesweite Dateien, eine ohne Entrauschen
+(`config_mid_controls.toml`) und eine mit (`config_denoise.toml`). Verglichen wird das
+Durchschnittsalter der Zielwerte (`AGE_0` bis `AGE_100`) mit dem veröffentlichten, das in keinen
+Rechenschritt eingeht. Gemessen wird M1 nach der Definition für Zielwerte, also an allen Zellen mit
+veröffentlichtem Durchschnittsalter.
+
+**Datenstand.** Commit `ad77101`, gerechnet am 23.12.2026, Ausgaben `v5_midctrl` und
+`v5_midctrl_dn`. Die feinen Altersgruppen (`fine_age_groups`) gab es in diesem Stand noch nicht.
+
+| M1 der Zielwerte in Jahren | Zellen | ohne Entrauschen | mit Entrauschen | Änderung | M1-klein |
+|---|---:|---:|---:|---:|---:|
+| Deutschland ohne Niedersachsen | 2.671.801 | 2,33 | **1,58** | −31,9 % | 4,61 → 3,26 |
+| Niedersachsen | 416.047 | 3,29 | **2,23** | −32,2 % | 4,78 → 3,37 |
+
+- Der Gewinn ist außerhalb Niedersachsens praktisch so groß wie in Niedersachsen. Er hängt also nicht an
+  den Gebieten, an denen das Verfahren ausgewählt wurde.
+- M1 sinkt in allen 15 anderen Ländern (um 28,5 bis 38,4 %) und in allen 355 Kreisen außerhalb
+  Niedersachsens (um 17,8 bis 40,1 %, Median 32,4 %).
+- Das Entrauschen ebnet die Unterschiede zwischen den Zellen nicht ein. Die Steigung des
+  veröffentlichten auf das Durchschnittsalter der Zielwerte sinkt außerhalb Niedersachsens von 1,12
+  auf 1,03 (Zellen ab 30 Einwohnern). Über 1 sind die Unterschiede in den Zielwerten zu klein.
+- Mit der engeren Zellauswahl, die für fertige Bevölkerungen gilt, sind es 2.196.196 Zellen und
+  2,11 → 1,41 Jahre (−33,2 %), ebenfalls mit einem Gewinn in allen 355 Kreisen.
+
+**Grenzen.**
+
+- Geprüft sind die Zielwerte, nicht eine fertige Bevölkerung.
+- Die Zusammenhänge zwischen den Tabellen sind an 9 % der Kilometerquadrate aus ganz Deutschland
+  gelernt. Unabhängig ist die Prüfung von der Auswahl des Verfahrens, nicht vom Lerngebiet.
+- Das Testgebiet Südosten reicht mit 2.270 Zellen nach Sachsen-Anhalt hinein, das sind 0,1 % der Zellen
+  außerhalb Niedersachsens.
+- M1 zieht je Gebiet einen konstanten Versatz ab. Ein Fehler, der alle Zellen eines Gebiets gleich
+  trifft, ist darin nicht zu sehen.
+
+**Wiederholen.** Beide Konfigurationen mit demselben Stand rechnen (`uv run cleancensus --config …`),
+das Skript als `age_check.py` speichern und im Projektordner starten. Es liest nur die beiden
+100-m-Dateien und braucht unter einer Minute und rund 11 GB Arbeitsspeicher.
+
+```bash
+uv run python age_check.py \
+  data/outputs/zensus2022_grid_100m_de_v5_midctrl.parquet \
+  data/outputs/zensus2022_grid_100m_de_v5_midctrl_dn.parquet
+```
+
+<details>
+<summary>Skript <code>age_check.py</code></summary>
+
+```python
+import sys
+
+import numpy as np
+import pandas as pd
+
+from cleancensus.yardstick import score
+
+AGES = [f"AGE_{age}" for age in range(101)]
+CENSUS = {"census_age": "Durchschnittsalter_Durchschnittsalter_100m-Gitter",
+          "census_persons": "Einwohner_Bevoelkerungszahl_100m-Gitter",
+          "census_households": "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Gitter",
+          "census_size": "DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter"}
+
+
+def load(path):
+    table = pd.read_parquet(path, columns=["GITTER_ID_100m", "RegionalSchlüssel_ARS", *CENSUS.values(), *AGES])
+    ages = table[AGES].to_numpy(float)
+    persons = ages.sum(axis=1)
+    cells = table[[*CENSUS.values()]].set_axis([*CENSUS], axis=1)
+    return cells.assign(cell=table["GITTER_ID_100m"], ars=table["RegionalSchlüssel_ARS"].astype(str).str.zfill(12),
+                        persons=persons, households=cells["census_households"],
+                        mean_age=ages @ (np.arange(101) + 0.5) / np.where(persons > 0, persons, np.nan))
+
+
+plain, denoised = load(sys.argv[1]), load(sys.argv[2])
+assert plain["cell"].equals(denoised["cell"])
+used = (plain["persons"] > 0) & (denoised["persons"] > 0)
+plain, denoised = plain[used], denoised[used]
+land, kreis = plain["ars"].str[:2], plain["ars"].str[:5]
+
+
+def compare(rows, scope):
+    before, after = (score(table.loc[rows], scope=scope) for table in (plain, denoised))
+    return (before.n_cells, before.m1, after.m1, 100 * (after.m1 / before.m1 - 1),
+            before.m1_small, after.m1_small, before.slope, after.slope)
+
+
+for scope in ("targets", "population"):
+    print(scope)
+    for name, rows in (("Germany without Lower Saxony", land != "03"), ("Lower Saxony", land == "03")):
+        print("  %s: %d cells, %.3f -> %.3f years (%.1f %%), up to 10 households %.2f -> %.2f, slope %.2f -> %.2f" % (
+            name, *compare(plain.index[rows], scope)))
+    elsewhere = ~land.isin(["03", "00"])  # 00: cells without a municipality
+    for name, group in (("Länder", land[elsewhere]), ("Kreise", kreis[elsewhere])):
+        change = pd.DataFrame([compare(rows, scope) for rows in group.groupby(group).groups.values()])
+        print("  %d %s outside Lower Saxony, better in %d: %.1f to %.1f %%, median %.1f %%, at least %d cells" % (
+            len(change), name, (change[3] < 0).sum(), change[3].max(), change[3].min(), change[3].median(), change[0].min()))
+```
+
+</details>
+
 ## 3. Ziele, Nicht-Ziele, Anti-Ziele
 
 **Ziele**
