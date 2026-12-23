@@ -54,6 +54,18 @@ def golden(tmp_path):
     return gd
 
 
+@pytest.fixture()
+def symlinks(tmp_path_factory):
+    """Skip where the user may not create symlinks (Windows without developer mode)."""
+    folder = tmp_path_factory.mktemp("symlink")
+    try:
+        (folder / "link").symlink_to(folder / "target")
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:  # ERROR_PRIVILEGE_NOT_HELD
+            raise
+        pytest.skip("verify_root needs the right to create symlinks (Windows: developer mode)")
+
+
 def _build(tmp_path, gd, *argv):
     return verify_root.main(["--root", str(tmp_path / "cand"), "--golden-data", str(gd), *argv])
 
@@ -86,6 +98,7 @@ def test_links_the_tool_cannot_prove_safe_are_refused(tmp_path, golden, rel):
         _build(tmp_path, golden, "--stages", "totals", "--link", rel)
 
 
+@pytest.mark.usefixtures("symlinks")
 def test_docstring_example_is_accepted(tmp_path, golden):
     """Links to predecessor files that the enabled stages only read."""
     for lvl in ("1km", "100m"):
@@ -97,6 +110,7 @@ def test_docstring_example_is_accepted(tmp_path, golden):
     assert "--link" in verify_root.__doc__ and "--stages totals,ages" in verify_root.__doc__
 
 
+@pytest.mark.usefixtures("symlinks")
 def test_raw_is_a_private_directory(tmp_path, golden):
     assert _build(tmp_path, golden, "--stages", "merge") == 0
     raw = tmp_path / "cand" / "data" / "raw"
@@ -107,6 +121,7 @@ def test_raw_is_a_private_directory(tmp_path, golden):
     assert (raw / "genesis").is_symlink()                              # read-only source
 
 
+@pytest.mark.usefixtures("symlinks")
 def test_old_layout_raw_symlink_is_replaced(tmp_path, golden):
     cand = tmp_path / "cand" / "data"
     cand.mkdir(parents=True)
@@ -131,6 +146,7 @@ def _fake_network_and_builder(monkeypatch):
     monkeypatch.setattr(destatis_csv, "merge_destatis_tables", lambda level, d, **k: None)
 
 
+@pytest.mark.usefixtures("symlinks")
 @pytest.mark.parametrize("force", [False, True], ids=["partial_cache", "force"])
 def test_reference_unchanged_after_a_real_merge_run(tmp_path, golden, monkeypatch, force):
     """Partial merge cache (merge_complete() is False, so merge writes all three
@@ -155,6 +171,7 @@ def test_reference_unchanged_after_a_real_merge_run(tmp_path, golden, monkeypatc
     assert (golden / "work" / names.work("merge", "10km")).read_bytes() == b"reference merge 10km"
 
 
+@pytest.mark.usefixtures("symlinks")
 def test_reference_unchanged_after_a_forced_run_with_links(tmp_path, golden, monkeypatch):
     """--force with linked predecessor files: the enabled stage writes only its own
     outputs; the linked reference files keep their bytes."""
