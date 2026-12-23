@@ -546,7 +546,7 @@ def backfill_orphans(
     cells.loc[cells.index[off_idx], "F_TOTAL"] = female_off.sum(axis=1)
 
     log.info("filled %d orphan rows by age and sex, %d of them (%s persons) with the national shares "
-             "because their municipality is not in the reference table",
+             "because the reference table has no ages for their municipality",
              off_idx.size, int(national.sum()), f"{pop[off_idx][national].sum():,.0f}")
 
     # QA
