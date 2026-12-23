@@ -8,7 +8,7 @@ the child process asserts `cleancensus.__file__` lies inside --worktree before r
   run_branch.py --worktree W --config R/config.toml --log R/run.log \\
       [--workers N] [--python PY] [--golden-root G --golden-manifest M.json] [-- <cli args>]
 
-Records wall time and peak RSS (largest process of the tree) and checks that the golden
+Records wall time and peak RSS (largest process of the tree, not on Windows) and checks that the golden
 artifacts were not modified (quick size+mtime check before and after).
 """
 from __future__ import annotations
@@ -16,11 +16,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import resource
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from golden_manifest import check  # noqa: E402
@@ -74,13 +78,14 @@ def main(argv=None) -> int:
     with open(args.log, "w") as logf:
         proc = subprocess.run(cmd, stdout=logf, stderr=subprocess.STDOUT, env=env, cwd=str(wt))
     wall = time.perf_counter() - t0
-    maxrss_gb = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024 / 1024
 
     summary = {
         "worktree": str(wt), "config": str(args.config), "returncode": proc.returncode,
-        "wall_s": round(wall, 1), "peak_rss_gb": round(maxrss_gb, 2),
-        "workers_env": env.get("CLEANCENSUS_MAX_WORKERS"),
+        "wall_s": round(wall, 1), "workers_env": env.get("CLEANCENSUS_MAX_WORKERS"),
     }
+    if resource is not None:
+        maxrss_gb = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024 / 1024
+        summary["peak_rss_gb"] = round(maxrss_gb, 2)
     if golden is not None:
         problems = check(args.golden_root, golden)
         summary["golden_intact"] = not problems

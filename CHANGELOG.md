@@ -34,6 +34,7 @@ Dates are the date the run was validated or the version was released.
   file, when a reference column is absent or no longer numeric, when there is nothing to compare,
   and when the 100 m IDs differ by row. Before, these cases ended with PASS. The documented flag
   `--cols-from-ref` never existed and is removed from the usage text.
+- **`tools/run_branch.py` on Windows:** the tool starts there now and leaves out the peak memory.
 
 ### Census denoising (optional)
 
