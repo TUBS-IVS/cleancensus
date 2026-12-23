@@ -146,6 +146,7 @@ def test_audit_catches_wrong_cell_and_changed_work_status_even_at_same_size():
 
 
 def test_check_grid_rejects_moved_counts_with_identical_city_totals():
+    pytest.importorskip("numba")  # variant_o_pilot imports tools.variant_n, which needs it
     from tools.variant_o_pilot import check_grid, AGE, SIZES
     frame = pd.DataFrame(np.zeros((2, 26)), columns=AGE+SIZES)
     frame.loc[0, ["M0", "size1"]] = 1
@@ -155,6 +156,7 @@ def test_check_grid_rejects_moved_counts_with_identical_city_totals():
 
 
 def test_distribution_error_is_half_the_absolute_gap_and_rejects_missing_values():
+    pytest.importorskip("numba")  # variant_o_pilot imports tools.variant_n, which needs it
     from tools.variant_o_pilot import distance
     assert distance([50, 30, 20], [40, 35, 25]) == pytest.approx(10.)
     with pytest.raises(ValueError):
