@@ -541,12 +541,12 @@ See [`docs/METHOD.md`](docs/METHOD.md) for the full mathematical description.
 `--gemeinde-controls` builds Gemeinde-level and Kreis-level control parquets from the
 Regionaltabellen P2/P4 (`Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`):
 
-- **Erwerbsstatus** (employment status): national total 80 777 360 persons 15+;
+- **Erwerbsstatus** (employment status): national total 80 777 360 persons of all ages;
   41 043 450 Erwerbstätige
-- **Schulabschluss** and **Berufl. Abschluss**: 69 439 520 persons each
+- **Schulabschluss** and **Berufl. Abschluss**: 69 439 520 persons 15+ each
 
-`--fill harmonize` fills suppressed cells via Kreis-level distribution downscaling +
-trust-blended IPF and adds an `is_estimated` bool column.
+`--fill harmonize` fills only the suppressed values, from what the published values leave of the
+Kreis (population shares and IPF), and adds an `is_estimated` bool column.
 
 See [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md) for category lists, MiD
 crosswalks, geography notes, and the overspecification warning.

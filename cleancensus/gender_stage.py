@@ -307,6 +307,21 @@ def _as_age_index(df: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
+def _clean_keys(keys: pd.Series) -> pd.Series:
+    """Municipality keys as text; a missing key stays missing."""
+    return keys.astype(str).str.strip().where(keys.notna())
+
+
+def _male_share(gem_m: pd.DataFrame, gem_f: pd.DataFrame) -> pd.DataFrame:
+    """Male share per age and municipality, NaN where the table lists neither men nor women.
+
+    The table shows a dash for "nobody" and for counts it does not publish, so such a pair says
+    nothing about the share. The callers use the national share of the age there.
+    """
+    both = gem_m + gem_f
+    return (gem_m / both.where(both > 0)).clip(0.0, 1.0)
+
+
 def add_gender_split(
     cells: pd.DataFrame,
     gem_m: pd.DataFrame,
@@ -315,7 +330,8 @@ def add_gender_split(
     """Apply per-age, per-ARS male share to 100m cells.
 
     Adds M_AGE_0..M_AGE_100, F_AGE_0..F_AGE_100, M_TOTAL, F_TOTAL.
-    Uses national fallback share for cells whose ARS is not in gem_m/gem_f.
+    Uses the national share of an age for cells whose ARS is not in gem_m/gem_f, and where
+    the table lists nobody of that age in the municipality.
     Faithful port of notebook cell [6].
 
     Parameters
@@ -341,10 +357,7 @@ def add_gender_split(
     gem_m = gem_m[common_ars]
     gem_f = gem_f[common_ars]
 
-    MF = gem_m.values + gem_f.values           # (A, G)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        share = np.divide(gem_m.values, np.maximum(MF, 1e-12))
-    share = np.clip(share, 0.0, 1.0)
+    share_df = _male_share(gem_m, gem_f)
 
     # National fallback per age
     nat_m = gem_m.sum(axis=1).to_numpy(float)
@@ -353,16 +366,21 @@ def add_gender_split(
         nat_share = np.divide(nat_m, np.maximum(nat_m + nat_f, 1e-12))
     nat_share = np.clip(nat_share, 0.0, 1.0)
 
-    share_df = pd.DataFrame(share, index=gem_m.index, columns=common_ars)
-
     # Clean ARS keys in cells; convert AGE_* to float32
-    cells[ARS_COL] = cells[ARS_COL].astype(str).str.strip()
+    cells[ARS_COL] = _clean_keys(cells[ARS_COL])
     cells[AGE_COLS] = (
         cells[AGE_COLS].apply(pd.to_numeric, errors="coerce").fillna(0.0).astype(np.float32)
     )
 
     cells[ARS_COL] = cells[ARS_COL].astype("category")
 
+    unknown = ~cells[ARS_COL].isin(common_ars).to_numpy()
+    if unknown.any():
+        log.info("%d cells with %s persons have no municipality in the reference table: "
+                 "national male share", int(unknown.sum()),
+                 f"{cells.loc[unknown, AGE_COLS].to_numpy(float).sum():,.0f}")
+
+    unlisted = 0.0  # persons of an age that the table does not list in their municipality
     new_cols = {}
     for a in progress_iter(range(AGE_TOP + 1), "gender/age-split", total=AGE_TOP + 1):
         age_col = f"AGE_{a}"
@@ -374,6 +392,7 @@ def add_gender_split(
         # map() on a categorical column returns a Categorical; cast to float first
         # so fillna() can accept a new value (the national fallback)
         s_vals = s_vals.astype("float32")
+        unlisted += float(cells[age_col].to_numpy(float)[s_vals.isna().to_numpy() & ~unknown].sum())
         s_vals = s_vals.fillna(np.float32(nat_share[a]))
         s_arr  = s_vals.to_numpy(np.float32, copy=False)
 
@@ -381,6 +400,9 @@ def add_gender_split(
         m_arr   = age_arr * s_arr
         new_cols[m_col] = m_arr
         new_cols[f_col] = age_arr - m_arr
+
+    log.info("%s persons are of an age the table does not list in their municipality: "
+             "national male share", f"{unlisted:,.0f}")
 
     # Single concat instead of 202 inserts (avoids DataFrame fragmentation).
     # Output columns that already exist (a frame split before) are replaced in place,
@@ -437,7 +459,7 @@ def backfill_orphans(
     cells = cells.copy()
 
     # Clean keys
-    cells[ARS_COL] = cells[ARS_COL].astype(str).str.strip()
+    cells[ARS_COL] = _clean_keys(cells[ARS_COL])
     gem_m = gem_m.copy()
     gem_f = gem_f.copy()
     gem_m.columns = gem_m.columns.astype(str).str.strip()
@@ -487,17 +509,16 @@ def backfill_orphans(
     nat_age_share = G_age_tot.sum(axis=1)
     nat_age_share = nat_age_share / max(nat_age_share.sum(), 1e-12)   # (101,)
 
-    ars_to_col = {ars: j for j, ars in enumerate(MF.columns)}
-    ars_idx    = cells.loc[cells.index[off_idx], ARS_COL].map(ars_to_col).to_numpy(object)
+    # Column of each orphan's municipality in the tables, -1 if it is not there
+    col_idx = common_ars.get_indexer(cells.loc[cells.index[off_idx], ARS_COL])
 
     S_age = np.empty((off_idx.size, 101), dtype=np.float64)
-    for j, col in enumerate(ars_idx):
-        if isinstance(col, (int, np.integer)) and 0 <= col < G_age_tot.shape[1]:
-            v   = G_age_tot[:, int(col)]
-            den = v.sum()
-            S_age[j, :] = v / den if den > 0 else nat_age_share
-        else:
-            S_age[j, :] = nat_age_share
+    national = np.zeros(off_idx.size, dtype=bool)
+    for j, col in enumerate(col_idx):
+        v = G_age_tot[:, col] if col >= 0 else np.zeros(101)
+        den = v.sum()
+        national[j] = den <= 0
+        S_age[j, :] = nat_age_share if national[j] else v / den
 
     # Pre-cast the partial-assign target columns to float64 so the .loc backfills below
     # don't emit pandas' incompatible-dtype FutureWarning. float64 is exactly the dtype
@@ -509,20 +530,11 @@ def backfill_orphans(
     ages_off = pop[off_idx][:, None] * S_age
     cells.loc[cells.index[off_idx], AGE_COLS] = ages_off
 
-    # Male-share matrix (age x ARS)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        share_df = (gem_m / np.maximum(gem_m + gem_f, 1e-12)).clip(0.0, 1.0)
-
-    share_vals  = share_df.to_numpy(np.float32)                               # (101, G)
-    share_vals  = np.concatenate([share_vals, nat_share.reshape(101, 1)], 1)  # (101, G+1)
-    fallback_col = share_vals.shape[1] - 1
-
-    ars_to_col_gender = {ars: j for j, ars in enumerate(share_df.columns)}
-    col_idx = cells.loc[cells.index[off_idx], ARS_COL].map(ars_to_col_gender).to_numpy(object)
-    col_idx = np.array(
-        [c if isinstance(c, (int, np.integer)) else fallback_col for c in col_idx],
-        dtype=np.int64,
-    )
+    # Male share (age x ARS), the national share where the municipality has none; last column: national
+    nat_col = nat_share.reshape(101, 1)
+    share_vals = _male_share(gem_m, gem_f).to_numpy()
+    share_vals = np.where(np.isnan(share_vals), nat_col, share_vals)
+    share_vals = np.concatenate([share_vals, nat_col], 1).astype(np.float32)  # (101, G+1)
 
     S_gender   = share_vals[:, col_idx].T.astype(np.float64)   # (k x 101)
     male_off   = ages_off * S_gender
@@ -533,7 +545,9 @@ def backfill_orphans(
     cells.loc[cells.index[off_idx], "M_TOTAL"] = male_off.sum(axis=1)
     cells.loc[cells.index[off_idx], "F_TOTAL"] = female_off.sum(axis=1)
 
-    log.info("filled %d orphan rows via Gemeinde age shares + male shares.", off_idx.size)
+    log.info("filled %d orphan rows by age and sex, %d of them (%s persons) with the national shares "
+             "because the reference table has no ages for their municipality",
+             off_idx.size, int(national.sum()), f"{pop[off_idx][national].sum():,.0f}")
 
     # QA
     row_age_post = cells[AGE_COLS].sum(axis=1).to_numpy(float)

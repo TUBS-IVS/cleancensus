@@ -755,6 +755,74 @@ class TestFillGemeindeHarmonize:
         )
 
 
+class TestPublishedValuesStay:
+    """The fill completes the gaps of a table. It never works on published values."""
+
+    T = "ERWERBSTAT_KURZ_STP"
+    B = "BERUFABS_AUSF_STP"
+
+    def _fill(self, name, rows, kreis, ewz):
+        from cleancensus.gemeinde_controls import fill_table
+        gem = pd.DataFrame(rows).astype({c: float for c in rows if c not in ("ARS", "Name")})
+        kreis = pd.DataFrame(kreis).astype({c: float for c in kreis if c not in ("ARS_kreis", "Name")})
+        before = gem.copy()
+        out = fill_table(name, gem, kreis, pd.Series(ewz, index=gem["ARS"]))
+        pd.testing.assert_frame_equal(gem, before)  # the input is left alone
+        data = [c for c in gem if c not in ("ARS", "Name")]
+        published = gem[data].notna()
+        np.testing.assert_allclose(out[data].where(published), gem[data], atol=0.5)
+        assert out[data].notna().all(axis=None) and (out[data] >= 0).all(axis=None)
+        for c in set(data) & set(kreis):
+            if kreis[c].notna().all():
+                assert abs(out[c].sum() - kreis[c].iloc[0]) < 0.5, c
+        return out
+
+    def test_labour_force_of_suppressed_municipalities(self):
+        """Labour force = total minus persons outside it, also where both were suppressed."""
+        t, nan = self.T, np.nan
+        out = self._fill(
+            "erwerbsstatus",
+            {"ARS": ["071380000001", "071380000002", "071380000003"], "Name": ["town", "b", "c"],
+             t: [64800, nan, nan], f"{t}__1": [32810, nan, nan], f"{t}__11": [30660, nan, nan],
+             f"{t}__12": [2150, nan, nan], f"{t}__2": [31990, nan, nan]},
+            {"ARS_kreis": ["07138"], "Name": ["k"], t: [180000], f"{t}__1": [95000],
+             f"{t}__11": [90000], f"{t}__12": [5000], f"{t}__2": [85000]},
+            [64000, 70000, 45000])
+        np.testing.assert_allclose(out[f"{t}__1"] + out[f"{t}__2"], out[t], atol=0.5)
+        np.testing.assert_allclose(out[f"{t}__11"] + out[f"{t}__12"], out[f"{t}__1"], atol=0.5)
+        assert out["is_estimated"].tolist() == [False, True, True]
+
+    def test_kreis_with_one_suppressed_category(self):
+        """The Kreis stays in use: its missing category is what the others leave of the total."""
+        b, nan = self.B, np.nan
+        out = self._fill(
+            "berufl_abschluss",
+            {"ARS": ["010510000001", "010510000002", "010510000003"], "Name": ["Heide", "b", "c"],
+             b: [18260, nan, nan], f"{b}__1": [12880, nan, nan], f"{b}__2": [5380, nan, nan],
+             f"{b}__11": [8800, nan, nan], f"{b}__12": [4050, nan, nan], f"{b}__13": [nan, nan, nan]},
+            {"ARS_kreis": ["01051"], "Name": ["k"], b: [40000], f"{b}__1": [28000], f"{b}__2": [12000],
+             f"{b}__11": [19000], f"{b}__12": [8900], f"{b}__13": [nan]},
+            [21000, 20000, 500])
+        assert out[f"{b}__13"].sum() == pytest.approx(100, abs=0.5)
+        # by population, not in equal parts
+        assert out[f"{b}__11"].iloc[1] == pytest.approx(40 * out[f"{b}__11"].iloc[2], rel=0.05)
+        assert out[f"{b}__11"].iloc[2] < 500
+
+    def test_several_suppressed_categories_follow_the_other_kreise(self):
+        from cleancensus.gemeinde_controls import complete_kreis
+        kreis = pd.DataFrame({"T": [100.0, 100.0, 50.0], "a": [60.0, 50.0, 30.0],
+                              "b": [30.0, np.nan, 15.0], "c": [10.0, np.nan, 5.0]})
+        out = complete_kreis(kreis, "T", ["a", "b", "c"])
+        np.testing.assert_allclose(out.loc[1, ["b", "c"]].astype(float), [37.5, 12.5])
+        pd.testing.assert_frame_equal(out.drop(index=1), kreis.drop(index=1))
+
+    def test_remainder_below_zero_is_zero(self):
+        """Published values are rounded, so the others can add up to more than the total."""
+        from cleancensus.gemeinde_controls import complete_kreis
+        out = complete_kreis(pd.DataFrame({"T": [100.0], "a": [110.0], "b": [np.nan]}), "T", ["a", "b"])
+        assert out["b"].iloc[0] == 0
+
+
 # ---------------------------------------------------------------------------
 # CLI flag parse test
 # ---------------------------------------------------------------------------

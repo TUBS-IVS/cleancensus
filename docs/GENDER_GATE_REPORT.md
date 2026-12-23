@@ -40,7 +40,8 @@ Branch: feature/extend-harmonized-topics
 - Parses 1000A-2027_de.csv into three DataFrames (total/male/female) keyed by
   12-digit ARS, age rows 0..100 (canonical int labels).
 - Builds a per-age, per-ARS male share matrix `share_df` (101 x ~10786 ARS).
-  Rows with both M and F zero get 0/0 -> share defaults to 0 (but clipped to [0,1]).
+  Rows with both M and F zero say nothing about the share and get the national share of the age.
+  (Until December 2026 they got a male share of 0. The gates below compare with that older output.)
 - Computes national fallback share per age from Gemeinde M+F sums.
 - For each age 0..100 maps the cell's ARS to its male share; fills missing ARS with
   the national share for that age. Both M_AGE_a and F_AGE_a are written as float32.

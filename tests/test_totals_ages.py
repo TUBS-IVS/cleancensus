@@ -470,3 +470,20 @@ class TestPlanWithTotalsAges:
         assert actions["totals"] == "skip-disabled"
         assert actions["ages_1km"] == "skip-disabled"
         assert actions["ages_100m"] == "skip-disabled"
+
+
+def test_people_that_do_not_fit_between_the_levels_are_logged(caplog):
+    """The totals of the 1 km level stay, so these people are lost. The log says how many."""
+    import pandas as pd
+    from cleancensus.ages_stage import log_level_gaps
+
+    df1 = pd.DataFrame({"POP_TOTAL_1km_adj": [0.0, 12.0, 30.0], "has_no_children": [False, True, False]})
+    children = pd.DataFrame({"POP_TOTAL_100m": [3.0, 0.0, 30.0], "POP_TOTAL_100m_adj": [0.0, 0.0, 30.0]})
+    with caplog.at_level("WARNING", logger="cleancensus"):
+        log_level_gaps(df1, children)
+    assert "1 inhabited 100 m cells (3 persons)" in caplog.text
+    assert "1 inhabited 1 km squares (12 persons)" in caplog.text
+
+    caplog.clear()
+    log_level_gaps(df1.iloc[2:], children.iloc[2:])
+    assert not caplog.records
