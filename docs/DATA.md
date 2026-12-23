@@ -21,14 +21,15 @@ raw data are listed in the [README](../README.md#getting-the-data).
 The census 2022 publishes its results not only for municipalities but also for the cells of the European INSPIRE grid (ETRS89-LAEA,
 EPSG:3035). The tables are available at three nested levels:
 
-| Level | Cells with residents | Contains |
-|---|---:|---|
-| 100 m | 3,088,037 | – |
-| 1 km | 210,556 | up to 100 cells of 100 m |
-| 10 km | 3,822 | up to 100 squares of 1 km |
+| Level | Cells in at least one table | Cells with residents | Contains |
+|---|---:|---:|---|
+| 100 m | 3,148,482 | 3,088,037 | – |
+| 1 km | 212,758 | 210,556 | up to 100 cells of 100 m |
+| 10 km | 3,824 | 3,822 | up to 100 squares of 1 km |
 
-The tables at 100 m cover 3,148,482 cells, since some cells only contain buildings or dwellings. Every cell has a fixed identifier
-(e.g. `CRS3035RES100mN2691900E4341100`), which is stored as `GITTER_ID_100m`, `GITTER_ID_1km` and `GITTER_ID_10km`.
+The cells with residents are those of the population table. The remaining cells are only listed in other tables, mostly in those on
+dwellings, buildings and households. Every cell has a fixed identifier (e.g. `CRS3035RES100mN2691900E4341100`), which is stored as
+`GITTER_ID_100m`, `GITTER_ID_1km` and `GITTER_ID_10km`.
 
 The tables contain counts and ratios, namely persons by age, sex, marital status, country of birth, citizenship and religion,
 households by size, type and senior status, buildings by type, size, year of construction and heating, and dwellings by floor area,
@@ -105,14 +106,14 @@ Files with the names of the former notebooks are still found (`cleancensus/names
 | `05_gender_100m.parquet` | Men and women by age `M_AGE_0` to `M_AGE_100` and `F_AGE_0` to `F_AGE_100`, `M_TOTAL`, `F_TOTAL` |
 | `06_topics8_{1km,100m}.parquet` | The eight base topics with their adjusted totals |
 | `07_aggs_100m.parquet` | Ten-year groups `AGE_0_9_agg` to `AGE_80_plus_agg`, also for men (`M_…`) and women (`F_…`) |
-| `08_regiostar_100m.parquet` | `RegioStaR2`, `RegioStaR4`, `RegioStaR5`, `RegioStaR7`, `RegioStaR17`, `RegioStaRGem5`, `RegioStaRGem7` |
+| `08_regiostar_100m.parquet` | `RegioStaR2`, `RegioStaR4`, `RegioStaR7`, `RegioStaR17` and `RegioStaRGem5`. The columns `RegioStaR5` and `RegioStaRGem7` are empty, since the reference file of 2022 does not contain these classes |
 
 With `[denoise] enabled`, all files are written into `data/work_denoise/`, and the stage `denoise` adds three files
 ([CONFIG.md](CONFIG.md#denoise)):
 
 | File in `data/work_denoise/` | Content |
 |---|---|
-| `09_denoise_100m.parquet` | `GITTER_ID_100m` and the 21 corrected fields under their original names, i.e. both age tables, the household sizes and the number of households. The values are fractions and are read by later stages. The columns that change as a result are listed in [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise), step 7 |
+| `09_denoise_100m.parquet` | `GITTER_ID_100m` and the 21 corrected fields under their original names, i.e. both age tables, the household sizes and the number of households. The values are fractions and are read by later stages. The columns that change as a result are listed in [METHOD.md](METHOD.md#use-in-the-fits) |
 | `09_denoise_model.npz` | The learned regressions (coefficients, error ratios, excluded fields), which can be used again through `model_path` |
 | `09_denoise_report.json` | Parameters of the run, numbers of cells, error and remaining variance of the hidden values, excluded fields, small cells that keep half of the published ages; no values of single cells |
 
@@ -238,7 +239,8 @@ The stage `extend` adds the column `hh_count_unpublished_100m-Gitter` to the 100
 
 ### Municipal tables (`--gemeinde-controls`)
 
-`uv run cleancensus --config config.toml --gemeinde-controls` writes three files into `<outputs_dir>/gemeinde_controls/`:
+`uv run cleancensus --config config.toml --gemeinde-controls` writes six files into `<outputs_dir>/gemeinde_controls/`, i.e. the
+following three for the municipalities and the same three for the districts with the prefix `kreis_`:
 
 | File | Unit | Germany | Municipalities | Content |
 |---|---|---:|---:|---|
@@ -246,8 +248,9 @@ The stage `extend` adds the column `hh_count_unpublished_100m-Gitter` to the 100
 | `schulabschluss.parquet` | Persons from 15 years | 69,439,520 | 10,786 | Highest school-leaving certificate by sex |
 | `berufl_abschluss.parquet` | Persons from 15 years | 69,439,520 | 10,786 | Highest vocational qualification by sex |
 
-The tables use the municipal key ARS with 12 digits, and suppressed values are empty. All columns and the assignment to the travel
-survey MiD are described in [GEMEINDE_CONTROLS.md](GEMEINDE_CONTROLS.md).
+The municipalities have the key `ARS` with 12 digits, and the districts have the key `ARS_kreis` with five digits. Suppressed values
+are empty. The source of the workbooks, all columns and the assignment to the travel survey MiD are described in
+[GEMEINDE_CONTROLS.md](GEMEINDE_CONTROLS.md).
 
 ---
 
@@ -325,9 +328,10 @@ object under the key `cleancensus_fit` in the metadata of the Parquet file and a
 | `tenure` | `owner_quote_dash_as_zero` |
 | `vacancy` | `vacancy_gaps_from_households` |
 
-A file without this key or without one of the settings was computed with the former fit (`false`). `fine_age_groups` is `null` if the
-ages originate from a prepared input file, since the settings of such a file are unknown. A run that uses the ages of its own
-intermediate files does not accept such an output file.
+The settings describe the topics that were fitted in this run. Columns that a run copies from a prepared input file keep the fit of
+that file. A file without this key or without one of the settings was computed with the former fit (`false`). `fine_age_groups` is
+`null` if the ages originate from a prepared input file, since the settings of such a file are unknown. A run that uses the ages of
+its own intermediate files does not accept such an output file.
 
 Before a run starts, the settings of all output files that it does not write again are compared with the configuration. If they
 differ, the run is refused, even if only `sanity` would be computed. A national run and a subset run with the same `version_tag` share
@@ -363,10 +367,9 @@ owner, or it does not list the cell at all. The two cases are treated differentl
 
 ### Cells without a square
 
-Cells whose 1 km square is missing keep the published total of each table ([METHOD.md](METHOD.md#4-orphan-imputation-impute_orphan_rows_100m)).
-Totals of the same unit can therefore differ in these cells. In the national run of June 2026, the owners and renters of four such
-cells differed from the households by senior status by more than 0.5 and by at most 3 households. The final check reports these
-deviations without counting them as violations.
+The 100 m file contains a few cells whose square is missing in the 1 km file. They are marked in the column `is_orphan` and keep their
+published totals ([METHOD.md](METHOD.md#4-orphan-imputation-impute_orphan_rows_100m)). Since they do not belong to any square, sums over
+the 100 m file and the 1 km file differ slightly.
 
 ### Rounding
 

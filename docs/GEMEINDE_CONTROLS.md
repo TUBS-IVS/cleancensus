@@ -15,11 +15,21 @@ They complement the grid-cell outputs (100 m / 1 km) produced by the main pipeli
 (Zensus 2022, Statistische Ämter des Bundes und der Länder)
 
 - Reference date: 15 May 2022 (`Berichtszeitpunkt: 20220515`)
-- Download: [Zensus 2022 Ergebnisdatenbank](https://ergebnisse.zensus2022.de) →
-  Regionaldaten → P2 Bildung und Erwerbstätigkeit
+- Download: [Regionaltabelle Bildung und Erwerbstätigkeit](https://www.destatis.de/static/DE/zensus/gitterdaten/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx)
+  (28 MB)
+- Folder: `data/raw/regionaltabellen/`, or any other path with `[data] regionaltabellen_xlsx`
 - Licence: dl-de/by-2-0
 
-The file contains three CSV-sheets relevant to this pipeline:
+`--fill harmonize` also needs the number of residents of each municipality:
+
+**File:** `Regionaltabelle_Bevoelkerung.xlsx`
+
+- Download: [Regionaltabelle Bevölkerung](https://www.destatis.de/static/DE/zensus/gitterdaten/Regionaltabelle_Bevoelkerung.xlsx) (2 MB)
+- Folder: `data/raw/regionaltabellen/`. This path cannot be changed in the configuration
+
+`tools/download_raw_data.sh` does not download the two workbooks.
+
+The first workbook contains three CSV-sheets relevant to this pipeline:
 
 | Logical name | Excel sheet name | Topic |
 |---|---|---|
@@ -232,9 +242,8 @@ uv run cleancensus --config config.toml --gemeinde-controls
 ```
 
 Outputs are written to `<outputs_dir>/gemeinde_controls/`:
-- `erwerbsstatus.parquet`
-- `schulabschluss.parquet`
-- `berufl_abschluss.parquet`
+- `erwerbsstatus.parquet`, `schulabschluss.parquet` and `berufl_abschluss.parquet` for the municipalities
+- `kreis_erwerbsstatus.parquet`, `kreis_schulabschluss.parquet` and `kreis_berufl_abschluss.parquet` for the districts
 
 Source: `cleancensus/gemeinde_controls.py` — `build_gemeinde_controls()` / `run_gemeinde_controls()`.
 

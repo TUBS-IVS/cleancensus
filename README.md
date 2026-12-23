@@ -27,8 +27,9 @@ age, age by sex, owners and renters, and vacant dwellings are derived for each c
 synthetic populations, for example in the transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
 
 > [!IMPORTANT]
-> The harmonized values of a single cell are estimates and not results of the census. Files that were computed before the
-> version `v6_midctrl` contain errors that have been corrected since (see [Corrected values](#corrected-values)).
+> The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
+> have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
+> version tags before `v6_midctrl`.
 
 <p align="center">
   <picture>
@@ -160,7 +161,7 @@ on, the owners and renters and the vacant dwellings.
 | `gender` | Divides each age into men and women with the shares of the municipality |
 | `topics8` | Harmonizes the eight base topics |
 | `aggs` | Sums the single ages to ten-year groups, also by sex |
-| `regiostar` | Adds seven RegioStaR classes of the municipality |
+| `regiostar` | Adds the RegioStaR classes of the municipality |
 | `extend` | Harmonizes the additional topics |
 | `tenure` | Derives owners and renters from the owner-occupancy rate (optional) |
 | `vacancy` | Derives occupied and vacant dwellings from the vacancy rate (optional) |
@@ -352,6 +353,9 @@ exit code 1:
 | Occupied and vacant dwellings add up to all dwellings, and the vacancy rate of Germany lies between 3 and 6 % | 0.5 |
 | The owners and the vacant dwellings of the cells add up to their square | 5 in 99.9 % of the squares |
 
+The rules on categories, on the sum over Germany and on missing values apply to the additional topics of the run. For the eight base
+topics, this stage only checks the sums of the square kilometers and leaves the categories to the consistency report.
+
 For buildings by type, the comparison with the other building tables is limited to cells with a published total, since missing
 totals are [estimated](docs/METHOD.md#3-trust-blended-downscaling-downscale_topic). In addition, two reports without influence on
 the result are written: the [consistency report](docs/DATA.md#consistency-report) and the list of
@@ -480,8 +484,8 @@ computed, i.e. files from before this version do not contain the corrections of 
 `uv run cleancensus --config <file> --gemeinde-controls` converts the regional tables of the census on employment, school-leaving
 certificates and vocational qualifications into one file each for the municipalities and districts. Many values of small
 municipalities are suppressed. With `--fill harmonize`, only these gaps are estimated, and the estimated values are marked. The
-categories and the comparison with the travel survey MiD are described in
-[`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md).
+workbooks with the regional tables are downloaded by hand. Their sources, the categories and the comparison with the travel survey
+MiD are described in [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md).
 
 ### Braunschweig pilot
 

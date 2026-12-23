@@ -217,14 +217,17 @@ switches of the next sections restore the former fit of their own tables, not a 
   the former flow chart of the stages.
 - **Method:** [docs/METHOD.md](docs/METHOD.md) now contains all equations, the weights of all tables and the fit of the
   single ages. Three statements are corrected. The exponent of 0.90 applies to seven topics instead of four. The raking ends at a
-  deviation of 1e-12 instead of 1e-11 or after 1,000 iterations. A run only stops if the total of a cell is missed by more
-  than 0.02 %, whereas the sums of the categories are met approximately without a fixed limit.
+  deviation of 1e-12 instead of 1e-11 or after 1,000 iterations. A run stops if the total of a cell is missed by more than
+  0.02 %, or if the totals and categories of a square differ by more than 0.01 % before the fit, whereas the sums of the
+  categories are met approximately without a fixed limit. The section on the denoising is structured by its six steps.
 - **Totals of the units:** 41.8 M dwellings by rooms and floor area (before: 41.2 M) and 43.1 M dwellings by building type and
   heating (before: 42.5 M), as in the 10 km table. The buildings by type, size and year belong to the buildings, not to
   the dwellings.
 - **Official owner share:** the comparison now uses 44.3 % of the occupied dwellings in residential buildings without dormitories
   ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)).
   No source was found for the former value of 43.6 %.
+- **Municipal tables:** the documentation names the sources of both workbooks and all six files that are written.
+- **Citation file:** `CITATION.cff` names the address of this repository.
 - **Tests:** `tests/test_docs_links.py` checks the links, anchors and figures of the main pages, and `tests/test_readme_figures.py`
   compares the figures with their tables and with the code.
 

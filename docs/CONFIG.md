@@ -37,15 +37,17 @@ the valid ones, so that typing errors are noticed. Switches must be `true` or `f
 | `--gemeinde-controls` | Converts the regional tables of the census into [municipal tables](GEMEINDE_CONTROLS.md) and ends without computing any stage |
 | `--fill {none,harmonize}` | Only with `--gemeinde-controls`: suppressed values remain empty (`none`, default) or are estimated (`harmonize`) |
 
-`--from tenure --force` only computes the owners and renters, the vacant dwellings and the final check again. The new values replace
-the former columns in the files of `extend`.
+`--from` accepts the names of all 16 stages, for example `ages_100m`. The short names `ages`, `topics8` and `extend` start with the
+1 km part of the stage. `--from tenure --force` only computes the owners and renters, the vacant dwellings and the final check again.
+The new values replace the former columns in the files of `extend`.
 
 If a run with `--force` is interrupted, the files that it has not replaced yet are listed in `forced_run.json` in the folder of the
 intermediate files. A later run that would treat one of them as finished stops and names the command that computes them again. Only
 `--from sanity` starts, with a warning.
 
 The environment variable `CLEANCENSUS_MAX_WORKERS` sets the number of worker processes per stage. By default, all available
-processor cores except two are used. On Windows, the number is limited to 61.
+processor cores except two are used. On Windows, the number is limited to 61. Since the stages run in processes of their own, a Python
+script that calls `run_pipeline` directly has to place this call inside an `if __name__ == "__main__":` block.
 
 ---
 
@@ -82,8 +84,9 @@ The first four keys determine what is harmonized:
 
 Either `topics` or `tiers` can be set, and an error is raised if both are given. If neither is set, `Whg_Gebaeudetyp` and
 `HH_Seniorenstatus` are harmonized, since the German travel survey Mobilität in Deutschland (MiD) 2023 contains both attributes, i.e.
-the building type of the household (`haustyp`) and the ages of its members. If dwellings by type (`Whg_Gebaeudetyp`) are used, buildings by type (`Geb_Gebaeudetyp`) should be
-harmonized as well. Otherwise, a cell can contain apartments but no apartment building.
+the building type of the household (`haustyp`) and the ages of its members. If dwellings by type (`Whg_Gebaeudetyp`) are used,
+buildings by type (`Geb_Gebaeudetyp`) should be harmonized as well. Otherwise, a cell can contain apartments but no apartment
+building.
 
 The following switches select the rules of the fit. They are set to `true` by default, and `false` restores the fit of earlier
 versions:
@@ -93,8 +96,8 @@ versions:
 | `two_level_topics` | Fits `Geburtsland` and `Pers_StaatsangGruppen` in two steps, first Deutschland and Ausland, then the four groups inside Ausland ([method](METHOD.md#two-level-topics)) | `topics8` |
 | `full_weight_dwelling_types` | Fits dwellings by building type to the numbers of the cell itself instead of the average of its square ([method](METHOD.md#dwellings-by-building-type)) | `extend` |
 | `building_types_from_dwellings` | Does the same for buildings by type and estimates hidden buildings from the dwellings of the cell ([method](METHOD.md#buildings-by-type)). Only with the topic `Geb_Gebaeudetyp` | `extend` |
-| `owner_quote_dash_as_zero` | Reads a dash in the published owner rate as "no owner" and gives the rate a higher weight ([method](METHOD.md#quote-semantics)). Only with `derived_tenure` | `extend` |
-| `vacancy_gaps_from_households` | Derives the vacant dwellings of cells without a rate from the published dwellings and households ([data](DATA.md#vacancy-columns-when-derived_vacancy--true)). Only with `derived_vacancy` | `extend` |
+| `owner_quote_dash_as_zero` | Reads a dash in the published owner rate as "no owner" and gives the rate a higher weight ([method](METHOD.md#quote-semantics)). Only with `derived_tenure` | `tenure` |
+| `vacancy_gaps_from_households` | Derives the vacant dwellings of cells without a rate from the published dwellings and households ([data](DATA.md#vacancy-columns-when-derived_vacancy--true)). Only with `derived_vacancy` | `vacancy` |
 | `fine_age_groups` | Also fits the ages of the 10 km and 1 km squares to eleven fine age groups ([method](METHOD.md#single-ages-ages-stage)) | `merge` |
 
 Existing files keep their values until they are computed again from the stage in the last column on, for example with
@@ -105,7 +108,8 @@ applies to single switches:
 - **`building_types_from_dwellings`:** The inputs at 1 km and 100 m must contain the ten columns `*_Wohnung_Gebaeudetyp_Groesse_*` as
   published, even if `Whg_Gebaeudetyp` is not a topic. The stage `extend` stops if they are missing or originate from an earlier run.
 - **`owner_quote_dash_as_zero`:** The stage `tenure` reads `data/raw/z22/{1km,100m}/owner_occupier_0.parquet`, even in runs with
-  prepared input files, and downloads the two files (10 MB) if they are missing.
+  prepared input files, and downloads the two files (10 MB) if they are missing. It stops if these files and the table of the run
+  originate from different versions of the census table.
 - **`fine_age_groups`:** The stage `merge` stops if the archive of the table is missing. If the ages originate from prepared input
   files, their fit is not checked.
 
@@ -117,8 +121,9 @@ applies to single switches:
 | `ars_prefixes` | `[]` | District keys with five digits (state, administrative district, district), for example `["03101"]` for Braunschweig. Required with `"subset"` and not permitted with `"national"` |
 
 If the stages from the raw data are switched on, a subset run uses the 100 m tables that a national run has left in the folder of the
-intermediate files. It cannot compute them itself and is refused if they are missing or covered by `--force`. In this case, it is
-started with `--from aggs --force` or a later stage.
+intermediate files, since it cannot compute them itself. If they are missing, the run is refused, and a national run with the same
+configuration is required first. The run is also refused if `--force` covers these tables. In this case, it is started with
+`--from aggs --force` or a later stage.
 
 ### `[run]`
 
@@ -190,8 +195,9 @@ a subset run with `derived_tenure` writes the owners and renters of their shared
 **Start with `--from`.** A start after `denoise` is refused if the corrected values are missing or were computed with other settings.
 Otherwise, the files of the skipped stages are used as they are, even if they are older than the corrected values. The next run
 without `--from` corrects this. `--from sanity` is always permitted. It does not change the output files and only writes the manifest
-and the [report on persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes) again. A subset run takes
-this report from the shared files and skips it with a warning if they contain other values.
+and the two [reports](DATA.md#reports) again. A subset run takes the
+[report on persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes) from the shared files and skips it
+with a warning if they contain other values.
 
 **Interrupted runs with `--force`.** After `merge` has finished, they can be continued without `--force`, even if the raw data have
 changed, since all other stages follow after `merge` and count as outdated. If the run was interrupted earlier or started with

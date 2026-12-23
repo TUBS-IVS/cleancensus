@@ -13,8 +13,8 @@ uv run python -m tools.readme_figures extract --raw data/raw   # raw census data
 ```
 
 The first command only needs the small tables in [`tables`](tables). It has to be run again if these tables, the stages or the
-weights of the pipeline change, which `tests/test_readme_figures.py` checks. The second command needs the raw data of the
-[full mode](../../README.md#getting-the-data).
+weights of the pipeline change, which `tests/test_readme_figures.py` checks. The second command needs the
+[raw data](../../README.md#getting-the-data) no. 1, 2 and 4.
 
 ## Origin of the numbers
 
