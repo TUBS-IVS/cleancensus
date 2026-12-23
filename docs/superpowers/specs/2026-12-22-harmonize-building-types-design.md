@@ -2,9 +2,8 @@
 
 **Kurzentwurf · 22.12.2026 · CleanCensus `f2246cf` · eqasim-bs `55ad7eeb2`**
 
-Der Projektverantwortliche hat am 22.12.2026 dem Weg zugestimmt: Tabelle harmonisieren, neue
-Zelldatei neben der bisherigen, Messung an den archivierten Haushalten. Alles, was unten als
-**Festlegung** markiert ist, hat die umsetzende Sitzung entschieden.
+Der Weg: Tabelle harmonisieren, neue Zelldatei neben der bisherigen, Messung an den archivierten
+Haushalten. Als **Festlegung** markiert ist, was erst bei der Umsetzung entschieden wurde.
 
 ## 1. Worum es geht
 

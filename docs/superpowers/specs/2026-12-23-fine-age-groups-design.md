@@ -1,7 +1,6 @@
 # Feine Altersgruppen: Die elf Klassen der Infrastrukturtabelle wieder einlesen
 
-Datum: 2026-12-23. Freigabe: Der Nutzer hat am 23.12. entschieden, dass gefundene Fehler gleich behoben werden, und um weitere
-Datenquellen gebeten.
+Datum: 2026-12-23.
 
 ## Anlass
 

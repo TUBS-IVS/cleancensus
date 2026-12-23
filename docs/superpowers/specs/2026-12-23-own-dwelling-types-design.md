@@ -1,7 +1,6 @@
 # Wohnungen nach Gebäudetyp: die eigenen Werte der Zelle zählen voll
 
-Datum: 2026-12-23. Freigabe: Der Nutzer hat am 23.12. entschieden, dass die Korrektur vor dem PopulationSim-Vergleich
-hineinkommt. Das genaue Gewicht war dabei offen und wird hier nach festen Grenzen bestimmt.
+Datum: 2026-12-23. Das Gewicht wird hier nach festen Grenzen bestimmt.
 
 ## Anlass
 
@@ -27,7 +26,7 @@ Zweien aufgefüllt ist (B). Darauf kommt das Zensusrauschen (erwartungstreu, Var
 Rechenkern. Kandidaten: volles Gewicht ab 15 Wohnungen, volles Gewicht immer, volles Gewicht mit Verteilung des Rests
 auf nicht gezeigte Typen.
 
-Grenzen, festgelegt vor der Messung je Größenklasse (Vorschlag der Planungssitzung, unverändert übernommen):
+Grenzen, festgelegt vor der Messung je Größenklasse:
 
 1. Ab 10 Wohnungen ist der quadratische Fehler bei Mehrfamilienhäusern höchstens halb so groß wie heute.
 2. Unter 10 Wohnungen ist er weder bei Mehrfamilienhäusern noch bei Ein- und Zweifamilienhäusern größer als heute.

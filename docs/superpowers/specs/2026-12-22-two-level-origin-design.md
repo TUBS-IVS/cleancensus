@@ -2,8 +2,7 @@
 
 **Kurzentwurf · 22.12.2026 · CleanCensus `ba9c4de`**
 
-Der Projektverantwortliche hat am 22.12.2026 zugestimmt, beides auf einem eigenen Branch einzubauen.
-Alles, was unten als **Festlegung** markiert ist, hat die umsetzende Sitzung entschieden.
+Als **Festlegung** markiert ist, was erst bei der Umsetzung entschieden wurde.
 
 ## 1. Worum es geht
 

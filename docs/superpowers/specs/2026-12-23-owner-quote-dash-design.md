@@ -1,6 +1,6 @@
 # Eigentümerquote: Ein Strich heißt „kein Eigentümer"
 
-Datum: 2026-12-23. Freigabe: Der Nutzer hat am 23.12. entschieden, dass gefundene Fehler gleich behoben werden.
+Datum: 2026-12-23.
 
 ## Anlass
 

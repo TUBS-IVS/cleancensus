@@ -1,6 +1,6 @@
 # Gebäude nach Gebäudetyp: Lücken aus den Wohnungen derselben Zelle
 
-Datum: 2026-12-23. Freigabe: Der Nutzer hat am 23.12. entschieden, dass gefundene Fehler gleich behoben werden.
+Datum: 2026-12-23.
 
 ## Anlass
 
