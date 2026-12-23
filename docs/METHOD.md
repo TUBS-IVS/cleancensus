@@ -220,6 +220,28 @@ X_ik = t_i * prior_k
 
 ---
 
+### People that do not fit between the levels
+
+The census perturbs each level on its own, so an inhabited 100 m cell can lie in a 1 km square with
+0 residents (188 cells, 580 persons nationally), and an inhabited square can have no 100 m cell at
+all (741 squares, 2,749 persons). The totals of the 1 km level stay in both cases: the cells get
+0 residents, and the residents of the squares are missing at 100 m. The `ages` stage logs both counts.
+
+### Age by sex (`gender` stage)
+
+Each age of a cell is split with the male share of that age in its municipality (table 1000A-2027).
+The national male share of the age is used where
+
+- the table lists neither men nor women of that age in the municipality (a dash can mean "nobody" or
+  "not published", so it says nothing about the share),
+- the cell lies in no municipality of the table.
+
+The log gives the persons concerned. The municipal polygons are those of 1 January 2022, the tables
+those of 15 May 2022: the keys that changed in between (Schwedt/Oder, Pinnow) are mapped in the
+`gemeinde` stage.
+
+---
+
 ## 5. Tenure derivation
 
 The `Eigentuemerquote` (owner-occupancy rate) is published as a percentage in the

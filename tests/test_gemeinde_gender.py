@@ -124,6 +124,25 @@ def test_add_ars_parts_slices_correctly():
     assert gem2["Gemeinde"].iloc[0]         == "133"  # chars 9:12
 
 
+@pytest.mark.parametrize("old, new", [
+    ("120730532532", "120735051532"),  # Schwedt/Oder
+    ("120735310032", "120735051532"),  # Berkholz-Meyenburg, part of Schwedt/Oder since
+    ("120735310386", "120735051532"),  # Mark Landin, as above
+    ("120735310603", "120735051532"),  # Passow, as above
+    ("120735310440", "120735051440"),  # Pinnow
+])
+def test_keys_follow_the_municipalities_of_the_census(old, new):
+    """VG250 has the municipalities of 1 Jan 2022, the census tables those of 15 May 2022."""
+    import geopandas as gpd
+    from shapely.geometry import Point
+
+    gem = gpd.GeoDataFrame({"Regionalschlüssel_ARS": [old, "031010000000"]},
+                           geometry=[Point(0, 0), Point(1, 1)], crs="EPSG:3035")
+    out = _add_ars_parts(gem, "Regionalschlüssel_ARS")
+    assert out["RegionalSchlüssel_ARS"].tolist() == [new, "031010000000"]
+    assert out["Gemeinde"].iloc[0] == new[9:]
+
+
 def test_require_exact_12_digit_key_raises_on_short():
     import geopandas as gpd
 
@@ -227,6 +246,79 @@ def test_gender_split_unknown_ars_uses_national_fallback():
             recon.values, result[f"AGE_{a}"].astype(float).values,
             rtol=0, atol=1e-4,
         )
+
+
+def _table_without_people(ages=range(90, 101)):
+    """Two municipalities; the first has no person listed at ``ages``."""
+    gem_m, gem_f = _make_gem_tables(n_ars=2)
+    gem_m.loc[list(ages), gem_m.columns[0]] = 0.0
+    gem_f.loc[list(ages), gem_f.columns[0]] = 0.0
+    national = gem_m.sum(axis=1) / (gem_m + gem_f).sum(axis=1)
+    return gem_m, gem_f, national
+
+
+@pytest.mark.parametrize("ages", [range(90, 101), range(101)])
+def test_gender_split_uses_national_share_where_the_table_lists_nobody(ages, caplog):
+    """No man and no woman listed says nothing about the share. It must not turn everybody female."""
+    gem_m, gem_f, national = _table_without_people(ages)
+    cells = _make_cells(n=4, ars_ids=[gem_m.columns[0]])
+    cells[AGE_COLS] += 1.0
+
+    with caplog.at_level("INFO", logger="cleancensus"):
+        out = add_gender_split(cells, gem_m, gem_f)
+
+    for a in ages:
+        np.testing.assert_allclose(
+            out[f"M_AGE_{a}"], out[f"AGE_{a}"] * national[a], rtol=1e-6, err_msg=f"age {a}")
+    persons = cells[[f"AGE_{a}" for a in ages]].to_numpy().sum()
+    assert f"{persons:,.0f}" in caplog.text
+
+
+def test_gender_split_keeps_a_listed_share_of_zero():
+    """Women listed but no man is an observation: the share stays 0."""
+    gem_m, gem_f = _make_gem_tables(n_ars=2)
+    gem_m.loc[95, gem_m.columns[0]] = 0.0
+    out = add_gender_split(_make_cells(n=3, ars_ids=[gem_m.columns[0]]), gem_m, gem_f)
+    assert (out["M_AGE_95"] == 0).all()
+
+
+def test_backfill_uses_national_share_where_the_table_lists_nobody():
+    gem_m, gem_f, national = _table_without_people(range(101))
+    cells = pd.DataFrame({c: [0.0] for c in AGE_COLS})
+    cells["GITTER_ID_100m"] = ["X"]
+    cells["RegionalSchlüssel_ARS"] = [gem_m.columns[0]]
+    cells["POP_TOTAL_100m_adj"] = [7.0]
+    cells["is_orphan"] = [True]
+    out, n = backfill_orphans(add_gender_split(cells, gem_m, gem_f), gem_m, gem_f)
+    assert n == 1
+    ages = out.loc[0, AGE_COLS].to_numpy(float)
+    np.testing.assert_allclose(out.loc[0, M_COLS].to_numpy(float), ages * national.to_numpy(), rtol=1e-6)
+    assert out.loc[0, "M_TOTAL"] > 0
+
+
+def test_backfill_keeps_the_municipality_shares_next_to_a_cell_without_municipality():
+    """One orphan without a known key must not send the others to the national shares."""
+    gem_m, gem_f = _make_gem_tables(n_ars=2)
+    cells = pd.DataFrame({c: [0.0, 0.0] for c in AGE_COLS})
+    cells["GITTER_ID_100m"] = ["X", "Y"]
+    cells["RegionalSchlüssel_ARS"] = [gem_m.columns[1], "999999999999"]
+    cells["POP_TOTAL_100m_adj"] = [10.0, 10.0]
+    cells["is_orphan"] = True
+    out, _ = backfill_orphans(add_gender_split(cells, gem_m, gem_f), gem_m, gem_f)
+    own = gem_m.iloc[:, 1].to_numpy() / (gem_m + gem_f).iloc[:, 1].sum()
+    np.testing.assert_allclose(out.loc[0, M_COLS].to_numpy(float), 10 * own, rtol=1e-6)
+
+
+def test_missing_key_stays_missing(caplog):
+    """A cell outside all municipalities keeps an empty key, not the text '<NA>'."""
+    gem_m, gem_f = _make_gem_tables(n_ars=2)
+    cells = _make_cells(n=3, ars_ids=gem_m.columns.tolist())
+    cells["RegionalSchlüssel_ARS"] = cells["RegionalSchlüssel_ARS"].astype("string")
+    cells.loc[1, "RegionalSchlüssel_ARS"] = pd.NA
+    with caplog.at_level("INFO", logger="cleancensus"):
+        out, _ = backfill_orphans(add_gender_split(cells, gem_m, gem_f), gem_m, gem_f)
+    assert out["RegionalSchlüssel_ARS"].isna().tolist() == [False, True, False]
+    assert "1 cells" in caplog.text
 
 
 def test_gender_split_totals_columns():

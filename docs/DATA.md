@@ -284,7 +284,7 @@ files to `<outputs_dir>/gemeinde_controls/`:
 
 | File | Universe | National total (Bund) | Gemeinde rows | Description |
 |---|---|---|---|---|
-| `erwerbsstatus.parquet` | Persons 15+ | 80,777,360 | 10,786 | Labour-force participation (Erwerbstätige, Erwerbslose, Nichterwerbspersonen) by sex |
+| `erwerbsstatus.parquet` | Persons of all ages | 80,777,360 | 10,786 | Labour-force participation (Erwerbstätige, Erwerbslose, Nichterwerbspersonen) by sex |
 | `schulabschluss.parquet` | Persons 15+ | 69,439,520 | 10,786 | Highest school qualification (Hauptschule, POS, Realschule, Abitur, ohne) by sex |
 | `berufl_abschluss.parquet` | Persons 15+ | 69,439,520 | 10,786 | Highest vocational qualification (Lehre, Fachschule, Bachelor, Master, Diplom, Promotion, ohne) by sex |
 
