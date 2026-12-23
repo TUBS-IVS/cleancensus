@@ -8,14 +8,14 @@ hineinkommt. Das genaue Gewicht war dabei offen und wird hier nach festen Grenze
 Der Abgleich zieht Zellen mit wenigen Einheiten zum Durchschnitt ihres Kilometerquadrats
 (`docs/METHOD.md`, Abschnitt 3): Eigengewicht `0,40 + 0,60 · min(1, t / (5 · K))`. Bei zehn Gebäudetypen gilt das für
 jede Zelle unter 50 Wohnungen, also für die meisten. Gebäudetypen liegen aber geballt, der Durchschnitt des Quadrats
-sagt wenig über die einzelne Zelle. In der Region Braunschweig landen so 19.522 von 301.081 Wohnungen in
+sagt wenig über die einzelne Zelle. In der Region Braunschweig landen so 19.542 von 301.155 Wohnungen in
 Mehrfamilienhäusern in Zellen, für die der Zensus dort 0 zeigt. Höchstens rund 1.900 davon können echt sein: Ein
 Mehrfamilienhaus hat mindestens drei Wohnungen, und nur eine wahre 3 oder 4 kann als 0 erscheinen.
 
 ## Regel
 
 - Für `Whg_Gebaeudetyp` zählen die eigenen Werte der Zelle mehr als bisher, auf beiden Stufen (10 km → 1 km → 100 m).
-- Zellen ganz ohne veröffentlichten Typ bekommen weiter den Durchschnitt des Quadrats.
+- Zellen ganz ohne veröffentlichten Typ bekommen, was die anderen Zellen des Quadrats übrig lassen.
 - Alle anderen Tabellen bleiben, wie sie sind.
 - Schalter `[harmonize] full_weight_dwelling_types`, voreingestellt `true`. `false` stellt die bisherige Ausgabe her.
 - Gilt in der Zelldatei mit und ohne Entrauschen gleich.

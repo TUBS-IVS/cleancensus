@@ -545,10 +545,16 @@ def _extend_fit(cfg: Config) -> dict:
     return extend_fit(cfg)
 
 
+def _tenure_fit(cfg: Config) -> dict:
+    from cleancensus.tenure import tenure_fit
+    return tenure_fit(cfg)
+
+
 # stage -> the output files that carry its settings, and these settings as the config asks for them
 _FITTED_OUTPUTS: dict[str, tuple[Callable[[Config], list[Path]], Callable[[Config], dict]]] = {
     "extend_1km": (lambda cfg: [cfg.out_1], _extend_fit),
     "extend_100m": (lambda cfg: [_final_100m_path(cfg)], _extend_fit),
+    "tenure": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_tenure else [], _tenure_fit),
 }
 
 
@@ -575,7 +581,7 @@ def _check_output_fit(cfg: Config, actions: dict[str, str]) -> None:
                 f"{path} was fitted with other settings: "
                 + ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
                             for k, v in differ.items())
-                + f". Compute it again {_switch_on([stage], actions)}--from {stage.split('_')[0]} --force, or keep it "
+                + f". Compute it again {_switch_on(['extend_1km'], actions)}--from extend --force, or keep it "
                 f"with [harmonize] " + ", ".join(f"{k} = {v}" for k, v in differ.items()))
 
 

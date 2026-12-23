@@ -1,0 +1,158 @@
+"""A dash in the owner quote means that nobody owns, a cell that is not listed has no value.
+
+Square A: a block (dash), houses with a quote, a cell that is not listed, a small cell (dash).
+Square B holds only blocks with a dash, although 5 % of its households own. Square N is itself
+listed with a dash, square U is not listed. All squares lie in one 10 km group.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from cleancensus import z22
+from cleancensus.config import load_config
+from cleancensus.stages import read_fit
+from cleancensus.tenure import (
+    COUNT_COLS, DWG_ADJ_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1, RENT_100,
+    check_tenure, run_tenure,
+)
+
+# name: square, households, published owner quote (None: dash, NaN: not listed)
+CELLS = {
+    "block": ("A", 60.0, None), "houses": ("A", 30.0, 90.0), "unlisted": ("A", 20.0, np.nan),
+    "small": ("A", 4.0, None),
+    "b1": ("B", 40.0, None), "b2": ("B", 60.0, None),
+    "n1": ("N", 12.0, None), "u1": ("U", 10.0, np.nan),
+}
+SQUARES = {"A": 30.0, "B": 5.0, "N": None, "U": np.nan}
+ID_1 = {s: z22.make_gitter_id(4337500 + 1000 * i, 2689500, "1km") for i, s in enumerate(SQUARES)}
+ID_100 = {c: z22.make_gitter_id(4337050 + 100 * i, 2689150, "100m") for i, c in enumerate(CELLS)}
+
+
+def _write_raw(folder, level, quotes, x0, y, step):
+    """A raw file as in the mirror: a dash is a row without value, a cell without value has no row."""
+    rows = [(x0 + step * i, y, quote) for i, quote in enumerate(quotes)
+            if quote is None or not np.isnan(quote)]
+    x, y, value = zip(*rows)
+    folder.mkdir(parents=True)
+    pq.write_table(pa.table({"x": x, "y": y, "value": pa.array(value, pa.float64())}),
+                   folder / "owner_occupier_0.parquet")
+
+
+def _run(root, mode="national", switch="true", raw=True):
+    root.mkdir()
+    scope = f'mode = "{mode}"' + ('\nars_prefixes = ["03101"]' if mode == "subset" else "")
+    (root / "c.toml").write_text(
+        f'[data]\ninputs_dir = "data/inputs"\noutputs_dir = "data/outputs"\nversion_tag = "t"\n'
+        f'[harmonize]\nowner_quote_dash_as_zero = {switch}\n[scope]\n{scope}\n', encoding="utf-8")
+    cfg = load_config(root / "c.toml")
+    cfg.inputs_dir.mkdir(parents=True)
+    cfg.outputs_dir.mkdir()
+    if raw:
+        _write_raw(z22.raw_dir(cfg, "100m"), "100m", [q for _, _, q in CELLS.values()], 4337050, 2689150, 100)
+        _write_raw(z22.raw_dir(cfg, "1km"), "1km", SQUARES.values(), 4337500, 2689500, 1000)
+    # The tables of the pipeline hold 0 for a dash and for a cell that is not listed.
+    published = lambda quote: 0.0 if quote is None or np.isnan(quote) else quote
+    cells = pd.DataFrame({
+        "GITTER_ID_100m": ID_100.values(), "GITTER_ID_1km": [ID_1[s] for s, _, _ in CELLS.values()],
+        HH_ADJ_100: [hh for _, hh, _ in CELLS.values()], QUOTE_100: [published(q) for _, _, q in CELLS.values()]})
+    for c in COUNT_COLS:
+        cells[c] = cells[HH_ADJ_100]
+    cells["is_orphan"] = False
+    households = cells.groupby("GITTER_ID_1km")[HH_ADJ_100].sum()
+    pd.DataFrame({
+        "GITTER_ID_1km": ID_1.values(), "GITTER_ID_10km": "T", QUOTE_1: [published(q) for q in SQUARES.values()],
+        HH_ADJ_1: [households[i] for i in ID_1.values()]}).to_parquet(cfg.out_1, index=False)
+    path = cfg.out_100
+    if mode == "subset":
+        cells.to_parquet(cfg.path_100, index=False)
+        path = path.with_name(path.stem + "_SUBSET.parquet")
+        cells = cells.drop(columns=["GITTER_ID_100m", QUOTE_100, *COUNT_COLS])
+    cells.to_parquet(path, index=False)
+    run_tenure(cfg)
+    assert read_fit(cfg.out_1) == read_fit(path) == {"owner_quote_dash_as_zero": switch == "true"}
+    out = pd.read_parquet(path)
+    out.index = list(CELLS)
+    return out, pd.read_parquet(cfg.out_1).set_axis(list(SQUARES)), cfg
+
+
+@pytest.fixture(autouse=True)
+def _one_worker(monkeypatch):
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+
+    def no_network(url, dest, retries=3):
+        raise AssertionError(f"tried to download {url}")
+    monkeypatch.setattr(z22, "_download_file", no_network)
+
+
+@pytest.mark.parametrize("mode", ["national", "subset"])
+def test_a_dash_is_no_owner_and_an_unlisted_cell_has_no_value(tmp_path, mode):
+    now, _, _ = _run(tmp_path / "on", mode)
+    former, _, _ = _run(tmp_path / "off", mode, "false")
+    # Before, the block got owners at the rate of its square, and the houses lost them.
+    assert former.loc["block", OWN_100] > 5
+    assert now.loc["block", OWN_100] < 0.1
+    published = 0.9 * 30
+    assert abs(now.loc["houses", OWN_100] - published) < abs(former.loc["houses", OWN_100] - published)
+    # 34.2 owners in the square, 27 in the houses: the rest is where the quote does not say "nobody".
+    assert now.loc["unlisted", OWN_100] > 4
+    # Behind the dash of a small cell one or two owners can hide, so it follows its square in part.
+    share = now.loc["small", OWN_100] / 4
+    assert 0 < share < 0.3
+
+
+@pytest.mark.parametrize("mode", ["national", "subset"])
+def test_cells_and_squares_still_add_up(tmp_path, mode):
+    cells, squares, cfg = _run(tmp_path / "on", mode)
+    households = np.array([hh for _, hh, _ in CELLS.values()])
+    np.testing.assert_allclose(cells[OWN_100] + cells[RENT_100], households, atol=1e-3)
+    np.testing.assert_allclose(squares[OWN_1] + squares[RENT_1], squares[HH_ADJ_1], atol=1e-3)
+    owners = cells.groupby([s for s, _, _ in CELLS.values()])[OWN_100].sum()
+    np.testing.assert_allclose(owners[["A", "B", "N", "U"]], squares[OWN_1], atol=1e-2)
+    assert "GITTER_ID_100m" in cells or mode == "subset"
+    # Blocks only: they take the owners of the square, each at the same rate.
+    np.testing.assert_allclose(cells.loc[["b1", "b2"], OWN_100], [2.0, 3.0], atol=1e-2)
+
+
+def test_squares_a_dash_is_zero_and_only_a_missing_value_is_filled(tmp_path):
+    _, squares, _ = _run(tmp_path / "on")
+    assert squares.loc["N", OWN_1] == 0
+    # The mean of the 10 km group counts square N with 0: (30 % x 114 + 5 % x 100 + 0 x 12) / 226.
+    assert squares.loc["U", OWN_1] == pytest.approx(10 * (34.2 + 5) / 226, abs=1e-3)
+
+
+def test_switched_off_the_raw_table_is_not_needed(tmp_path):
+    with_raw, _, _ = _run(tmp_path / "a", switch="false")
+    without, _, _ = _run(tmp_path / "b", switch="false", raw=False)
+    pd.testing.assert_frame_equal(with_raw, without)
+    with pytest.raises(AssertionError, match="z22_data_1km/owner_occupier_0.parquet"):
+        _run(tmp_path / "c", raw=False)
+
+
+def test_a_raw_table_of_another_version_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setitem(CELLS, "houses", ("A", 30.0, None))
+    _, _, cfg = _run(tmp_path / "on")
+    cells = pd.read_parquet(cfg.out_100).drop(columns=[OWN_100, RENT_100])
+    cells.loc[1, QUOTE_100] = 90.0
+    cells.to_parquet(cfg.out_100, index=False)
+    with pytest.raises(ValueError, match=r"1 cells at 100m.*different versions.*owner_quote_dash_as_zero"):
+        run_tenure(cfg)
+
+
+def test_dash_cells_reads_numbers_and_text(tmp_path):
+    (tmp_path / "c.toml").write_text('[data]\ninputs_dir = "in"\n', encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    folder = z22.raw_dir(cfg, "100m")
+    folder.mkdir(parents=True)
+    pq.write_table(pa.table({"x": [4337050, 4337150, 4337250], "y": [2689150] * 3, "value": ["12.5", "–", None]}),
+                   folder / "f_0.parquet")
+    assert list(z22.dash_cells(cfg, "100m", ("f", 0))) == [
+        "CRS3035RES100mN2689100E4337100", "CRS3035RES100mN2689100E4337200"]
+
+
+def test_sanity_accepts_the_result(tmp_path):
+    _, _, cfg = _run(tmp_path / "on", "subset")
+    assert check_tenure(cfg) == 0

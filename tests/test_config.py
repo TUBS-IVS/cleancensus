@@ -475,6 +475,15 @@ def test_full_weight_dwelling_types_default_on_and_switch(tmp_path):
     assert cfg.full_weight_dwelling_types is False
 
 
+def test_owner_quote_dash_as_zero_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).owner_quote_dash_as_zero is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        owner_quote_dash_as_zero = false
+    """))
+    assert cfg.owner_quote_dash_as_zero is False
+
+
 def test_consistency_report_default_on_and_switch(tmp_path):
     assert load_config(_write(tmp_path, "")).consistency_report is True
     cfg = load_config(_write(tmp_path, """

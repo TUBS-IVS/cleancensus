@@ -40,6 +40,7 @@ topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"] # explicit topic names
 derived_tenure = true          # owner/renter households derived from Eigentuemerquote
 derived_vacancy = false        # occupied/vacant dwellings derived from Leerstandsquote (universe A anchor, ~3% below official B)
 two_level_topics = true        # country of birth / citizenship groups: domestic vs. foreign first, then the foreign groups; false = former single six-way fit
+owner_quote_dash_as_zero = true  # tenure: a dash in the published owner quote means no owner; false = former reading as a missing value
 full_weight_dwelling_types = true  # dwellings by building type: fit to the cell's own values; false = former pull of small cells to the mix of their square
 
 [scope]

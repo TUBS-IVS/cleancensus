@@ -177,7 +177,8 @@ def test_tenure_and_vacancy_keep_the_settings_of_the_fit(tmp_path, monkeypatch, 
         root = tmp_path / name
         root.mkdir()
         (root / "c.toml").write_text(
-            '[data]\ninputs_dir = "in"\noutputs_dir = "out"\n[scope]\n'
+            '[data]\ninputs_dir = "in"\noutputs_dir = "out"\n'
+            '[harmonize]\nowner_quote_dash_as_zero = false\n[scope]\n'
             f'mode = "{mode}"\n' + 'ars_prefixes = ["03101"]\n' * (mode == "subset"), encoding="utf-8")
         cfg = load_config(root / "c.toml")
         cfg.inputs_dir.mkdir()
@@ -198,7 +199,8 @@ def test_tenure_and_vacancy_keep_the_settings_of_the_fit(tmp_path, monkeypatch, 
         for run in (run_tenure, run_vacancy):
             run(cfg)
             for level, file in files.items():
-                assert read_fit(file) == (settings[level] if name == "stored" else {})
+                assert read_fit(file) == {**(settings[level] if name == "stored" else {}),
+                                          "owner_quote_dash_as_zero": False}
         results[name] = [pd.read_parquet(f) for f in files.values()]
     for stored, former in zip(*results.values(), strict=True):
         assert VAC_1 in stored or "LeerstehendWhg_Leerstand_100m-Gitter" in stored

@@ -44,6 +44,12 @@ def _parents():
         QUOTE_1: [70.0, 60.0, 50.0], HH_ADJ_1: [570.0, 40.0, 100.0]})
 
 
+@pytest.fixture(autouse=True)
+def _no_dashes(monkeypatch):
+    """The raw quote table lists no cell with a dash; tests of the dash say otherwise."""
+    monkeypatch.setattr("cleancensus.tenure.dash_cells", lambda cfg, level, feature: pd.Index([]))
+
+
 @pytest.fixture(params=["national", "subset"])
 def result(request, tmp_path, monkeypatch):
     """Tenure columns of a full run_tenure, by cell and by square."""

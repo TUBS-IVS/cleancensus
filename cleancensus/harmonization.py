@@ -42,14 +42,18 @@ class TrustBlend:
     - w_min : baseline trust even for tiny totals
     - t_pc  : "people per category" target; when T_i ≈ K * t_pc, w_i ~ 1
               (K = number of categories in the topic)
+    - w_max : upper limit of w_i. Just below 1 keeps a category with a local value of 0
+              possible in every child; at exactly 1 the raking cannot always meet the parent
     """
     w_min: float = 0.40
     t_pc: float  = 5.0
+    w_max: float = 1.0
 
     def weights(self, totals: np.ndarray, n_categories: int) -> np.ndarray:
         cutoff = max(self.t_pc * max(n_categories, 1), 1e-9)
         base = np.minimum(1.0, totals / cutoff)
-        return self.w_min + (1.0 - self.w_min) * base
+        w = self.w_min + (1.0 - self.w_min) * base
+        return np.minimum(w, self.w_max) if self.w_max < 1.0 else w
 
 
 # ---------------------------------------------------------------------

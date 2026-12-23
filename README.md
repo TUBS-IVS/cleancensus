@@ -260,7 +260,8 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 | 1 km cells filled from 10 km group mean (tenure) | 12 086 |
 | 100 m no-signal cells filled from parent share (tenure) | 471 752 |
 
-The tenure figures (also in the table above) come from the run before the rule for
+The tenure figures (also in the table above) come from the run before the rules for
+[dashes in the owner quote](docs/METHOD.md#quote-semantics) and for
 [households beyond the rooms table](docs/METHOD.md#households-beyond-the-rooms-table). They will change
 with the next national run.
 
@@ -493,8 +494,9 @@ To obtain the prepared files directly, contact the authors (see [`CITATION.cff`]
 publication on a data archive (e.g. Zenodo) is planned. To reproduce from scratch, enable all stages (see Quickstart (b) above).
 
 **Suppression:** `fillna(0)` is applied to all frames — a zero in a category column is
-indistinguishable from a disclosure-suppressed zero. `Eigentuemerquote == 0` always means
-missing (the rate is never published as zero for inhabited cells).
+indistinguishable from a disclosure-suppressed zero. For the `Eigentuemerquote` the `tenure` stage
+tells a published dash (no owner) from a cell without a value, see
+[docs/METHOD.md](docs/METHOD.md#quote-semantics).
 
 ### Outputs
 

@@ -227,35 +227,43 @@ The `Eigentuemerquote` (owner-occupancy rate) is published as a percentage in th
 
 ### Quote semantics
 
-The owner-occupancy rate is **never published as 0** for inhabited cells in the Zensus
-2022 release. Therefore:
+The published table knows three cases. Its description says "– = exactly zero or changed to zero"
+(Destatis, data set description of the table "Eigentümerquote in Gitterzellen").
 
-```
-Eigentuemerquote == 0  <=>  value is missing (disclosure suppression or no signal)
-```
+| Raw table | Meaning | 100 m cells with households | Treatment |
+|---|---|---|---|
+| number | owner share of the cell | 32.1 M households | own value |
+| listed with a dash | no owner, or so few that the census noise removed them | 400,055 cells, 7.2 M households | own value: 0 owners |
+| not listed | no value | 49,233 cells, 0.3 M households | quote of the surrounding square |
 
-This is a specific exception to the general `fillna(0)` convention.
+In the merged tables the last two look the same (first NaN, then 0). `tenure` therefore reads the raw
+table `data/raw/z22/{level}/owner_occupier_0.parquet` itself and downloads it if it is not there.
+
+`[harmonize] owner_quote_dash_as_zero = false` takes every 0 as a missing value, as earlier versions did.
+Rental blocks then get owners at the rate of their square, and the other cells lose them. Evidence, the
+test behind the rule and the rejected alternatives:
+[design](superpowers/specs/2026-12-23-owner-quote-dash-design.md).
 
 ### 1 km parent build
 
-For cells where the quote is present (`q > 0`) and households exist (`hh > 0`):
+For squares with a quote (a number, or a dash with `q = 0`) and households (`hh > 0`):
 
 ```
 EigentuemerHH_1km = q / 100 * HH_adj
 MieterHH_1km      = HH_adj - EigentuemerHH_1km
 ```
 
-For cells where the quote is missing (`q == 0`) but `hh > 0`, the quote is filled
-from the HH-weighted mean of the cell's 10 km parent group:
+For squares that are not listed but have households, the quote is filled from the HH-weighted
+mean of their 10 km parent group:
 
 ```
-q_group = sum_{cells in group with q>0}( q * hh ) / sum_{cells in group with q>0}( hh )
+q_group = sum_{squares in group with a quote}( q * hh ) / sum_{squares in group with a quote}( hh )
 ```
 
 As a last resort (no cells in the group have a quote), the national HH-weighted mean is used.
 
 In the validated national run: 12,086 cells were filled from the 10 km group mean, 9 from the
-national mean (run before the rule of the next section).
+national mean (run before the rule for dashes and the rule of the next section).
 
 ### Households beyond the rooms table
 
@@ -286,12 +294,14 @@ counts, too, because scaling to the 1 km total can inflate the difference in a s
 ### 100 m downscaling
 
 The two tenure columns at 100 m are derived from the 100 m `Eigentuemerquote` where
-available, with 1 km parent totals used as the downscaling target via the same
-`downscale_topic` mechanism.
-Cells with no local quote signal receive their allocation purely from the 1 km parent shares.
+available (a dash counts as 0), with 1 km parent totals used as the downscaling target via the same
+`downscale_topic` mechanism. Cells below 10 households are pulled towards their square as in every
+topic, because a few owners can hide behind the dash of such a cell. The weight of the own values is at
+most 0.999, so that a square of rental blocks can still place its few owners.
+Cells that are not listed receive their allocation purely from the 1 km parent shares.
 
 In the validated national run, 471,752 cells had no local 100 m quote and were filled from
-parent shares (run before the rule for households beyond the rooms table).
+parent shares (run before the rule for dashes and the rule for households beyond the rooms table).
 
 ### Universe and anchor
 

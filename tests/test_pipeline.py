@@ -13,6 +13,7 @@ from cleancensus.denoise_stage import manifest_block
 from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
 from cleancensus.stages import extend_fit, read_fit, write_frame
+from cleancensus.tenure import tenure_fit
 
 
 def _cfg(tmp_path, body=""):
@@ -170,8 +171,9 @@ def run(monkeypatch):
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
 
     def add_columns(name, cfg):
+        own = tenure_fit(cfg) if name == "tenure" else {}
         for path in _files("extend_1km", cfg) + _files("extend_100m", cfg):
-            put(path, pd.read_parquet(path).assign(**{ADDS[name]: 1}), read_fit(path))
+            put(path, pd.read_parquet(path).assign(**{ADDS[name]: 1}), {**read_fit(path), **own})
             if run.fail_between_files:
                 raise OSError("disk full")
 
@@ -565,11 +567,11 @@ def _output_config(tmp_path, settings, *, subset=False, extend=True):
                 + scope + f"[stages]\nextend = {str(extend).lower()}\n")
 
 
-def _put_output(cfg, level, fit):
+def _put_output(cfg, level, fit, column="x"):
     """An output file with the settings ``fit``; None: a file from before the settings were stored."""
     path = cfg.out_1 if level == "1km" else _files("extend_100m", cfg)[0]
     path.parent.mkdir(parents=True, exist_ok=True)
-    frame = pd.DataFrame({"x": [1.0]})
+    frame = pd.DataFrame({column: [1.0]})
     frame.to_parquet(path) if fit is None else write_frame(frame, path, fit)
     return path
 
@@ -627,6 +629,34 @@ def test_outputs_with_the_settings_of_the_config_are_accepted(tmp_path, wanted, 
         actions = {s["name"]: s["action"] for s in plan(cfg)}
         assert actions["extend_1km"] == "skip-cached" and actions["sanity"] == "run"
     assert actions["extend_100m"] == "skip-cached"
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("old_level", ["1km", "100m"])
+@pytest.mark.parametrize("in_file, wanted", [(False, True), (None, True), (True, False)])
+def test_tenure_columns_of_the_other_reading_are_refused(tmp_path, in_file, wanted, old_level, subset):
+    """One of the two files comes from a run that read the dashes in the owner quote the other way."""
+    settings = {**NEW, "derived_tenure": True, "owner_quote_dash_as_zero": wanted}
+    cfg = _output_config(tmp_path, settings, subset=subset)
+    path = {}
+    for level in ("1km", "100m"):
+        value = in_file if level == old_level else wanted
+        fit = NEW if value is None else {**NEW, "owner_quote_dash_as_zero": value}
+        path[level] = _put_output(cfg, level, fit, ADDS["tenure"])
+    for options in ({}, {"from_stage": "sanity"}):
+        message = _refusal(cfg, **options)
+        assert str(path[old_level]) in message and "--from extend --force" in message
+        assert f"owner_quote_dash_as_zero is {str(not wanted).lower()} in the file" in message
+        assert "two_level_topics" not in message
+    plan(cfg, force=True, from_stage="extend")
+    plan(dataclasses.replace(cfg, derived_tenure=False))  # nobody asks for these columns
+
+
+def test_files_without_tenure_columns_yet_are_accepted(tmp_path):
+    cfg = _output_config(tmp_path, {**NEW, "derived_tenure": True})
+    for level in ("1km", "100m"):
+        _put_output(cfg, level, NEW)
+    assert {s["name"]: s["action"] for s in plan(cfg)}["tenure"] == "run"
 
 
 def test_unreadable_output_is_named(tmp_path):

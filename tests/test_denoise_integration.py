@@ -316,7 +316,7 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
         if dormitory:
             cells.loc[cell, [DWG_100, DWG_ADJ_100]] = 0.0
         cfg = SimpleNamespace(mode="national", out_1=tmp_path / f"{name}_1km.parquet",
-                              out_100=tmp_path / f"{name}_100m.parquet")
+                              out_100=tmp_path / f"{name}_100m.parquet", owner_quote_dash_as_zero=False)
         squares.to_parquet(cfg.out_1, index=False)
         cells.to_parquet(cfg.out_100, index=False)
         run_tenure(cfg)
