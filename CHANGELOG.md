@@ -13,6 +13,21 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+### Corrected values
+
+These fixes change output values. Files of earlier runs still have the errors.
+
+- **Age by sex:** where the municipal table lists neither men nor women of an age, that age gets the
+  national male share. Before, everybody of that age became female, mostly in small municipalities.
+- **Backfilled cells:** one cell without a municipality no longer sends all other backfilled cells to
+  the national age and sex shares. A missing municipal key stays missing instead of the text `<NA>`.
+- **Schwedt/Oder and Pinnow:** their cells carry the municipal keys of the census date and find their
+  rows in the municipal and RegioStaR tables.
+- **`--fill harmonize`:** published municipal values stay, and only the gaps are filled from what the
+  published values leave of the Kreis. Before, the labour force and the vocational qualifications of
+  published municipalities were overwritten. `erwerbsstatus` covers persons of all ages, not 15+.
+- **`ages`:** the log says how many residents are lost between the 1 km and the 100 m level.
+
 ### Census denoising (optional)
 
 - **`[denoise]` switch (off by default, byte-identical when off):** the new stage `denoise` estimates
