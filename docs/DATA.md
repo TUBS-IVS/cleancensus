@@ -234,6 +234,14 @@ come from 32-bit numbers and from the fit, which meets column sums only approxim
 dwellings in cells without buildings), and the fitting does not resolve that. With `two_level_topics = false`, `foreign_subgroups` and `row_total` of `Geburtsland`
 fail by design.
 
+### Settings stored in the output files
+
+The 1 km and 100 m output files (also `_SUBSET`) carry the parquet metadata key `cleancensus_fit`: a JSON object
+with the settings the extend stages used, `two_level_topics` and `full_weight_dwelling_types`. A file
+without the key or without one of the settings holds the former fit (`false`). Before a run starts, the
+settings of every output file it does not write again are compared with the config; if they differ, the run is
+refused, also when only `sanity` would run. Read them with `cleancensus.stages.read_fit(path)`.
+
 ### Vacancy columns (when `derived_vacancy = true`)
 
 Two columns are added to both the 1 km and 100 m output files:
@@ -364,4 +372,4 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |
 | `sanity_failures` | integer | Count of invariant check failures (0 = pass) |
-| `outputs` | object | Map from output file name to file size in bytes |
+| `outputs` | object | Map from output file name to file size in bytes; the consistency report only if this run wrote it |

@@ -49,9 +49,11 @@ and sanity by ``[run].sanity`` (skip = off).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -450,6 +452,15 @@ def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
                          f"Start without --from, or with --from denoise")
 
 
+@contextmanager
+def _naming(path: Path):
+    """pyarrow's errors for a damaged file do not say which one it is."""
+    try:
+        yield
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from exc
+
+
 def _birth_fit_mismatch(path: Path, level: str, two_level: bool) -> bool:
     """Whether the Geburtsland values in ``path`` come from the other fit than ``two_level``.
 
@@ -465,46 +476,107 @@ def _birth_fit_mismatch(path: Path, level: str, two_level: bool) -> bool:
     spec = next(s for s in build_topic_specs_for_level(level) if s.name == "Geburtsland")
     total = spec.child_row_total_col + "_adj"
     columns = [*spec.child_cat_cols, total]
-    try:
+    with _naming(path):
         if not set(columns) <= set(pq.read_schema(path).names):
             log.warning("%s has no complete Geburtsland columns, its fit is not checked", path)
             return False
         sums = pd.read_parquet(path, columns=columns).astype(float).sum()
-    except ValueError as exc:  # pyarrow's error for a damaged file does not name it
-        raise ValueError(f"cannot read the cached file {path}: {exc}") from exc
     if two_level:
         return sums[split_hierarchy(spec)[0].child_cat_cols].sum() < 0.999 * sums[total]
     return sums[spec.child_cat_cols].sum() > 1.001 * sums[total]
 
 
-# The stages whose work file carries Geburtsland into the output, in pipeline order.
+# The stages whose work file carries Geburtsland into the output. Each one reads the file of the
+# one before it, also when that stage is switched off.
 _BIRTH_STAGES = (("topics8_1km", "1km"), ("topics8_100m", "100m"), ("aggs", "100m"), ("regiostar", "100m"))
 
 
+def _switch_on(stages, actions: dict[str, str]) -> str:
+    """The part of a hint that names the switched-off stages among those to run, or nothing."""
+    off = dict.fromkeys(n.split("_")[0] for n in stages if actions.get(n) == "skip-disabled")
+    return f"with {', '.join(f'{key} = true' for key in off)} in [stages] and " if off else "with "
+
+
 def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
-    """Refuse a run that would build on cached country-of-birth values of the other fit."""
-    for stage, level in _BIRTH_STAGES:
-        # A subset run of topics8_100m writes a file of its own; aggs reads the national one.
-        reused = actions.get(stage) == "skip-cached" or (
-            stage == "topics8_100m" and actions.get(stage) == "run" and cfg.mode == "subset")
-        if not reused or not any(action == "run" and name != "sanity" and stage in _ANCESTORS.get(name, ())
-                                 for name, action in actions.items()):
+    """Refuse a run that would build on country-of-birth values of the other fit."""
+    chain = [name for name, _ in _BIRTH_STAGES]
+
+    def path_of(i: int) -> Path:
+        name, level = _BIRTH_STAGES[i]
+        return names.resolve(cfg.work_dir, names.work(name.split("_")[0], level))
+
+    def is_old(i: int) -> bool:
+        path = path_of(i)
+        return path.exists() and _birth_fit_mismatch(path, _BIRTH_STAGES[i][1], cfg.two_level_topics)
+
+    for i, stage in enumerate(chain):
+        action = actions.get(stage)
+        if action == "skip-cached":
+            used = any(a == "run" and name != "sanity" and stage in _ANCESTORS.get(name, ())
+                       for name, a in actions.items())
+        elif action == "skip-disabled" or (
+                # A subset run of topics8_100m writes a file of its own; aggs reads the national one.
+                stage == "topics8_100m" and action == "run" and cfg.mode == "subset"):
+            used = actions.get(chain[i + 1]) == "run" if i + 1 < len(chain) else False
+        else:
+            used = False
+        if not used or not is_old(i):
             continue
-        path = names.resolve(cfg.work_dir, names.work(stage.split("_")[0], level))
+        # Repeating this stage helps only if the file it reads is there and of the right fit.
+        first = i
+        while first and (not path_of(first - 1).exists() or is_old(first - 1)):
+            first -= 1
+        # Start there, or before it at the first stage whose own file is still to be written.
+        start = next(n for n in STAGE_NAMES if n == chain[first] or actions.get(n) == "run")
+        national = cfg.mode == "subset" and STAGE_NAMES.index(start) <= STAGE_NAMES.index("topics8_100m")
         two_level = cfg.two_level_topics
-        if not path.exists() or not _birth_fit_mismatch(path, level, two_level):
-            continue
         fits = {True: "fitted in two steps (Deutschland/Ausland first, then the foreign groups)",
                 False: "of the former fit (all six columns side by side)"}
-        # Start at this file, or before it at the first stage whose own file is still to be written.
-        start = next(n for n in STAGE_NAMES if n == stage or actions.get(n) == "run")
-        national = cfg.mode == "subset" and STAGE_NAMES.index(start) <= STAGE_NAMES.index("topics8_100m")
         raise ValueError(
-            f"{path} holds country-of-birth values {fits[not two_level]}, but the config asks for values "
-            f"{fits[two_level]}. Compute them again with "
+            f"{path_of(i)} holds country-of-birth values {fits[not two_level]}, but the config asks for values "
+            f"{fits[two_level]}. Compute them again {_switch_on(chain[first:i + 1], actions)}"
             f"--from {'topics8' if start.startswith('topics8') else start} --force"
             f"{' and a config with mode = "national"' if national else ''}, or, if all cached tables are of that "
             f"fit, keep them with [harmonize] two_level_topics = {str(not two_level).lower()}")
+
+
+def _extend_fit(cfg: Config) -> dict:
+    from cleancensus.stages import extend_fit
+    return extend_fit(cfg)
+
+
+# stage -> the output files that carry its settings, and these settings as the config asks for them
+_FITTED_OUTPUTS: dict[str, tuple[Callable[[Config], list[Path]], Callable[[Config], dict]]] = {
+    "extend_1km": (lambda cfg: [cfg.out_1], _extend_fit),
+    "extend_100m": (lambda cfg: [_final_100m_path(cfg)], _extend_fit),
+}
+
+
+def _check_output_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse to build on, check or describe output files that were fitted with other settings.
+
+    Also if only sanity runs: the manifest names the settings of the config.
+    """
+    from cleancensus.stages import read_fit
+
+    for stage, (files, settings) in _FITTED_OUTPUTS.items():
+        if actions.get(stage, "run") == "run":
+            continue
+        for path in files(cfg):
+            if not path.exists():
+                continue
+            with _naming(path):
+                stored = read_fit(path)
+            wanted = settings(cfg)
+            differ = {k: json.dumps(stored.get(k, False)) for k, v in wanted.items() if stored.get(k, False) != v}
+            if not differ:
+                continue
+            raise ValueError(
+                f"{path} was fitted with other settings: "
+                + ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
+                            for k, v in differ.items())
+                + f". Compute it again {_switch_on([stage], actions)}--from {stage.split('_')[0]} --force, or keep it "
+                f"with [harmonize] " + ", ".join(f"{k} = {v}" for k, v in differ.items()))
 
 
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
@@ -551,6 +623,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
     _check_birth_fit(cfg, actions)
+    _check_output_fit(cfg, actions)
     return out
 
 

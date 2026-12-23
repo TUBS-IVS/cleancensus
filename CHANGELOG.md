@@ -46,7 +46,8 @@ Dates are the date the run was validated or the version was released.
 - All other columns are unchanged. `two_level_topics = false` reproduces the former output exactly.
 - Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
   only compute the additional topics on top of a finished file carry the old values over.
-- A run that would build on cached `topics8`, `aggs` or `regiostar` files of the other fit is refused before it starts.
+- A run that would build on `topics8`, `aggs` or `regiostar` files of the other fit is refused before it starts,
+  also if the stage that wrote them is switched off.
 - The built-in sanity check tests both levels of `Pers_StaatsangGruppen` when it is requested;
   `Geburtsland` is covered by the consistency report.
 - The `sanity` stage writes a consistency report, `consistency_<version_tag>.csv`: which accounting rules
@@ -67,6 +68,15 @@ Dates are the date the run was validated or the version was released.
 - Only the ten dwelling-type columns change, at 1 km and at 100 m. `full_weight_dwelling_types = false`
   reproduces the former output exactly.
 - Existing files keep the old values until `extend` runs again (`--from extend --force`).
+
+### Output files name the settings they were fitted with
+
+- The 1 km and 100 m output files store `two_level_topics` and `full_weight_dwelling_types` in their parquet
+  metadata ([docs/DATA.md](docs/DATA.md#settings-stored-in-the-output-files)). A run whose config differs from
+  the files it would build on or check is refused before it starts. Files from before this change count as
+  the former fit, so they need both switches `false` or a new `extend` run.
+- Values, columns and row groups are unchanged, but the hash of the output files is not: compare
+  them with older files by content.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
