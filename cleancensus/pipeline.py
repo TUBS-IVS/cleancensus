@@ -577,8 +577,8 @@ _WRITE_SHARED_1KM: dict[str, Callable[[Config], bool]] = {
 def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False) -> None:
     """Refuse to build on, check or describe output files that were fitted with other settings.
 
-    Also if only sanity runs: the manifest names the settings of the config. Without ``force``, a run
-    does not refit the 1 km file under the 100 m file of the other mode either.
+    Also if only sanity runs: the manifest names the settings of the config. A run does not refit the
+    1 km file under the 100 m file of the other mode either; with ``force`` it does, with a warning.
     """
     from cleancensus.stages import read_fit
 
@@ -594,27 +594,32 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False)
     def keep(differ: dict[str, str]) -> str:
         return "[harmonize] " + ", ".join(f"{k} = {v}" for k, v in differ.items())
 
-    other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
     for stage, (files, settings) in _FITTED_OUTPUTS.items():
+        if stage not in actions:
+            continue
         wanted = settings(cfg)
-        if actions.get(stage, "run") != "run":
+        if actions[stage] != "run":
             for path in files(cfg):
                 differ = differing(path, wanted) if path.exists() else {}
                 if differ:
                     raise ValueError(
                         f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
                         f"{_switch_on(['extend_1km'], actions)}--from extend --force, or keep it with {keep(differ)}")
-        elif stage in actions and stage in _WRITE_SHARED_1KM and not force:
+        elif stage in _WRITE_SHARED_1KM:
+            other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)
             with _naming(path):
                 holds_values = _WRITE_SHARED_1KM[stage](other)
             differ = differing(path, wanted) if holds_values else {}
-            if differ:
+            if not differ:
+                continue
+            reason = (f"{path} shares the 1 km file {cfg.out_1.name} with this run, but was fitted with other "
+                      f"settings: {both_sides(differ, wanted)}")
+            if not force:
                 raise ValueError(
-                    f"{path} shares the 1 km file {cfg.out_1.name} with this run, but was fitted with other "
-                    f"settings: {both_sides(differ, wanted)}. This run would change the 1 km file under it. Use "
-                    f"another version_tag, keep the settings with {keep(differ)}, or start with --force and "
-                    f"compute {path.name} again afterwards")
+                    f"{reason}. This run would change the 1 km file under it. Use another version_tag, keep the "
+                    f"settings with {keep(differ)}, or start with --force and compute {path.name} again afterwards")
+            log.warning(f"{reason}. This run changes the 1 km file: compute {path.name} again afterwards")
 
 
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:

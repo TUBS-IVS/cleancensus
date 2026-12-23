@@ -49,7 +49,7 @@ Auf Quadraten ohne Quote gilt dasselbe, geprüft an den 10-km-Quoten: bisher 0,3
 - Zelle ohne Quote: 0 leere Wohnungen, wenn Wohnungen und Haushalte gleich sind, sonst 0,8. Quadrat ohne Quote: 0 oder 0,5.
   Die Werte sind auf der ersten Hälfte geschätzt (0,796 und 0,525) und gerundet.
 - Ein Quadrat ohne Quote hat mindestens die leeren Wohnungen, die seine Zellen veröffentlichen. Nachgetragen nach der Prüfung: In
-  631 Quadraten stehen so 2.040 veröffentlichte leere Wohnungen, die sonst verloren gingen.
+  631 Quadraten veröffentlichen die Zellen zusammen 2.040 leere Wohnungen, die so erhalten bleiben.
 - Verglichen werden die veröffentlichten Zahlen (`Insgesamt_…` ohne `_adj`), nicht die angepassten.
 - Strich und „nicht gelistet" werden nicht unterschieden. In nicht gelisteten Zellen stehen 0,14 % der Wohnungen, deshalb braucht
   die Stufe die Rohtabelle nicht.

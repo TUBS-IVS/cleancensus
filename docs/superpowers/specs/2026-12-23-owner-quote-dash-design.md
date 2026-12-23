@@ -30,7 +30,7 @@ Mietblöcke bekommen Eigentümer, die den Nachbarzellen fehlen.
 - Nicht gelistet: keine Angabe, weiter die Quote des Quadrats (die Quote gilt nur für bewohnte Wohnungen in Wohngebäuden).
 - Gilt für 100-m-Zellen und für 1-km-Quadrate.
 - Ein Quadrat ohne Zahl hat mindestens die Eigentümer, die seine Zellen veröffentlichen. Nachgetragen nach der Prüfung: In 429
-  Quadraten stehen so 1.616 veröffentlichte Eigentümer, die sonst verloren gingen.
+  Quadraten veröffentlichen die Zellen zusammen 1.616 Eigentümer, die so erhalten bleiben.
 - Strich und „nicht gelistet" unterscheidet nur die Rohtabelle. Die Stufe `tenure` liest sie deshalb selbst.
 - Schalter `[harmonize] owner_quote_dash_as_zero`, voreingestellt `true`. `false` stellt die bisherige Ausgabe her.
 

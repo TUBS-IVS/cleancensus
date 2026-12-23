@@ -677,7 +677,7 @@ def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, i
 @pytest.mark.parametrize("stage, setting", [("tenure", "owner_quote_dash_as_zero"),
                                             ("vacancy", "vacancy_gaps_from_households"),
                                             ("extend_1km", "two_level_topics")])
-def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, setting, subset):
+def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, setting, subset, caplog):
     """A national and a subset run of a tag have one 1 km file. The second one may not refit it unasked."""
     on = {f"derived_{stage}": True} if stage in ADDS else {}
     cfg = _output_config(tmp_path, {**NEW, **on, setting: False}, subset=subset)
@@ -688,7 +688,9 @@ def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, se
     message = _refusal(cfg)
     assert str(path) in message and "shares the 1 km file" in message and "version_tag" in message
     assert f"{setting} is true in the file and false in the config" in message
+    assert not caplog.records
     plan(cfg, force=True)  # asked for: the next run of the other mode is refused
+    assert f"compute {path.name} again afterwards" in caplog.text
     plan(dataclasses.replace(cfg, **{setting: True}))
     if stage in ADDS:  # the other file has no such columns yet, so nothing is lost
         _put_output(cfg, "1km", {**NEW})
