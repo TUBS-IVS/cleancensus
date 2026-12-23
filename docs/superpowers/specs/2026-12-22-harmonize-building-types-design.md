@@ -184,3 +184,26 @@ Empfohlen wird eine Variante jetzt nur, wenn gegenüber heute alles gilt:
 Bestehen mehrere, entscheidet der kleinere Abstand bei den Mehrfamilienhäusern, bei weniger als 10 %
 Unterschied die neue Tabelle ohne Mischung. Der Ausgang der alten Regel bleibt stehen: Mit der heutigen
 Rundung wird keine Variante empfohlen.
+
+## 9. Nachtrag vom 23.12.: Lücken aus der Wohnungstabelle füllen
+
+Auf die Frage, ob sich die Haustypen mit unseren Gebäuden oder anderen Daten ergänzen lassen, wurden in
+Zellen mit vollständigen Typen die Angaben verdeckt und zurückgeschätzt. Die Mischung des
+Kilometerquadrats, mit der CleanCensus Lücken füllt, setzt 42 % der Mehrfamilienhäuser in die falsche
+Zelle. Mit Grundfläche und Höhe unserer Gebäude sind es 24 %, mit der Zensustabelle „Wohnungen nach
+Gebäudetyp" derselben Zelle 11 % und zusammen mit der Summe des Quadrats 8,5 %. Gebäudemerkmale
+zusätzlich zur Wohnungstabelle bringen nichts mehr.
+
+Der Grund: Ein oder zwei Häuser eines Typs veröffentlicht der Zensus nicht. Ihre Wohnungen erscheinen
+trotzdem in der Wohnungstabelle, sobald es genug sind. In 7.257 Zellen der Region mit 100.739 Haushalten
+stehen dort Wohnungen in Mehrfamilienhäusern, in der Gebäudetabelle aber kein Mehrfamilienhaus.
+
+**Weitere Variante der Messung:** veröffentlichte Gebäudezahlen bleiben. Fehlt ein Typ, dessen Wohnungen
+veröffentlicht sind, wird die Zahl der Häuser daraus geschätzt (Wohnungen durch Wohnungen je Haus,
+mindestens 1, höchstens 2). Der Rest der Gebäudezahl gilt als Ein- oder Zweifamilienhaus. Danach dieselbe
+Rundung je Kilometerquadrat und in der Zelle wie bisher die größten Häuser zuerst. Die Regel aus
+Abschnitt 8 gilt unverändert. Ihr Punkt 1 ist hier kein unabhängiger Beleg, weil die Vorgabe für die
+Haushalte aus derselben Wohnungstabelle kommt.
+
+Besteht die Variante, gehört das Füllen in CleanCensus: Die Tabellen gelten bundesweit und liegen dort
+schon vor. Bis dahin ist sie nur eine Messung.
