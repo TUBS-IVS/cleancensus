@@ -113,7 +113,8 @@ def test_all_arms_start_from_same_h_and_preserve_counts_before_deadline():
     from tools.variant_m import squares
     from tools.variant_n import experiment, VARIANTS
     from tools.variant_n_pilot import warm_kernels
-    warm_kernels()  # compile every kernel first, the budget below is only 0.2 s
+    # Compile every kernel first, the budget below is only 0.2 s.
+    warm_kernels(single_thread=False)
     x = households([1, 3, 2, 2])
     cell = np.array([0, 0, 1, 1])
     km = np.array([0, 0])
