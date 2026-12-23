@@ -20,15 +20,13 @@ version_tag = "v2"             # suffix for output files, e.g. zensus2022_grid_1
 
 # BKG VG250 GeoPackage for the gemeinde stage.  Default resolution order:
 #   1. vg250_gpkg_path (this key)
-#   2. data/raw/vg250/DE_VG250.gpkg  (local copy — preferred)
-#   3. T:\petre\...\DE_VG250.gpkg    (legacy network path, warns if used)
+#   2. data/raw/vg250/DE_VG250.gpkg  (local copy)
 # Uncomment to override (only needed if the local copy is in a non-default location):
 # vg250_gpkg_path = "data/raw/vg250/DE_VG250.gpkg"
 
 # GENESIS 1000A-2027 Gemeinde CSV for the gender stage.  Default resolution order:
 #   1. gemeinde_age_csv_path (this key)
 #   2. data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv  (local copy)
-#   3. T:\petre\...\1000A-2027_de.csv  (legacy network path, warns if used)
 # Uncomment to override (only needed if the local copy is in a non-default location):
 # gemeinde_age_csv_path = "data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"
 

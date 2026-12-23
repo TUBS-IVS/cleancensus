@@ -13,7 +13,7 @@ Reference data
 The Gemeinde geometry comes from the official BKG VG250 GeoPackage:
     vg250_01-01.utm32s.gpkg.ebenen/vg250_ebenen_0101/DE_VG250.gpkg
     Layer: v_vg250_gem
-Available on T:\\petre\\UCFL\\Synthetic Population\\Zensus\\additional_data\\
+Expected at data/raw/vg250/DE_VG250.gpkg (tools/download_raw_data.sh puts it there).
 
 The 12-digit Regionalschlüssel (ARS) in that layer uniquely identifies each
 Gemeinde; it is decomposed into the 7 fixed-length sub-fields above.
@@ -23,11 +23,11 @@ Input
     cfg.work_dir / "df100_with_single_years.parquet"   (ages stage output)
 
     Additionally requires:
-        vg250_gpkg_path  : pathlib.Path to DE_VG250.gpkg  (cfg.vg250_gpkg_path or T: default)
+        vg250_gpkg_path  : pathlib.Path to DE_VG250.gpkg  (cfg.vg250_gpkg_path or the local copy)
         vg250_gpkg_layer : str, layer name (default "v_vg250_gem")
 
     These are parameterised via Config attributes (if present) or fall back to the
-    T: path known to exist during development.
+    local copy in data/raw/vg250/.
 
 Output
 ------
@@ -148,10 +148,6 @@ def _coerce_for_arrow(df: pd.DataFrame, force_string_cols: set) -> pd.DataFrame:
 # Locate input files
 # ---------------------------------------------------------------------------
 
-_T_VG250 = Path(
-    r"T:\petre\UCFL\Synthetic Population\Zensus\additional_data"
-    r"\vg250_01-01.utm32s.gpkg.ebenen\vg250_ebenen_0101\DE_VG250.gpkg"
-)
 _VG250_LAYER_DEFAULT = "v_vg250_gem"
 
 # data/raw local copy — resolved at import time relative to this file's package root
@@ -164,29 +160,18 @@ def _resolve_vg250(cfg) -> tuple[Path, str]:
     Resolution order:
       1. cfg.vg250_gpkg_path  — explicit config key (highest priority)
       2. data/raw/vg250/DE_VG250.gpkg  — local copy under the repo
-      3. T: legacy path  — fallback with a warning
     """
     gpkg = getattr(cfg, "vg250_gpkg_path", None)
     layer = getattr(cfg, "vg250_gpkg_layer", _VG250_LAYER_DEFAULT)
     if gpkg is None:
-        if _LOCAL_VG250.exists():
-            gpkg = _LOCAL_VG250
-        elif _T_VG250.exists():
-            log.warning(
-                "VG250 local copy not found at %s; "
-                "falling back to T: path %s — consider copying with "
-                "'data/raw/vg250/DE_VG250.gpkg'",
-                _LOCAL_VG250,
-                _T_VG250,
-            )
-            gpkg = _T_VG250
-        else:
+        if not _LOCAL_VG250.exists():
             raise FileNotFoundError(
                 "VG250 GeoPackage not found. Expected one of:\n"
                 f"  1. cfg.vg250_gpkg_path (TOML key [data].vg250_gpkg_path)\n"
                 f"  2. {_LOCAL_VG250}\n"
-                f"  3. {_T_VG250}"
+                "Download it with: tools/download_raw_data.sh"
             )
+        gpkg = _LOCAL_VG250
     return Path(gpkg), layer
 
 

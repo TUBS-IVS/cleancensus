@@ -43,8 +43,11 @@ Dates are the date the run was validated or the version was released.
   `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. If
   the file exists, the stage uses it unchanged. The fallback requires exactly one
   "Deutschland" count column and one valid count per age 0–100. Otherwise it stops with
-  an error that names the age. `tools/verify_raw_data.py` runs the same check. The stage no
-  longer looks for the file on the network drive `T:`.
+  an error that names the age. `tools/verify_raw_data.py` runs the same check. The stage
+  looks for the file only in `data/raw/`.
+- **No network drive:** the `ages`, `gemeinde` and `gender` stages no longer fall back to
+  files on `T:`. Without `data/raw/vg250/DE_VG250.gpkg` or the GENESIS 1000A-2027 CSV (or
+  their config keys), the stage that needs the file stops with an error.
 - **Review round 1 fixes (PR #5):** `--from` windows match `main` again; worker pools
   honour cgroup CPU quotas, and `CLEANCENSUS_MAX_WORKERS` is a per-pool limit; a stage
   that fails with a large exception no longer blocks the scheduler; `merge` keeps the
