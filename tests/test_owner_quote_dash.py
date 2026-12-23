@@ -2,7 +2,8 @@
 
 Square A: a block (dash), houses with a quote, a cell that is not listed, a small cell (dash).
 Square B holds only blocks with a dash, although 5 % of its households own. Square N is itself
-listed with a dash, square U is not listed. All squares lie in one 10 km group.
+listed with a dash, square U is not listed. Square P is listed with a dash, although one of its cells
+publishes owners. All squares lie in one 10 km group. The subset leaves out square B.
 """
 from __future__ import annotations
 
@@ -26,8 +27,9 @@ CELLS = {
     "small": ("A", 4.0, None),
     "b1": ("B", 40.0, None), "b2": ("B", 60.0, None),
     "n1": ("N", 12.0, None), "u1": ("U", 10.0, np.nan),
+    "p1": ("P", 10.0, 30.0), "p2": ("P", 50.0, None),
 }
-SQUARES = {"A": 30.0, "B": 5.0, "N": None, "U": np.nan}
+SQUARES = {"A": 30.0, "B": 5.0, "N": None, "U": np.nan, "P": None}
 ID_1 = {s: z22.make_gitter_id(4337500 + 1000 * i, 2689500, "1km") for i, s in enumerate(SQUARES)}
 ID_100 = {c: z22.make_gitter_id(4337050 + 100 * i, 2689150, "100m") for i, c in enumerate(CELLS)}
 
@@ -70,12 +72,12 @@ def _run(root, mode="national", switch="true", raw=True):
     if mode == "subset":
         cells.to_parquet(cfg.path_100, index=False)
         path = path.with_name(path.stem + "_SUBSET.parquet")
-        cells = cells.drop(columns=["GITTER_ID_100m", QUOTE_100, *COUNT_COLS])
+        cells = cells[cells["GITTER_ID_1km"] != ID_1["B"]].drop(columns=["GITTER_ID_100m", QUOTE_100, *COUNT_COLS])
     cells.to_parquet(path, index=False)
     run_tenure(cfg)
     assert read_fit(cfg.out_1) == read_fit(path) == {"owner_quote_dash_as_zero": switch == "true"}
     out = pd.read_parquet(path)
-    out.index = list(CELLS)
+    out.index = [name for name, (square, _, _) in CELLS.items() if mode == "national" or square != "B"]
     return out, pd.read_parquet(cfg.out_1).set_axis(list(SQUARES)), cfg
 
 
@@ -104,24 +106,35 @@ def test_a_dash_is_no_owner_and_an_unlisted_cell_has_no_value(tmp_path, mode):
     assert 0 < share < 0.3
 
 
-@pytest.mark.parametrize("mode", ["national", "subset"])
-def test_cells_and_squares_still_add_up(tmp_path, mode):
-    cells, squares, cfg = _run(tmp_path / "on", mode)
+def test_cells_and_squares_still_add_up(tmp_path):
+    cells, squares, _ = _run(tmp_path / "on")
     households = np.array([hh for _, hh, _ in CELLS.values()])
     np.testing.assert_allclose(cells[OWN_100] + cells[RENT_100], households, atol=1e-3)
     np.testing.assert_allclose(squares[OWN_1] + squares[RENT_1], squares[HH_ADJ_1], atol=1e-3)
     owners = cells.groupby([s for s, _, _ in CELLS.values()])[OWN_100].sum()
-    np.testing.assert_allclose(owners[["A", "B", "N", "U"]], squares[OWN_1], atol=1e-2)
-    assert "GITTER_ID_100m" in cells or mode == "subset"
+    np.testing.assert_allclose(owners[list(SQUARES)], squares[OWN_1], atol=1e-2)
+    assert "GITTER_ID_100m" in cells
     # Blocks only: they take the owners of the square, each at the same rate.
     np.testing.assert_allclose(cells.loc[["b1", "b2"], OWN_100], [2.0, 3.0], atol=1e-2)
 
 
+@pytest.mark.parametrize("switch", ["true", "false"])
+def test_a_subset_has_the_values_of_the_national_run(tmp_path, switch):
+    national, squares, _ = _run(tmp_path / "national", switch=switch)
+    subset, squares_too, _ = _run(tmp_path / "subset", "subset", switch)
+    assert len(subset) == len(national) - 2
+    pd.testing.assert_frame_equal(subset[[OWN_100, RENT_100]], national.loc[subset.index, [OWN_100, RENT_100]])
+    pd.testing.assert_frame_equal(squares_too, squares)
+
+
 def test_squares_a_dash_is_zero_and_only_a_missing_value_is_filled(tmp_path):
-    _, squares, _ = _run(tmp_path / "on")
+    cells, squares, _ = _run(tmp_path / "on")
     assert squares.loc["N", OWN_1] == 0
-    # The mean of the 10 km group counts square N with 0: (30 % x 114 + 5 % x 100 + 0 x 12) / 226.
-    assert squares.loc["U", OWN_1] == pytest.approx(10 * (34.2 + 5) / 226, abs=1e-3)
+    # The mean of the 10 km group counts squares N and P with 0: (30 % x 114 + 5 % x 100) / (114 + 100 + 12 + 60).
+    assert squares.loc["U", OWN_1] == pytest.approx(10 * (34.2 + 5) / 286, abs=1e-3)
+    # A square holds at least the owners that its cells publish, also if it is listed with a dash itself.
+    assert squares.loc["P", OWN_1] == pytest.approx(3.0)
+    np.testing.assert_allclose(cells.loc[["p1", "p2"], OWN_100], [3.0, 0.0], atol=0.05)
 
 
 def test_switched_off_the_raw_table_is_not_needed(tmp_path):
@@ -142,15 +155,25 @@ def test_a_raw_table_of_another_version_is_refused(tmp_path, monkeypatch):
         run_tenure(cfg)
 
 
+@pytest.mark.parametrize("level", ["1km", "100m"])
+def test_names_that_do_not_fit_together_are_refused(tmp_path, monkeypatch, level):
+    """Otherwise every dash would count as a missing value, as before, without a word."""
+    _, _, cfg = _run(tmp_path / "on")
+    monkeypatch.setattr("cleancensus.tenure.dash_cells", lambda cfg, at, feature: pd.Index(
+        ["CRS3035RES1kmN2689E4337"] if at == level else z22.dash_cells(cfg, at, feature)))
+    with pytest.raises(ValueError, match=f"none of the 1 cells .* lists with a dash is in the table at {level}"):
+        run_tenure(cfg)
+
+
 def test_dash_cells_reads_numbers_and_text(tmp_path):
     (tmp_path / "c.toml").write_text('[data]\ninputs_dir = "in"\n', encoding="utf-8")
     cfg = load_config(tmp_path / "c.toml")
     folder = z22.raw_dir(cfg, "100m")
     folder.mkdir(parents=True)
-    pq.write_table(pa.table({"x": [4337050, 4337150, 4337250], "y": [2689150] * 3, "value": ["12.5", "–", None]}),
-                   folder / "f_0.parquet")
+    pq.write_table(pa.table({"x": [4337050, 4337150, 4337250, 4337350], "y": [2689150] * 4,
+                             "value": ["12.5", "–", None, "0"]}), folder / "f_0.parquet")
     assert list(z22.dash_cells(cfg, "100m", ("f", 0))) == [
-        "CRS3035RES100mN2689100E4337100", "CRS3035RES100mN2689100E4337200"]
+        "CRS3035RES100mN2689100E4337100", "CRS3035RES100mN2689100E4337200", "CRS3035RES100mN2689100E4337300"]
 
 
 def test_sanity_accepts_the_result(tmp_path):

@@ -131,21 +131,28 @@ def test_output_dtype_float32():
 def test_square_without_a_rate_follows_dwellings_and_households():
     squares = pd.DataFrame({
         "GITTER_ID_10km": "T", QUOTE_1: [10.0, 0.0, 0.0, 0.0, 0.0], DWG_ADJ_1: [100.0, 50.4, 50.4, 0.3, 0.0],
-        DWG_1: [100.0, 50.0, 50.0, 0.0, 0.0], HH_1: [80.0, 50.0, 48.0, 5.0, 3.0]})
-    out = build_parent_vacancy(squares, from_households=True)
+        DWG_1: [100.0, 50.0, 50.0, 0.0, 0.0], HH_1: [80.0, 50.0, 48.0, 5.0, 3.0],
+        "GITTER_ID_1km": ["rate", "equal", "differs", "few", "empty"]})
+    out = build_parent_vacancy(squares.copy(), pd.Series(dtype=float))
     # Its rate; as many households as dwellings; two fewer; never more than there are; no dwelling at all.
     np.testing.assert_allclose(out[VAC_1], [10.0, 0.0, 0.5, 0.3, 0.0], atol=1e-6)
+    # What the cells publish is the least a square without a rate holds. Its own rate comes first.
+    out = build_parent_vacancy(squares, pd.Series({"rate": 12.0, "equal": 3.0, "differs": 0.2, "few": 4.0}))
+    np.testing.assert_allclose(out[VAC_1], [10.0, 3.0, 0.5, 0.3, 0.0], atol=1e-6)
     np.testing.assert_allclose(out[OCC_1] + out[VAC_1], out[DWG_ADJ_1], atol=1e-5)
     assert out[VAC_1].dtype == out[OCC_1].dtype == np.float32
 
 
 # cell: square, dwellings, households, published rate (0: none)
 CELLS = {"rate": ("A", 20, 16, 20.0), "block": ("A", 100, 100, 0.0), "differs": ("A", 100, 97, 0.0),
-         "small": ("A", 4, 4, 0.0), "e1": ("E", 30, 30, 0.0), "e2": ("E", 10, 10, 0.0), "n1": ("N", 12, 12, 0.0)}
+         "small": ("A", 4, 4, 0.0), "e1": ("E", 30, 30, 0.0), "e2": ("E", 10, 10, 0.0), "n1": ("N", 12, 12, 0.0),
+         "p1": ("P", 10, 10, 30.0), "p2": ("P", 24, 24, 0.0)}
 
 
 def _run_cells(root, mode, switch):
-    """run_vacancy on seven cells: square A with a rate of 2.2 %, E with 5 % but in no cell, N without one."""
+    """run_vacancy on nine cells. Square A has a rate of 2.2 %, E 5 % but in no cell, N none, P only in a cell.
+
+    The subset leaves out square E."""
     root.mkdir()
     (root / "c.toml").write_text(
         f'[data]\ninputs_dir = "in"\noutputs_dir = "out"\n[harmonize]\nderived_vacancy = true\n'
@@ -159,25 +166,26 @@ def _run_cells(root, mode, switch):
     cells[DWG_ADJ_100], cells["is_orphan"] = cells[DWG_100], False
     squares = cells.groupby("GITTER_ID_1km")[[DWG_100, HH_100, DWG_ADJ_100]].sum().reset_index()
     squares.columns = ["GITTER_ID_1km", DWG_1, HH_1, DWG_ADJ_1]
-    squares.assign(GITTER_ID_10km="T", **{QUOTE_1: [2.2, 5.0, 0.0]}).to_parquet(cfg.out_1, index=False)
-    path = cfg.out_100
+    squares.assign(GITTER_ID_10km="T", **{QUOTE_1: [2.2, 5.0, 0.0, 0.0]}).to_parquet(cfg.out_1, index=False)
+    path, listed = cfg.out_100, list(CELLS)
     if mode == "subset":
         cells.to_parquet(cfg.path_100, index=False)
         path = path.with_name(path.stem + "_SUBSET.parquet")
-        cells = cells[["GITTER_ID_1km", "is_orphan"]]
+        inside = cells["GITTER_ID_1km"] != "E"
+        listed = [name for name, used in zip(CELLS, inside) if used]
+        cells = cells.loc[inside, ["GITTER_ID_1km", "is_orphan"]]
     cells.to_parquet(path, index=False)
     run_vacancy(cfg)
     assert read_fit(cfg.out_1) == read_fit(path) == {"vacancy_gaps_from_households": switch == "true"}
     out = pd.read_parquet(path)
     assert set(out) - set(cells) == {VAC_100, OCC_100} | ({QUOTE_100, DWG_ADJ_100} if mode == "subset" else set())
-    return out.set_axis(list(CELLS)), pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km"), cfg
+    return out.set_axis(listed), pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km"), cfg
 
 
-@pytest.mark.parametrize("mode", ["national", "subset"])
-def test_vacant_dwellings_go_where_the_counts_show_them(tmp_path, monkeypatch, mode):
+def test_vacant_dwellings_go_where_the_counts_show_them(tmp_path, monkeypatch):
     monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
-    now, squares, cfg = _run_cells(tmp_path / "on", mode, "true")
-    former, _, _ = _run_cells(tmp_path / "off", mode, "false")
+    now, squares, _ = _run_cells(tmp_path / "on", "national", "true")
+    former, _, _ = _run_cells(tmp_path / "off", "national", "false")
     # Before, the full block got vacant dwellings at the rate of its square, and the cell with a rate lost them.
     assert former.loc["block", VAC_100] > 0.8 and former.loc["rate", VAC_100] < 3.2
     assert now.loc["block", VAC_100] < 0.05
@@ -186,10 +194,22 @@ def test_vacant_dwellings_go_where_the_counts_show_them(tmp_path, monkeypatch, m
     # No cell of E shows a vacant dwelling, but the square has two: they are shared out by size.
     np.testing.assert_allclose(now.loc[["e1", "e2"], VAC_100], [1.5, 0.5], atol=1e-2)
     assert now.loc["n1", VAC_100] == squares.loc["N", VAC_1] == 0
+    # P has no rate and as many households as dwellings, but one of its cells publishes three vacant dwellings.
+    assert squares.loc["P", VAC_1] == pytest.approx(3.0)
+    np.testing.assert_allclose(now.loc[["p1", "p2"], VAC_100], [3.0, 0.0], atol=0.02)
     np.testing.assert_allclose(now[VAC_100] + now[OCC_100], [n for _, n, _, _ in CELLS.values()], atol=1e-3)
     np.testing.assert_allclose(now[VAC_100].groupby([s for s, *_ in CELLS.values()]).sum(), squares[VAC_1], atol=1e-2)
-    if mode == "subset":
-        assert check_vacancy(cfg) == 0
+
+
+@pytest.mark.parametrize("switch", ["true", "false"])
+def test_a_subset_has_the_values_of_the_national_run(tmp_path, monkeypatch, switch):
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    national, squares, _ = _run_cells(tmp_path / "national", "national", switch)
+    subset, squares_too, cfg = _run_cells(tmp_path / "subset", "subset", switch)
+    assert len(subset) == len(national) - 2
+    pd.testing.assert_frame_equal(subset[[VAC_100, OCC_100]], national.loc[subset.index, [VAC_100, OCC_100]])
+    pd.testing.assert_frame_equal(squares_too, squares)
+    assert check_vacancy(cfg) == 0
 
 
 # ---------------------------------------------------------------------------

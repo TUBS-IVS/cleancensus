@@ -54,7 +54,7 @@ import logging
 import os
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -565,31 +565,56 @@ _FITTED_OUTPUTS: dict[str, tuple[Callable[[Config], list[Path]], Callable[[Confi
 }
 
 
-def _check_output_fit(cfg: Config, actions: dict[str, str]) -> None:
+# The stages that write the 1 km file, which the national and the subset run of a tag share, and
+# whether the 100 m file of a config already holds the values of the stage.
+_WRITE_SHARED_1KM: dict[str, Callable[[Config], bool]] = {
+    "extend_1km": lambda cfg: _final_100m_path(cfg).exists(),
+    "tenure": _tenure_complete,
+    "vacancy": _vacancy_complete,
+}
+
+
+def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False) -> None:
     """Refuse to build on, check or describe output files that were fitted with other settings.
 
-    Also if only sanity runs: the manifest names the settings of the config.
+    Also if only sanity runs: the manifest names the settings of the config. Without ``force``, a run
+    does not refit the 1 km file under the 100 m file of the other mode either.
     """
     from cleancensus.stages import read_fit
 
+    def differing(path: Path, wanted: dict) -> dict[str, str]:
+        with _naming(path):
+            stored = read_fit(path)
+        return {k: json.dumps(stored.get(k, False)) for k, v in wanted.items() if stored.get(k, False) != v}
+
+    def both_sides(differ: dict[str, str], wanted: dict) -> str:
+        return ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
+                         for k, v in differ.items())
+
+    def keep(differ: dict[str, str]) -> str:
+        return "[harmonize] " + ", ".join(f"{k} = {v}" for k, v in differ.items())
+
+    other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
     for stage, (files, settings) in _FITTED_OUTPUTS.items():
-        if actions.get(stage, "run") == "run":
-            continue
-        for path in files(cfg):
-            if not path.exists():
-                continue
+        wanted = settings(cfg)
+        if actions.get(stage, "run") != "run":
+            for path in files(cfg):
+                differ = differing(path, wanted) if path.exists() else {}
+                if differ:
+                    raise ValueError(
+                        f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
+                        f"{_switch_on(['extend_1km'], actions)}--from extend --force, or keep it with {keep(differ)}")
+        elif stage in actions and stage in _WRITE_SHARED_1KM and not force:
+            path = _final_100m_path(other)
             with _naming(path):
-                stored = read_fit(path)
-            wanted = settings(cfg)
-            differ = {k: json.dumps(stored.get(k, False)) for k, v in wanted.items() if stored.get(k, False) != v}
-            if not differ:
-                continue
-            raise ValueError(
-                f"{path} was fitted with other settings: "
-                + ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
-                            for k, v in differ.items())
-                + f". Compute it again {_switch_on(['extend_1km'], actions)}--from extend --force, or keep it "
-                f"with [harmonize] " + ", ".join(f"{k} = {v}" for k, v in differ.items()))
+                holds_values = _WRITE_SHARED_1KM[stage](other)
+            differ = differing(path, wanted) if holds_values else {}
+            if differ:
+                raise ValueError(
+                    f"{path} shares the 1 km file {cfg.out_1.name} with this run, but was fitted with other "
+                    f"settings: {both_sides(differ, wanted)}. This run would change the 1 km file under it. Use "
+                    f"another version_tag, keep the settings with {keep(differ)}, or start with --force and "
+                    f"compute {path.name} again afterwards")
 
 
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
@@ -636,7 +661,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
     _check_birth_fit(cfg, actions)
-    _check_output_fit(cfg, actions)
+    _check_output_fit(cfg, actions, force)
     return out
 
 

@@ -673,6 +673,29 @@ def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, i
     plan(dataclasses.replace(cfg, **{f"derived_{stage}": False}))  # nobody asks for these columns
 
 
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("stage, setting", [("tenure", "owner_quote_dash_as_zero"),
+                                            ("vacancy", "vacancy_gaps_from_households"),
+                                            ("extend_1km", "two_level_topics")])
+def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, setting, subset):
+    """A national and a subset run of a tag have one 1 km file. The second one may not refit it unasked."""
+    on = {f"derived_{stage}": True} if stage in ADDS else {}
+    cfg = _output_config(tmp_path, {**NEW, **on, setting: False}, subset=subset)
+    other = dataclasses.replace(cfg, mode="national" if subset else "subset")
+    if stage in ADDS:
+        _put_output(cfg, "1km", {**NEW, setting: True})
+    path = _put_output(other, "100m", {**NEW, setting: True}, ADDS.get(stage, "x"))
+    message = _refusal(cfg)
+    assert str(path) in message and "shares the 1 km file" in message and "version_tag" in message
+    assert f"{setting} is true in the file and false in the config" in message
+    plan(cfg, force=True)  # asked for: the next run of the other mode is refused
+    plan(dataclasses.replace(cfg, **{setting: True}))
+    if stage in ADDS:  # the other file has no such columns yet, so nothing is lost
+        _put_output(cfg, "1km", {**NEW})
+        _put_output(other, "100m", {**NEW})
+        plan(cfg)
+
+
 def test_files_without_tenure_columns_yet_are_accepted(tmp_path):
     cfg = _output_config(tmp_path, {**NEW, "derived_tenure": True})
     for level in ("1km", "100m"):

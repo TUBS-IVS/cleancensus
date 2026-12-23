@@ -92,6 +92,16 @@ def _inside_by_square(cells: pd.DataFrame) -> pd.Series:
     return inside[mixed].astype(float).groupby(pids[mixed]).sum()
 
 
+def _owners_by_square(cells: pd.DataFrame) -> pd.Series:
+    """Owner households that the cells of each square publish, by GITTER_ID_1km."""
+    cells = cells[~cells["is_orphan"].astype(bool)]
+    quote = pd.to_numeric(cells[QUOTE_100], errors="coerce").fillna(0.0).clip(0.0, 100.0)
+    total = pd.to_numeric(cells[HH_ADJ_100], errors="coerce").fillna(0.0)
+    dwellings = pd.to_numeric(cells[DWG_ADJ_100], errors="coerce").fillna(0.0)
+    inside = total.where(households_beyond_dwellings(cells) == 0, dwellings.astype(total.dtype))
+    return (quote / 100.0 * inside).groupby(cells["GITTER_ID_1km"]).sum()
+
+
 def tenure_fit(cfg) -> dict:
     """The setting that changes the tenure columns, as stored in the output files."""
     return {"owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero}
@@ -102,26 +112,33 @@ def _fit(cfg, path) -> dict:
 
 
 def _listed_with_dash(cfg, level: str, ids: pd.Series, quote: pd.Series) -> np.ndarray:
-    """Which rows the raw quote table lists with a dash, as a mask in row order."""
-    dash = ids.astype(str).str.strip().isin(dash_cells(cfg, level, QUOTE_FEATURE)).to_numpy()
+    """Which rows the raw quote table lists with a dash, as a mask in row order. ``ids``: all cells of the level."""
+    listed, raw = dash_cells(cfg, level, QUOTE_FEATURE), raw_dir(cfg, level) / "owner_occupier_0.parquet"
+    dash = ids.astype(str).str.strip().isin(listed).to_numpy()
+    way_out = "or set [harmonize] owner_quote_dash_as_zero = false"
+    if len(listed) and not dash.any():
+        raise ValueError(
+            f"none of the {len(listed):,} cells that {raw} lists with a dash is in the table at {level}: the names "
+            f"of the cells do not fit together ({listed[0]!r} there, {ids.iloc[0]!r} in the table). "
+            f"Compute the table again from this raw file, {way_out}")
     wrong = int((dash & (pd.to_numeric(quote, errors="coerce") > 0).to_numpy()).sum())
     if wrong:
         raise ValueError(
-            f"{wrong:,} cells at {level} have an owner quote in the table but a dash in the raw file "
-            f"{raw_dir(cfg, level) / 'owner_occupier_0.parquet'}: the two come from different versions "
-            f"of the census table. Compute the table again from this raw file, or set "
-            f"[harmonize] owner_quote_dash_as_zero = false")
+            f"{wrong:,} cells at {level} have an owner quote in the table but a dash in the raw file {raw}: "
+            f"the two come from different versions of the census table. "
+            f"Compute the table again from this raw file, {way_out}")
     return dash
 
 
 def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None,
-                        no_owner: np.ndarray | None = None) -> pd.DataFrame:
+                        no_owner: np.ndarray | None = None, in_cells: pd.Series | None = None) -> pd.DataFrame:
     """Derive owner/renter counts at 1km. Missing quotes (==0) with households get
     the HH-weighted mean quote of their 10km group (national mean as last resort).
 
     ``inside``: households within the rooms table, indexed by GITTER_ID_1km, for the squares
     that also have households beyond it. The quote and its means use only these.
-    ``no_owner``: mask of the squares listed with a dash. Their quote is 0, not missing."""
+    ``no_owner``: mask of the squares listed with a dash. Their quote is 0, not missing.
+    ``in_cells``: _owners_by_square of all cells. Squares without a number get at least these."""
     q = pd.to_numeric(df1[QUOTE_1], errors="coerce").fillna(0.0).clip(0.0, 100.0)
     total = pd.to_numeric(df1[HH_ADJ_1], errors="coerce").fillna(0.0)
     hh = total
@@ -150,19 +167,26 @@ def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None,
         f"| filled national mean={n_natfill:,} (nat mean={nat_mean:.1f}%)"
     )
 
-    df1[OWN_1] = (q_eff / 100.0 * hh).astype(np.float32)
+    own = q_eff / 100.0 * hh
+    if in_cells is not None:
+        least = df1["GITTER_ID_1km"].map(in_cells).fillna(0.0).clip(upper=hh)
+        raised = (q <= 0) & (least > own)
+        own = own.where(~raised, least)
+        log.info(f"squares without a number raised to the owners that their cells publish={int(raised.sum()):,}")
+    df1[OWN_1] = own.astype(np.float32)
     df1[RENT_1] = (total - df1[OWN_1]).clip(lower=0).astype(np.float32)
     return df1
 
 
 def _add_tenure(df1: pd.DataFrame, df100: pd.DataFrame, inside: pd.Series,
-                dashes: tuple[np.ndarray, np.ndarray] | None = None) -> pd.DataFrame:
+                dashes: tuple[np.ndarray, np.ndarray] | None = None,
+                in_cells: pd.Series | None = None) -> pd.DataFrame:
     """Add the tenure columns to both frames (df100 in place) and return the 1km frame.
 
     df100 needs GITTER_ID_1km, is_orphan, QUOTE_100 and COUNT_COLS. ``inside`` is
-    _inside_by_square of all cells, also in subset mode: df1 holds all squares there.
-    ``dashes`` are the masks of the rows of df1 and df100 listed with a dash (no owner);
-    None reads every quote of 0 as missing.
+    _inside_by_square and ``in_cells`` _owners_by_square of all cells, also in subset mode:
+    df1 holds all squares there. ``dashes`` are the masks of the rows of df1 and df100 listed
+    with a dash (no owner). None for both reads every quote of 0 as missing.
     """
     no_owner_1, no_owner_100 = dashes or (None, None)
     df100["is_orphan"] = df100["is_orphan"] | ~df100["GITTER_ID_1km"].isin(
@@ -178,7 +202,7 @@ def _add_tenure(df1: pd.DataFrame, df100: pd.DataFrame, inside: pd.Series,
         f"cells with households beyond the rooms table={int((beyond > 0).sum()):,} "
         f"| these households (set to renters)={beyond.sum():,.0f} of {total.sum():,.0f}"
     )
-    df1 = build_parent_tenure(df1, inside, no_owner_1)
+    df1 = build_parent_tenure(df1, inside, no_owner_1, in_cells)
 
     sig = q > 0
     if no_owner_100 is not None:
@@ -234,7 +258,7 @@ def run_tenure(cfg) -> None:
     """
     df1 = pd.read_parquet(cfg.out_1)
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
-    dash_as_zero, dashes = cfg.owner_quote_dash_as_zero, None
+    dash_as_zero, dashes, in_cells = cfg.owner_quote_dash_as_zero, None, None
     if dash_as_zero:
         dashes_1 = _listed_with_dash(cfg, "1km", df1["GITTER_ID_1km"], df1[QUOTE_1])
 
@@ -256,14 +280,17 @@ def run_tenure(cfg) -> None:
             columns=["GITTER_ID_1km", "is_orphan", *source_cols] + ["GITTER_ID_100m"] * dash_as_zero)
         df_src["GITTER_ID_1km"] = df_src["GITTER_ID_1km"].astype(str).str.strip()
         inside = _inside_by_square(df_src)
-        df_src = df_src[df_src["GITTER_ID_1km"].isin(p_1km_sub)].reset_index(drop=True)
+        used = df_src["GITTER_ID_1km"].isin(p_1km_sub)
+        if dash_as_zero:
+            in_cells = _owners_by_square(df_src)
+            dashes_100 = _listed_with_dash(cfg, "100m", df_src.pop("GITTER_ID_100m"), df_src[QUOTE_100])
+            dashes = dashes_1, dashes_100[used.to_numpy()]
+        df_src = df_src[used].reset_index(drop=True)
         # Align by position (same scan order as stage_b)
         for c in source_cols:
             df100[c] = df_src[c].values
-        if dash_as_zero:
-            dashes = dashes_1, _listed_with_dash(cfg, "100m", df_src["GITTER_ID_100m"], df_src[QUOTE_100])
 
-        df1 = _add_tenure(df1, df100, inside, dashes)
+        df1 = _add_tenure(df1, df100, inside, dashes, in_cells)
         write_frame(df1, cfg.out_1, _fit(cfg, cfg.out_1))
         log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
         write_frame(df100, subset_path, _fit(cfg, subset_path))
@@ -281,8 +308,10 @@ def run_tenure(cfg) -> None:
         dashes = dashes_1, _listed_with_dash(cfg, "100m", df100.pop("GITTER_ID_100m"), df100[QUOTE_100])
     df100["GITTER_ID_1km"] = df100["GITTER_ID_1km"].astype(str).str.strip()
     df100["is_orphan"] = df100["is_orphan"].astype(bool)
+    if dash_as_zero:
+        in_cells = _owners_by_square(df100)
 
-    df1 = _add_tenure(df1, df100, _inside_by_square(df100), dashes)
+    df1 = _add_tenure(df1, df100, _inside_by_square(df100), dashes, in_cells)
     write_frame(df1, cfg.out_1, _fit(cfg, cfg.out_1))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 

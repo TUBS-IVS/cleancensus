@@ -576,7 +576,7 @@ def raw_dir(cfg, level: str) -> Path:
 
 
 def dash_cells(cfg, level: str, feature: tuple[str, int]) -> "pd.Index":
-    """GITTER_IDs of the cells that the raw table of a feature lists with a dash, not a number.
+    """GITTER_IDs of the cells that the raw table of a feature lists with a dash or 0, not a positive number.
 
     In the official tables a dash means "exactly zero or changed to zero"; a cell without a
     published value is not listed at all. The merged table holds NaN for both. The raw file is
@@ -587,7 +587,7 @@ def dash_cells(cfg, level: str, feature: tuple[str, int]) -> "pd.Index":
 
     path, = download_z22(level, [feature], raw_dir(cfg, level))
     table = pq.read_table(path)
-    dash = pd.to_numeric(table["value"].to_pandas(), errors="coerce").isna().to_numpy()
+    dash = ~(pd.to_numeric(table["value"].to_pandas(), errors="coerce") > 0).to_numpy()
     return pd.Index(make_gitter_ids(table["x"].to_numpy()[dash], table["y"].to_numpy()[dash], level))
 
 

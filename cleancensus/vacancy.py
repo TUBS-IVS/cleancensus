@@ -74,19 +74,34 @@ def _hidden(published: pd.Series, households: pd.Series, dwellings: pd.Series, v
     return dwellings.clip(upper=value).where(counts[0] != counts[1], 0.0)
 
 
-def build_parent_vacancy(df1: pd.DataFrame, from_households: bool = False) -> pd.DataFrame:
+def _vacant_by_square(cells: pd.DataFrame) -> pd.Series:
+    """Vacant dwellings that the cells of each square publish, by GITTER_ID_1km."""
+    cells = cells[~cells["is_orphan"].astype(bool)]
+    quote = pd.to_numeric(cells[QUOTE_100], errors="coerce").fillna(0.0).clip(0.0, 100.0)
+    dwellings = pd.to_numeric(cells[DWG_ADJ_100], errors="coerce").fillna(0.0)
+    return (quote / 100.0 * dwellings).groupby(cells["GITTER_ID_1km"]).sum()
+
+
+def build_parent_vacancy(df1: pd.DataFrame, in_cells: pd.Series | None = None) -> pd.DataFrame:
     """Derive occupied/vacant dwelling counts at 1km. Missing quotes (==0) with
     dwellings get the dwelling-weighted mean quote of their 10km group
-    (national mean as last resort). ``from_households``: they get ``_hidden`` instead."""
+    (national mean as last resort).
+
+    ``in_cells``: _vacant_by_square of all cells. With it, squares without a quote get ``_hidden``
+    instead, and at least what their own cells publish."""
     q = pd.to_numeric(df1[QUOTE_1], errors="coerce").fillna(0.0).clip(0.0, 100.0)
     dwg = pd.to_numeric(df1[DWG_ADJ_1], errors="coerce").fillna(0.0)
 
     missing = (q <= 0) & (dwg > 0)
     have = (q > 0) & (dwg > 0)
-    if from_households:
+    if in_cells is not None:
         hidden = _hidden(df1[DWG_1], df1[HH_1], dwg, HIDDEN_1)
+        least = df1["GITTER_ID_1km"].map(in_cells).fillna(0.0).clip(upper=dwg)
+        raised = missing & (least > hidden)
+        hidden = hidden.where(~raised, least)
         log.info(f"inhabited={int((dwg > 0).sum()):,} | quote present={int(have.sum()):,} "
-                 f"| no quote={int(missing.sum()):,}, with a vacant dwelling={int((missing & (hidden > 0)).sum()):,}")
+                 f"| no quote={int(missing.sum()):,}, with a vacant dwelling={int((missing & (hidden > 0)).sum()):,}, "
+                 f"raised to what their cells publish={int(raised.sum()):,}")
         df1[VAC_1] = (q / 100.0 * dwg).where(have, hidden).astype(np.float32)
         df1[OCC_1] = (dwg - df1[VAC_1]).clip(lower=0).astype(np.float32)
         return df1
@@ -174,7 +189,7 @@ def _add_vacancy(df1: pd.DataFrame, df100: pd.DataFrame, published: pd.DataFrame
 def run_vacancy(cfg) -> None:
     """Add occupied/vacant dwelling columns to cfg.out_1 and cfg.out_100.
 
-    Reads cfg.out_1, adds the two vacancy columns, overwrites cfg.out_1.
+    Reads the cells, then cfg.out_1, adds the two vacancy columns, overwrites cfg.out_1.
     For the 100m file:
       - National mode: streams cfg.out_100 -> .tmp.parquet, then replaces in place.
       - Subset mode:   reads/mutates/overwrites the _SUBSET.parquet frame.
@@ -182,14 +197,15 @@ def run_vacancy(cfg) -> None:
     from_households = cfg.vacancy_gaps_from_households
     counts = [DWG_100, HH_100] if from_households else []
 
-    # --- 1km ---
-    df1 = pd.read_parquet(cfg.out_1)
-    df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
-    df1 = build_parent_vacancy(df1, from_households)
-    write_frame(df1, cfg.out_1, _fit(cfg, cfg.out_1))
-    log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
+    def add_to_squares(cells: pd.DataFrame) -> pd.DataFrame:
+        """The 1km step. ``cells`` are all cells, also in subset mode: the 1km file holds all squares there."""
+        df1 = pd.read_parquet(cfg.out_1)
+        df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
+        df1 = build_parent_vacancy(df1, _vacant_by_square(cells) if from_households else None)
+        write_frame(df1, cfg.out_1, _fit(cfg, cfg.out_1))
+        log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
+        return df1
 
-    # --- 100m ---
     if cfg.mode == "subset":
         subset_path = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
         df100 = pd.read_parquet(subset_path).reset_index(drop=True)
@@ -201,9 +217,10 @@ def run_vacancy(cfg) -> None:
         # filtered to the same parent set.
         p_1km_sub = set(df100["GITTER_ID_1km"].unique())
         df_src = pd.read_parquet(
-            cfg.resolved_path_100, columns=["GITTER_ID_1km", QUOTE_100, DWG_ADJ_100, *counts]
+            cfg.resolved_path_100, columns=["GITTER_ID_1km", "is_orphan", QUOTE_100, DWG_ADJ_100, *counts]
         )
         df_src["GITTER_ID_1km"] = df_src["GITTER_ID_1km"].astype(str).str.strip()
+        df1 = add_to_squares(df_src)
         df_src = df_src[df_src["GITTER_ID_1km"].isin(p_1km_sub)].reset_index(drop=True)
         df100[QUOTE_100] = df_src[QUOTE_100].values
         df100[DWG_ADJ_100] = df_src[DWG_ADJ_100].values
@@ -222,6 +239,7 @@ def run_vacancy(cfg) -> None:
     df100 = pd.read_parquet(cfg.out_100, columns=cols).reset_index(drop=True)
     df100["GITTER_ID_1km"] = df100["GITTER_ID_1km"].astype(str).str.strip()
     df100["is_orphan"] = df100["is_orphan"].astype(bool)
+    df1 = add_to_squares(df100)
     _add_vacancy(df1, df100, df100[counts] if from_households else None)
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
