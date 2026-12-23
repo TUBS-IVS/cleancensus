@@ -25,7 +25,7 @@ for single changes.
 - `config.example.toml` names both topics, too. New test: no `config*.toml` may harmonize `Whg_Gebaeudetyp` without
   `Geb_Gebaeudetyp`.
 - Docs: `config_tier1_2.toml` is a wider scope (9 topics), not the basis of the eqasim-bs file;
-  example "(f) Add one topic to an existing output" in `docs/CONFIG.md`; `docs/DATA.md` explains why zeros in
+  example "Additional topic for an existing file" in `docs/CONFIG.md`; `docs/DATA.md` explains why zeros in
   non-harmonized topics stay ambiguous.
 
 ### Corrected values
@@ -207,6 +207,26 @@ switches of the next sections restore the former fit of their own tables, not a 
   stages are only recomputed with `--force`.
 - **Tools:** `download_zensus_grid.py` ends with exit code 1 if a download failed; `verify_raw_data.py`
   accepts GENESIS exports whose flag columns are labelled, too; `verify_root.py` works with Windows paths.
+
+### Documentation
+
+- **README:** revised for the current state of the pipeline, with the effect of the corrections, the limits, the sources of all
+  input files and all configurations that are part of the repository.
+- **Figures:** the README and the method contain animated figures. `python -m tools.readme_figures draw` draws them from small
+  tables of the census data and from the constants of the code ([tools/readme_figures](tools/readme_figures/README.md)). They replace
+  the former flow chart of the stages.
+- **Method:** [docs/METHOD.md](docs/METHOD.md) now contains all equations, the weights of all tables and the fit of the
+  single ages. Three statements are corrected. The exponent of 0.90 applies to seven topics instead of four. The raking ends at a
+  deviation of 1e-12 instead of 1e-11 or after 1,000 iterations. A run only stops if the total of a cell is missed by more
+  than 0.02 %, whereas the sums of the categories are met approximately without a fixed limit.
+- **Totals of the units:** 41.8 M dwellings by rooms and floor area (before: 41.2 M) and 43.1 M dwellings by building type and
+  heating (before: 42.5 M), as in the 10 km table. The buildings by type, size and year belong to the buildings, not to
+  the dwellings.
+- **Official owner share:** the comparison now uses 44.3 % of the occupied dwellings in residential buildings without dormitories
+  ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)).
+  No source was found for the former value of 43.6 %.
+- **Tests:** `tests/test_docs_links.py` checks the links, anchors and figures of the main pages, and `tests/test_readme_figures.py`
+  compares the figures with their tables and with the code.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
