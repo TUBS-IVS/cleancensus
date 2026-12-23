@@ -1,4 +1,5 @@
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -390,3 +391,79 @@ def test_resolved_path_100_ignores_work_when_stage_disabled(tmp_path):
     work_artifact.touch()
     assert not cfg.stages["regiostar"]
     assert cfg.resolved_path_100 == cfg.path_100
+
+
+RAW_TO_PREPARED = ("merge", "totals", "ages", "gemeinde", "gender", "topics8", "aggs", "regiostar")
+ALL_STAGES_ON = "[stages]\n" + "".join(f"{s} = true\n" for s in RAW_TO_PREPARED)
+
+
+def test_denoise_is_off_by_default(tmp_path):
+    cfg = load_config(_write(tmp_path, ""))
+    assert cfg.denoise.enabled is False
+    assert cfg.work_dir.name == "work"
+
+
+def test_denoise_uses_its_own_work_dir(tmp_path):
+    cfg = load_config(_write(tmp_path, '[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\n' + ALL_STAGES_ON))
+    assert cfg.work_dir.name == "work_denoise"
+    assert cfg.denoise.noise_sd == 1.385
+
+
+def test_denoise_needs_a_marked_version_tag(tmp_path):
+    with pytest.raises(ValueError, match="_dn"):
+        load_config(_write(tmp_path, '[data]\nversion_tag = "v3"\n[denoise]\nenabled = true\n'))
+
+
+@pytest.mark.parametrize("denoise", ["", "[denoise]\nseed = 5\n", "[denoise]\nenabled = false\n"])
+def test_marked_version_tag_needs_denoise(tmp_path, denoise):
+    with pytest.raises(ValueError, match="_dn"):
+        load_config(_write(tmp_path, '[data]\nversion_tag = "v4_dn"\n' + denoise))
+
+
+def test_denoise_needs_the_raw_to_prepared_stages(tmp_path):
+    body = '[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\n'
+    with pytest.raises(ValueError, match="'merge'.*'regiostar'"):  # all off by default
+        load_config(_write(tmp_path, body))
+    for off in RAW_TO_PREPARED:
+        stages = ALL_STAGES_ON.replace(f"{off} = true", f"{off} = false")
+        with pytest.raises(ValueError, match=rf"\['{off}'\]"):
+            load_config(_write(tmp_path, body + stages))
+    load_config(_write(tmp_path, body + ALL_STAGES_ON + "extend = false\n"))
+
+
+@pytest.mark.parametrize("path", sorted(Path(__file__).resolve().parent.parent.glob("config*.toml")),
+                         ids=lambda p: p.name)
+def test_shipped_configs_load(path):
+    cfg = load_config(path)
+    assert cfg.denoise.enabled == cfg.version_tag.endswith("_dn") == (path.name == "config_denoise.toml")
+
+
+def test_denoise_rejects_unknown_keys(tmp_path):
+    with pytest.raises(ValueError, match="noise_std"):
+        load_config(_write(tmp_path, "[denoise]\nnoise_std = 2\n"))
+
+
+@pytest.mark.parametrize("body", [
+    "noise_sd = 0", "noise_sd = -1", "noise_max_shift = -1",
+    "learn_share = 0", "learn_share = 1.5",
+])
+def test_denoise_rejects_impossible_values(tmp_path, body):
+    with pytest.raises(ValueError):
+        load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
+
+
+@pytest.mark.parametrize("body", ["noise_max_shift = 0", "noise_max_shift = 2", "noise_sd = 2.9",
+                                  "noise_sd = 1.8\nnoise_max_shift = 3"])
+def test_denoise_rejects_noise_without_a_table(tmp_path, body):
+    with pytest.raises(ValueError, match=r"\[denoise\] noise_sd, noise_max_shift: .*average 0"):
+        load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
+
+
+@pytest.mark.parametrize("body", ["noise_max_shift = 3", "noise_sd = 2.8"])
+def test_denoise_accepts_noise_with_a_table(tmp_path, body):
+    load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
+
+
+def test_denoise_model_path_is_relative_to_config(tmp_path):
+    cfg = load_config(_write(tmp_path, '[denoise]\nmodel_path = "m/model.json"\n'))
+    assert cfg.denoise.model_path == (tmp_path / "m" / "model.json").resolve()

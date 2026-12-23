@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
+from cleancensus.config import DenoiseConfig
 from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.logsetup import get_logger
 
@@ -67,12 +68,20 @@ def person_household_conflicts(cells: pd.DataFrame) -> pd.DataFrame:
 def report_person_household_conflicts(cfg) -> None:
     """Log the conflicts of a run and write the cells next to its output files.
 
-    The extend stages do not change these columns, so they are read from their input. The
-    subset output does not carry them.
+    The subset output does not carry the columns. They are read from the input of the extend
+    stages then, which do not change them. With denoising all tags share that input: if it
+    holds the values of another config, no report is written.
     """
     subset = cfg.mode == "subset"
+    path = cfg.outputs_dir / names.conflicts(cfg.version_tag, subset=subset)
+    if subset and getattr(cfg, "denoise", DenoiseConfig()).enabled:
+        from cleancensus.denoise_stage import denoise_mismatch
+        reason = denoise_mismatch(cfg)
+        if reason:
+            log.warning(f"{path.name} is not written, an existing one stays as it is: {reason}")
+            return
     cells = pd.read_parquet(
-        cfg.resolved_path_100,
+        cfg.resolved_path_100 if subset else cfg.out_100,
         columns=["GITTER_ID_100m", "GITTER_ID_1km", POP, HH_RAW, HH_ADJ, *SIZE_COLS]).fillna(0)
     if subset:
         ids = pd.read_parquet(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
@@ -89,6 +98,5 @@ def report_person_household_conflicts(cfg) -> None:
     lost = found[(found["households_published"] > 0) & (found["households"] == 0)]
     log.info(f"[INFO] published households set to 0 by the scaling: {len(lost):,} cells "
              f"({lost['persons'].sum():,.0f} persons)")
-    path = cfg.outputs_dir / names.conflicts(cfg.version_tag, subset=subset)
     found.to_parquet(path, index=False)
     log.info(f"wrote {path} ({len(found):,} cells)")

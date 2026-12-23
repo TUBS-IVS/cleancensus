@@ -32,6 +32,8 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
+from cleancensus.config import DenoiseConfig
+from cleancensus.denoise_stage import apply_denoised
 from cleancensus.logsetup import get_logger
 from cleancensus.progress import progress_iter
 
@@ -902,6 +904,9 @@ def run_ages_100m(cfg) -> None:  # cfg: Config
 
     03_ages_1km may be a notebook-era alias (``df1_with_single_years.pickle`` or
     ``.parquet``): ages_1km_complete() accepts it, so it is read by suffix here.
+
+    With [denoise] enabled the fit uses the denoised age classes. The published age
+    columns of the output stay raw.
     """
     from cleancensus.stages import load_frame
 
@@ -945,6 +950,22 @@ def run_ages_100m(cfg) -> None:  # cfg: Config
     df100["POP_TOTAL_100m_adj"] = df100["POP_TOTAL_100m"]
     df100.loc[df100_child_ok.index, "POP_TOTAL_100m_adj"] = df100_child_ok["POP_TOTAL_100m_adj"].values
 
+    trust_threshold = 100.0
+    if getattr(cfg, "denoise", DenoiseConfig()).enabled:
+        raw_only = [c for c in make_infr_bins("100m").cols_to_ranges if c in df100_child_ok.columns]
+        if raw_only:
+            raise ValueError(
+                f"[denoise] no denoised values for {raw_only}: the full weight of the "
+                "denoised cells would also go to these published values")
+        classes = [*make_tenyear_bins("100m").cols_to_ranges,
+                   *make_fiveclass_bins("100m").cols_to_ranges]
+        # A narrow frame with all columns the downscale reads. The output is built from
+        # df100, which keeps the raw values.
+        df100_child_ok = apply_denoised(
+            df100_child_ok[["GITTER_ID_100m", "GITTER_ID_1km", "POP_TOTAL_100m_adj", *classes]],
+            cfg, classes)
+        trust_threshold = 0.0  # weight 1 for the cell values
+
     ages_100m_ok = downscale_single_years(
         parent_df=df1_par_ok,
         child_df=df100_child_ok,
@@ -955,7 +976,7 @@ def run_ages_100m(cfg) -> None:  # cfg: Config
         child_level_for_bins="100m",
         cfg=DownscaleConfig(
             top_age=100, alpha_infr=0.80, alpha_10y=0.85, alpha_5c=0.90,
-            trust_threshold=100.0, inner_passes=10, outer_iters=2,
+            trust_threshold=trust_threshold, inner_passes=10, outer_iters=2,
             tol_rel_row=2e-4, rake_tol=1e-10, rake_max_iter=50,
         ),
     )

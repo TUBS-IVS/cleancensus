@@ -434,7 +434,7 @@ All 14 columns gate **EXACT** at both 10km and 1km (national sum diff = 0, n_dif
 
 Note: `RegioStaR5` (Stadtregion 5-type) and `RegioStaRGem7` (Gemeinde 7-type) are not published
 in the BBSR 2022 Gemeindereferenz sheet. They remain available in the BMDV Gebietsstand2020
-fallback file (activated automatically when the BBSR 2022 file is absent).
+workbook, which is used only when `[data].regiostar_ref` names it.
 
 ### Match rate (BBSR 2022 vs BMDV 2020 on shared municipalities)
 

@@ -1,12 +1,14 @@
 """Tests for cleancensus/plausibility.py: unpublished household counts, persons vs. sizes."""
+import json
 import logging
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from cleancensus import names
 from cleancensus import plausibility as pl
-from cleancensus.config import load_config
+from cleancensus.config import PRODUCER_STAGES, load_config
 
 
 def _frame(rows):
@@ -59,7 +61,7 @@ def test_report_writes_the_cells_without_failing_the_run(tmp_path):
     cfg = load_config(tmp_path / "c.toml")
     cfg.inputs_dir.mkdir()
     cfg.outputs_dir.mkdir()
-    _frame(CELLS).to_parquet(cfg.path_100, index=False)
+    _frame(CELLS).to_parquet(cfg.out_100, index=False)
     pl.report_person_household_conflicts(cfg)
     written = pd.read_parquet(cfg.outputs_dir / "person_household_conflicts_t.parquet")
     assert len(written) == 3
@@ -132,10 +134,55 @@ def test_subset_run_reports_only_its_own_cells(tmp_path, monkeypatch, caplog):
     assert len(written) == 3
 
 
+def test_national_output_carries_the_columns_of_the_report(tmp_path, monkeypatch):
+    """The report is the same as from the input of the extend stage."""
+    cfg, _ = _run_extend(tmp_path, monkeypatch, _frame(CELLS).assign(Kreis=1), 'mode = "national"')
+    pl.report_person_household_conflicts(cfg)
+    written = pd.read_parquet(cfg.outputs_dir / "person_household_conflicts_t.parquet")
+    expected = pl.person_household_conflicts(pd.read_parquet(cfg.path_100).fillna(0))
+    pd.testing.assert_frame_equal(written, expected.reset_index(drop=True))
+
+
+@pytest.mark.parametrize("scope", ['mode = "national"', SUBSET])
+def test_report_of_one_tag_never_takes_the_values_of_another(tmp_path, monkeypatch, caplog, scope):
+    """Both tags share the work files; the check of A runs after B has rebuilt them."""
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+
+    def config(tag, noise_sd):
+        (tmp_path / f"{tag}.toml").write_text(
+            f'[data]\nversion_tag = "{tag}"\n[denoise]\nenabled = true\nnoise_sd = {noise_sd}\n'
+            f"[scope]\n{scope}\n[stages]\n" + "".join(f"{s} = true\n" for s in PRODUCER_STAGES),
+            encoding="utf-8")
+        return load_config(tmp_path / f"{tag}.toml")
+
+    def finish(cfg, cells):
+        for folder in (cfg.work_dir, cfg.outputs_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        for name in ("09_denoise_100m.parquet", "09_denoise_model.npz"):
+            (cfg.work_dir / name).touch()
+        (cfg.work_dir / "09_denoise_report.json").write_text(
+            json.dumps({"parameters": cfg.denoise.parameters()}), encoding="utf-8")
+        cells = _frame(cells)
+        cells.to_parquet(cfg.resolved_path_100, index=False)
+        cells.to_parquet(cfg.out_100, index=False)
+        cells[["GITTER_ID_1km"]].to_parquet(
+            cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"), index=False)
+        pl.report_person_household_conflicts(cfg)
+        return cfg.outputs_dir / names.conflicts(cfg.version_tag, subset=cfg.mode == "subset")
+
+    a, b = config("a_dn", 1.385), config("b_dn", 2.5)
+    report = finish(a, CELLS)
+    before = report.read_bytes()
+    assert len(pd.read_parquet(report)) == 3
+    assert len(pd.read_parquet(finish(b, {"fits": CELLS["fits"]}))) == 0
+    assert "noise_sd" not in caplog.text
+    pl.report_person_household_conflicts(a)
+    assert report.read_bytes() == before
+    assert ("noise_sd 2.5 -> 1.385" in caplog.text) == (a.mode == "subset")
+
+
 def test_manifest_lists_the_conflict_report(tmp_path, monkeypatch):
     """The manifest names every output file of a run, the report of the sanity stage included."""
-    import json
-
     from cleancensus import cli
 
     (tmp_path / "config.toml").write_text(

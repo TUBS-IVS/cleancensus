@@ -89,18 +89,6 @@ _DEFAULT_REGIOSTAR_REF = (
     Path(__file__).parent.parent  # repo root
     / "data" / "raw" / "regiostar" / "bbsr-referenz-gebietsstand-2022.xlsx"
 )
-# Fallback A: old BMDV Gebietsstand2020 file in data/inputs/ (legacy location):
-_FALLBACK_REGIOSTAR_REF_A = (
-    Path(__file__).parent.parent
-    / "data" / "inputs" / "regiostar_referenzdatei.xlsx"
-)
-# Fallback B: the eqasim-bs copy (Gebietsstand 2020, known to exist on this machine):
-_FALLBACK_REGIOSTAR_REF_B = (
-    Path.home()
-    / "Documents" / "GitHub" / "eqasim-bs"
-    / "eqasim-data" / "data" / "regiostar"
-    / "regiostar_referenzdatei.xlsx"
-)
 
 # Sheet name for the BBSR 2022 Gemeindereferenz:
 REGIOSTAR_SHEET_BBSR2022 = "Gemeindereferenz (inkl. Kreise)"
@@ -275,8 +263,6 @@ def _find_regiostar_ref(cfg: Config) -> Path:
     Priority:
     1. ``regiostar_ref`` on cfg (set via TOML key [data].regiostar_ref).
     2. BBSR Referenz Gemeinden Gebietsstand 31.12.2022 in data/raw/regiostar/.
-    3. Legacy BMDV Gebietsstand2020 file in data/inputs/ (warn if used).
-    4. Legacy BMDV Gebietsstand2020 file in eqasim-bs copy (warn if used).
     """
     # Explicit TOML override
     ref_attr = getattr(cfg, "regiostar_ref", None)
@@ -292,35 +278,10 @@ def _find_regiostar_ref(cfg: Config) -> Path:
     if _DEFAULT_REGIOSTAR_REF.exists():
         return _DEFAULT_REGIOSTAR_REF
 
-    # Fallback A: BMDV 2020 in data/inputs/
-    if _FALLBACK_REGIOSTAR_REF_A.exists():
-        log_regiostar.warning(
-            "BBSR 2022 ref not found at %s; falling back to "
-            "Gebietsstand2020 reference at %s. "
-            "Download bbsr-referenz-gebietsstand-2022.xlsx to data/raw/regiostar/ "
-            "for the correct Zensus 2022 ARS alignment.",
-            _DEFAULT_REGIOSTAR_REF,
-            _FALLBACK_REGIOSTAR_REF_A,
-        )
-        return _FALLBACK_REGIOSTAR_REF_A
-
-    # Fallback B: eqasim-bs copy
-    if _FALLBACK_REGIOSTAR_REF_B.exists():
-        log_regiostar.warning(
-            "BBSR 2022 ref not found; falling back to eqasim-bs "
-            "Gebietsstand2020 reference at %s.",
-            _FALLBACK_REGIOSTAR_REF_B,
-        )
-        return _FALLBACK_REGIOSTAR_REF_B
-
     raise FileNotFoundError(
         f"[regiostar] RegioStaR reference file not found.\n"
-        f"  Primary  : {_DEFAULT_REGIOSTAR_REF}\n"
-        f"  Fallback A: {_FALLBACK_REGIOSTAR_REF_A}\n"
-        f"  Fallback B: {_FALLBACK_REGIOSTAR_REF_B}\n"
-        f"  Download BBSR Referenz Gemeinden Gebietsstand 31.12.2022 from\n"
-        f"  https://www.bbsr.bund.de/ and place it at data/raw/regiostar/"
-        f"bbsr-referenz-gebietsstand-2022.xlsx,\n"
+        f"  Expected: {_DEFAULT_REGIOSTAR_REF}\n"
+        f"  Download it with: tools/download_raw_data.sh\n"
         f"  or set [data].regiostar_ref in your config.toml."
     )
 
