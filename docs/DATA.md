@@ -160,7 +160,7 @@ In `Geburtsland` and `Pers_StaatsangGruppen`, `Ausland_Sonstige_*` is the sum of
 ### Destatis-CSV supplement columns (7 tables, all gated EXACT)
 
 The `merge` stage optionally ingests 7 Destatis CSV ZIPs from `data/raw/destatis/` (or `destatis_raw_dir`)
-that supply topics absent from z22data (z11-only in z22data's feature set).
+with tables of the 2022 census that z22data does not have in full (`cleancensus/destatis_csv.py`).
 All 33 + 14 produced columns gate EXACT against the notebook-era T: artifacts
 (see `docs/Z22_GATE_REPORT.md`).
 

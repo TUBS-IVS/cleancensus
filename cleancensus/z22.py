@@ -29,12 +29,14 @@ FEATURE_MAP: (feature_name, category_code) -> canonical German column BASE name.
   Category code == 0 means the parquet holds a total / average / share (no category).
   Category code == None is used only for "total" row descriptors (not downloaded).
 
-Notes on unmapped T: features (z22data does not provide them):
+Notes on unmapped T: features. z22data lacks these tables, the census of 2022 does not: Destatis publishes
+them as grid tables. Unless noted, ``merge`` reads the official archive (destatis_csv.DESTATIS_TABLES):
   - Alter_INFR: eleven fine age groups; read from the Destatis archive (destatis_csv.DESTATIS_FINE_AGES)
-  - Baujahr_JZ: detailed JZ construction year (z11; z22 uses MZ classes = building_constr_year)
-  - Seniorenstatus_eines_privaten_Haushalts: z11 only (household_senior)
-  - Typ_priv_HH_Familie / Typ_priv_HH_Lebensform: z11 only
-  - Grosse_Kernfamilie_bis6undmehrPers: family_size categories – z11 only
+  - Baujahr_JZ: detailed JZ construction year; not used, the MZ classes are (building_constr_year)
+  - Seniorenstatus_eines_privaten_Haushalts: senior status of the household
+  - Typ_priv_HH_Familie / Typ_priv_HH_Lebensform: households by family type and by way of living
+  - Grosse_Kernfamilie_bis6undmehrPers: size of the family
+  - Religion, Zahl_der_Staatsangehoerigkeiten: religion and number of citizenships
   - Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen: rented dwellings behind the average rent; not missing,
     z22data publishes them as 'dwellings' (see the note in FEATURE_MAP)
 

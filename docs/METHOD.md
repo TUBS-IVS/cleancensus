@@ -194,8 +194,7 @@ proportionally); both cases are logged.
 Orphan 100 m cells are imputed in the same order. Both levels (Deutschland + Ausland = adjusted
 total, groups = Ausland) are tested by sanity check 1 for `Pers_StaatsangGruppen` when it is requested, and
 by the consistency report for `Geburtsland`. All other topics are untouched.
-`two_level_topics = false` restores the single six-column fit; the output is then identical
-to the former one.
+`two_level_topics = false` restores the former single six-column fit of these two tables.
 
 ---
 
@@ -275,10 +274,10 @@ The `Eigentuemerquote` (owner-occupancy rate) is published as a percentage in th
 The published table knows three cases. Its description says "– = exactly zero or changed to zero"
 (Destatis, data set description of the table "Eigentümerquote in Gitterzellen").
 
-| Raw table | Meaning | 100 m cells with households | Treatment |
+| Raw table | Meaning | 100 m cells with households (published counts) | Treatment |
 |---|---|---|---|
 | number | owner share of the cell | 32.1 M households | own value |
-| listed with a dash | no owner, or so few that the census noise removed them | 392,754 cells, 7.2 M households | own value: 0 owners |
+| listed with a dash | no owner, or so few that the census noise removed them | 392,754 cells, 7.16 M households (harmonized: 7.27 M) | own value: 0 owners |
 | not listed | no value | 49,233 cells, 0.3 M households | quote of the surrounding square |
 
 In the merged tables the last two look the same (first NaN, then 0). `tenure` therefore reads the raw

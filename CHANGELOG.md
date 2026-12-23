@@ -25,7 +25,8 @@ Dates are the date the run was validated or the version was released.
 
 ### Corrected values
 
-These fixes change output values. Files of earlier runs still have the errors.
+These fixes change output values. Files of earlier runs still have the errors. The fixes have no switch: the
+switches of the next sections restore the former fit of their own tables, not a whole former file.
 
 - **Age by sex:** where the municipal table lists neither men nor women of an age, that age gets the
   national male share. Before, everybody of that age became female, mostly in small municipalities.
@@ -69,7 +70,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   81.15 % (10 km); before 69.04 % at 1 km and at 100 m; now 81.15 % at both levels. Deutschland +
   Ausland equal the adjusted total and the four groups equal Ausland in every cell, and cells with
   foreign-born persons but no published group get groups.
-- All other columns are unchanged. `two_level_topics = false` reproduces the former output exactly.
+- All other columns are unchanged. `two_level_topics = false` restores the former fit of these two tables.
 - Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
   only compute the additional topics on top of a finished file carry the old values over.
 - A run that would build on `topics8`, `aggs` or `regiostar` files of the other fit is refused before it starts,
@@ -92,7 +93,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   1.7 % for the ages 0–2 and from 5.5 % to 2.4 % for the ages 16–17.
 - All age columns change, and with them age by sex and the age aggregates. The number of persons of every square and
   cell stays. The 1 km output has eleven more columns ([docs/DATA.md](docs/DATA.md#fine-age-groups-when-fine_age_groups--true)).
-  `fine_age_groups = false` restores the former values exactly.
+  `fine_age_groups = false` restores the former fit of the ages.
 - **New archive needed:** `Alter_in_infrastrukturellen_Altersgruppen.zip`. `bash tools/download_raw_data.sh` fetches it;
   without it `merge` stops before it downloads anything.
 - All work and output files from `merge` on have to be made again (`--from merge --force`). A run that would build on
@@ -108,7 +109,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   whose published types show none, now 196. The cells meet the sums of every 1 km square; before, one of
   2,410 squares missed by 3.7 dwellings.
 - Only the ten dwelling-type columns change, at 1 km and at 100 m. `full_weight_dwelling_types = false`
-  reproduces the former output exactly.
+  restores the former fit of these columns.
 - Existing files keep the old values until `extend` runs again (`--from extend --force`).
 
 ### Owner and renter households change
@@ -118,14 +119,14 @@ These fixes change output values. Files of earlier runs still have the errors.
   the cell got the quote of its square: rental blocks got owners that the cells around them lost.
 - The quote of a listed cell counts in full, whatever its size. Before, cells below 10 households were pulled
   towards their square ([docs/METHOD.md](docs/METHOD.md#100-m-downscaling)).
-- Germany: 7.3 M households live in cells with a dash. They held 1.33 M owner households, now 0.11 M. In the
+- Germany: 7.27 M harmonized households (published: 7.16 M) live in cells with a dash. They held 1.33 M owner households, now 0.11 M. In the
   cells with a published quote the owner share rises from 49.7 % to 53.3 % (published 52.9 %). Cells below
   10 households are 2.7 points away from their published quote on average. The cells meet the owners of every
   square within 0.01 households.
 - A 1 km square with a dash no longer gets the quote of its 10 km group. It holds the owners that its cells
   publish, mostly none. The owner share of Germany falls from 43.9 % to 43.8 %.
 - Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.
-  `owner_quote_dash_as_zero = false` reproduces the former values exactly.
+  `owner_quote_dash_as_zero = false` restores the former fit of these columns.
 - `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
 - Existing files keep the old values until `tenure` runs again (`--from extend --force`).
 
@@ -139,7 +140,7 @@ These fixes change output values. Files of earlier runs still have the errors.
 - Germany: cells with a rate keep 94 % of their published vacant dwellings, before 81 %. The
   total falls from 1.91 M to 1.81 M, as the published 10 km rates say.
 - Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
-  `vacancy_gaps_from_households = false` reproduces the former values exactly.
+  `vacancy_gaps_from_households = false` restores the former fit of these columns.
 - Existing files keep the old values until `vacancy` runs again (`--from extend --force`).
 
 ### `tenure` and `vacancy` can run again
