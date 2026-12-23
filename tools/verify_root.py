@@ -40,8 +40,9 @@ _EXTRA_WORK = {"gender": ("backfilled_rows_log.csv",)}
 # Stages that write data/outputs/ (extend writes the products; tenure and vacancy
 # rewrite them in place).
 _OUTPUT_WRITERS = ("extend", "derived_tenure", "derived_vacancy")
-# Written by every run (pipeline timings, run manifest).
-_ALWAYS_WRITTEN = ("outputs/.stage_timings.json", "outputs/run_manifest_")
+# Written by every run (pipeline timings, run manifest) or by its sanity checks.
+_ALWAYS_WRITTEN = ("outputs/.stage_timings.json", "outputs/run_manifest_",
+                   "outputs/person_household_conflicts_")
 
 
 def _work_writer(rel: str) -> str | None:

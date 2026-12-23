@@ -223,7 +223,33 @@ q_group = sum_{cells in group with q>0}( q * hh ) / sum_{cells in group with q>0
 As a last resort (no cells in the group have a quote), the national HH-weighted mean is used.
 
 In the validated national run: 12,086 cells were filled from the 10 km group mean, 9 from the
-national mean.
+national mean (run before the rule of the next section).
+
+### Households beyond the rooms table
+
+The quote is the share of owner-occupied dwellings among the occupied dwellings in residential
+buildings, without dormitories and homes (Destatis, data set description of the table
+"Eigentümerquote in Gitterzellen", as recorded in ADR-0202 of eqasim-bs). The rooms table
+(`Insgesamt_Wohnungen_Wohnungen_nach_Zahl_der_Raeume_*`) stands for these dwellings here. Some cells
+have clearly more households than that table has dwellings: at least 10 more, in the published and in
+the harmonized counts. There the calculation has three steps:
+
+1. The households beyond the rooms table are taken out of the cell and of its 1 km square.
+2. Quote, group means and downscaling use only the remaining households, at both levels. Capping
+   the 100 m cells alone would push the owners of the 1 km square into other cells.
+3. The households taken out are added to the renters.
+
+Who they are: the published tables have 13,164 such cells with 461,943 households beyond the rooms
+table, 1.2 % of the 39.6 M households in the 100 m table. In 12,209 of these cells the building-type
+table lists at least as many dwellings as households. So most of these households probably live in dwellings
+that the rooms table leaves out. Dormitories are one candidate; no table says which dwellings they are.
+
+ASSUMPTION: all of them rent. No census table gives their tenure, so owner-occupiers among them are
+missed. In the other direction, the rooms table can hold dwellings that the quote does not cover, and
+their households keep the quote. The net error is unknown.
+
+The threshold of 10 keeps perturbed and unpublished small counts out. It must hold for the published
+counts, too, because scaling to the 1 km total can inflate the difference in a single cell.
 
 ### 100 m downscaling
 
@@ -233,13 +259,14 @@ available, with 1 km parent totals used as the downscaling target via the same
 Cells with no local quote signal receive their allocation purely from the 1 km parent shares.
 
 In the validated national run, 471,752 cells had no local 100 m quote and were filled from
-parent shares.
+parent shares (run before the rule for households beyond the rooms table).
 
 ### Universe and anchor
 
 Tenure is anchored to `Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_*_adj`
-(the harmonized household total), which is already present in the 100 m INPUT file from the
-original notebook harmonization. Tenure therefore does **not** require any specific topic
+(the harmonized household total) and reads the published and harmonized totals of the rooms table.
+All are already present in the 100 m INPUT file from the original notebook harmonization.
+Tenure therefore does **not** require any specific topic
 to be listed in `[harmonize].topics` — it can be enabled with `derived_tenure = true`
 independently of which topics are harmonized in the current run.
 The equality `EigentuemerHH + MieterHH == HH_adj == Seniorenstatus_adj` is checked by

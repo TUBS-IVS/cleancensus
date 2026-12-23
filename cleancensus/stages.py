@@ -19,6 +19,7 @@ from cleancensus.harmonization import (
     impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
+from cleancensus.plausibility import HH_RAW, POP, UNPUBLISHED, household_count_unpublished
 from cleancensus.progress import progress_iter
 from cleancensus.topics import build_new_topic_specs
 
@@ -169,6 +170,7 @@ def run_stage_a(cfg) -> None:
 def run_stage_b(cfg) -> None:
     """Port of stage_b: downscale 1km -> 100m, writes cfg.out_100 (or _SUBSET).
 
+    Both files carry the flag for unpublished household counts (plausibility.py).
     For national mode: streams from cfg.resolved_path_100 and writes cfg.out_100.
     For subset mode: filters in-memory and writes cfg.out_100.with_name(..._SUBSET.parquet).
 
@@ -187,7 +189,7 @@ def run_stage_b(cfg) -> None:
     df1 = pd.read_parquet(cfg.out_1)
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
 
-    needed = {"GITTER_ID_1km", "is_orphan"}
+    needed = {"GITTER_ID_1km", "is_orphan", HH_RAW, POP}
     for spec in specs:
         needed.add(spec.child_row_total_col)
         needed.update(spec.child_cat_cols)
@@ -206,6 +208,8 @@ def run_stage_b(cfg) -> None:
     df100_min["GITTER_ID_1km"] = df100_min["GITTER_ID_1km"].astype(str).str.strip()
     df100_min["is_orphan"] = df100_min["is_orphan"].astype(bool)
 
+    df100_min[UNPUBLISHED] = household_count_unpublished(df100_min)
+
     # Subset filter: build parent set and restrict both frames
     parents = build_subset_parents(cfg)
     if parents is not None:
@@ -213,6 +217,9 @@ def run_stage_b(cfg) -> None:
         df100_min = df100_min[df100_min["GITTER_ID_1km"].isin(parents)].copy()
         df100_min.reset_index(drop=True, inplace=True)
         log.info(f"subset: {len(df1)} parents, {len(df100_min)} cells")
+    log.info(f"cells with residents but no published household count: "
+             f"{int(df100_min[UNPUBLISHED].sum()):,} "
+             f"({df100_min.loc[df100_min[UNPUBLISHED], POP].sum():,.0f} persons)")
 
     # orphan: the flag already exists; recompute defensively (OR them)
     p_1km = set(df1["GITTER_ID_1km"].unique())
@@ -289,14 +296,15 @@ def run_stage_b(cfg) -> None:
     dataset = ds.dataset(base_100, format="parquet")
     keep_cols = list(dataset.schema.names)
 
-    new_cols = []
+    new_cols = [UNPUBLISHED]
     for spec in specs:
         new_cols.append(spec.child_row_total_col)
         new_cols.extend(spec.child_cat_cols)
 
     base_fields = [f for f in dataset.schema]
     extra_fields = [
-        pa.field(c, pa.float32()) for c in new_cols if c not in keep_cols
+        pa.field(c, pa.bool_() if c == UNPUBLISHED else pa.float32())
+        for c in new_cols if c not in keep_cols
     ]
     full_schema = pa.schema(base_fields + extra_fields)
 
@@ -316,9 +324,7 @@ def run_stage_b(cfg) -> None:
         combined = tbl
         for c in new_cols:
             in_schema = c in combined.schema.names
-            expected_type = (
-                combined.schema.field(c).type if in_schema else pa.float32()
-            )
+            expected_type = full_schema.field(c).type
             arr = pa.array(
                 df100_min[c].iloc[pos : pos + n].to_numpy(), type=expected_type
             )

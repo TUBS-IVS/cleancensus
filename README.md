@@ -260,6 +260,10 @@ Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
 | 1 km cells filled from 10 km group mean (tenure) | 12 086 |
 | 100 m no-signal cells filled from parent share (tenure) | 471 752 |
 
+The tenure figures (also in the table above) come from the run before the rule for
+[households beyond the rooms table](docs/METHOD.md#households-beyond-the-rooms-table). They will change
+with the next national run.
+
 <details>
 <summary>Full stage descriptions</summary>
 
@@ -498,6 +502,7 @@ missing (the rate is never published as zero for inhabited cells).
 |---|---|---|
 | `zensus2022_grid_1km_de_<version_tag>.parquet` | 212 758 | 1 km harmonized cell table |
 | `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
+| `person_household_conflicts_<version_tag>.parquet` | varies | Cells whose persons and household sizes contradict each other (written by `sanity`) |
 | `run_manifest_<version_tag>.json` | — | Provenance: config hash, stage timestamps, output row counts |
 | `denoise_model_<version_tag>.npz`, `denoise_report_<version_tag>.json` | — | Only with `[denoise]`: the learned model and the report of the denoising, see [`docs/DATA.md`](docs/DATA.md) |
 

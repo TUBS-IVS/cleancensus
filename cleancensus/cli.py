@@ -16,7 +16,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from cleancensus import __version__, report
+from cleancensus import __version__, names, report
 from cleancensus.config import load_config
 from cleancensus.logsetup import get_logger, setup_logging
 from cleancensus.pipeline import plan, run_pipeline
@@ -130,7 +130,9 @@ def main(argv: list[str] | None = None) -> int:
             "outputs": {
                 p.name: p.stat().st_size
                 for p in (cfg.out_1, cfg.out_100,
-                          cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"))
+                          cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
+                          cfg.outputs_dir / names.conflicts(
+                              cfg.version_tag, subset=cfg.mode == "subset"))
                 if p.exists()
             },
         }

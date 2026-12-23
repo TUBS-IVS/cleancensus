@@ -40,6 +40,12 @@ def canonical_input(level) -> str:
     return f"zensus2022_grid_{_lvl(level)}_de_prepared.parquet"
 
 
+def conflicts(tag: str, *, subset: bool = False) -> str:
+    """Cells whose persons and household sizes contradict each other."""
+    suffix = "_SUBSET" if subset else ""
+    return f"person_household_conflicts_{tag}{suffix}.parquet"
+
+
 def output(level, tag: str, *, subset: bool = False) -> str:
     """Final output filename. Schema is fixed; subset gets a ``_subset`` suffix."""
     suffix = "_subset" if subset else ""
