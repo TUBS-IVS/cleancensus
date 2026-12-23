@@ -49,6 +49,7 @@ and sanity by ``[run].sanity`` (skip = off).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -57,6 +58,7 @@ from pathlib import Path
 from typing import Callable
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.config import Config, DenoiseConfig
 from cleancensus.logsetup import get_logger
 
@@ -423,6 +425,33 @@ def _outputs(name: str, cfg: Config) -> list[Path]:
             for level in _LEVELS_WRITTEN.get(name, ("100m",))]
 
 
+def _forced_run_path(cfg: Config) -> Path:
+    return cfg.work_dir / "forced_run.json"
+
+
+def _forced_left(cfg: Config) -> set[tuple[str, str]]:
+    """What interrupted --force runs still have to redo: (stage, its first output file).
+
+    The files of these stages exist, but are those from before the forced run.
+    """
+    path = _forced_run_path(cfg)
+    return {(name, file) for name, file in json.loads(path.read_text("utf-8"))} if path.exists() else set()
+
+
+def _save_forced_left(cfg: Config, left: set[tuple[str, str]]) -> None:
+    path = _forced_run_path(cfg)
+    if not left:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with replacing(path) as tmp:
+        tmp.write_text(json.dumps(sorted(left), indent=1), encoding="utf-8")
+
+
+def _forced_entry(name: str, cfg: Config) -> tuple[str, str]:
+    return name, "" if name == "sanity" else str(_outputs(name, cfg)[0])  # sanity writes no file and always runs
+
+
 def _outdated(name: str, cfg: Config, actions: dict[str, str]) -> bool:
     """Whether a finished stage rests on files that have changed since.
 
@@ -477,6 +506,8 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             raise ValueError(f"--from: unknown stage {from_stage!r}; valid: {list(stage_names)}")
     from_idx = stage_names.index(from_stage) if from_stage else 0
 
+    left = _forced_left(cfg) if registry is REGISTRY else set()
+
     out = []
     actions: dict[str, str] = {}
     for i, s in enumerate(registry):
@@ -486,7 +517,8 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             action = "skip-cached"  # before the --from window: treated as already done
         elif not s.implemented:
             action = "planned"
-        elif not force and s.is_complete(cfg) and not _outdated(s.name, cfg, actions):
+        elif (not force and s.is_complete(cfg) and not (left and _forced_entry(s.name, cfg) in left)
+              and not _outdated(s.name, cfg, actions)):
             action = "skip-cached"
         else:
             action = "run"
@@ -717,6 +749,17 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     planned = {s["name"] for s in steps if s["action"] == "planned"}
     N = len(pending)
     k = 0
+
+    # Written before the first stage and shortened with each finished one, so that the next run
+    # knows after an interruption which files are still those from before the forced run.
+    left = _forced_left(cfg) if registry is REGISTRY else set()
+    again = [n for n in pending if not force and left and _forced_entry(n, cfg) in left]
+    if again:
+        log.info("redoing what an interrupted --force run left: %s (listed in %s)",
+                 ", ".join(again), _forced_run_path(cfg))
+    if force and registry is REGISTRY:
+        left |= {_forced_entry(n, cfg) for n in pending if n != "sanity"}
+        _save_forced_left(cfg, left)
     done: set[str] = set()
     running: dict = {}
     error: BaseException | None = None
@@ -726,6 +769,9 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
         nonlocal sanity_failures
         timings[name] = round(dur, 1)
         done.add(name)
+        if left and _forced_entry(name, cfg) in left:
+            left.discard(_forced_entry(name, cfg))
+            _save_forced_left(cfg, left)
         if name == "sanity" and isinstance(result, int):
             sanity_failures = result
         log.info(

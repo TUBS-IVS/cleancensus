@@ -2,6 +2,7 @@ import itertools
 import json
 import os
 import textwrap
+from dataclasses import replace
 
 import pandas as pd
 import pytest
@@ -231,6 +232,7 @@ def run(monkeypatch):
             ran.append(name)
         return ran
     run.raw, run.fail_between_files = 1, False
+    run.stage = lambda name, cfg: real[name](cfg) if name in real else stage(name, cfg)
     return run
 
 
@@ -329,6 +331,53 @@ def test_without_the_switch_nothing_of_this_is_looked_at(tmp_path, run, monkeypa
     for name in ("_outputs", "_denoise_complete"):
         monkeypatch.setattr(pipeline, name, None)  # a call would fail
     assert run(cfg) == [] and run(cfg, from_stage="extend") == []
+
+
+@pytest.fixture
+def run_real(run, monkeypatch):
+    """``run_real(cfg, die_in=None, **options)``: run_pipeline itself, on the stand-in stages of ``run``."""
+    def start(cfg, die_in=None, raw=None, **kw):
+        run.raw = raw or run.raw
+        ran = []
+
+        def stand_in(name):
+            def execute(cfg):
+                if name == die_in:
+                    raise OSError("disk full")
+                if name != "sanity":
+                    run.stage(name, cfg)
+                    ran.append(name)
+            return execute
+        monkeypatch.setattr(pipeline, "REGISTRY", tuple(replace(s, run=stand_in(s.name)) for s in REGISTRY))
+        monkeypatch.setattr(pipeline, "_MAX_PARALLEL", 1)  # in this process, which sees the stand-ins
+        if die_in:
+            with pytest.raises(OSError, match="disk full"):
+                run_pipeline(cfg, **kw)
+        else:
+            run_pipeline(cfg, **kw)
+        return ran
+    return start
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["plain", "denoised"])
+@pytest.mark.parametrize("die_in", ["merge", "ages_100m", "extend_1km", "extend_100m", "vacancy"])
+def test_run_after_an_interrupted_force_run_redoes_the_rest(tmp_path, run_real, enabled, die_in):
+    cfg = _run_config(tmp_path, "a_dn" if enabled else "a", enabled=enabled)
+    stages = {s for s in STAGE_NAMES if s != "sanity" and (enabled or s != "denoise")}
+    assert set(run_real(cfg)) == stages and run_real(cfg) == []
+    done = run_real(cfg, die_in=die_in, raw=2, force=True)
+    assert set(run_real(cfg)) == stages - set(done)
+    assert _raw(cfg.out_1) == _raw(cfg.out_100) == {2}
+    assert run_real(cfg) == [] and not (cfg.work_dir / "forced_run.json").exists()
+
+
+def test_stages_left_by_a_force_run_belong_to_its_own_output(tmp_path, run_real):
+    a, b = (_run_config(tmp_path, tag, enabled=False) for tag in "ab")
+    run_real(a)
+    run_real(b)
+    run_real(a, die_in="extend_1km", raw=2, force=True)
+    assert run_real(b) == []
+    assert run_real(a) == ["extend_1km", *FINAL]
 
 
 def test_finished_runs_of_several_tags_and_scopes_stay_cached(tmp_path, run):
