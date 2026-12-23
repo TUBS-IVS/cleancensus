@@ -227,6 +227,26 @@ The census perturbs each level on its own, so an inhabited 100 m cell can lie in
 all (741 squares, 2,749 persons). The totals of the 1 km level stay in both cases: the cells get
 0 residents, and the residents of the squares are missing at 100 m. The `ages` stage logs both counts.
 
+### Single ages (`ages` stage)
+
+The census publishes age classes, not single years. The stage splits them into the ages 0 to 100, from Germany
+to the 10 km squares, then to the 1 km squares, then to the 100 m cells. Each step starts from the ages of the area
+above and fits them to the classes published for the square or cell itself:
+
+| Published table | 10 km and 1 km | 100 m |
+|---|---|---|
+| 5 classes (under 18, 18–29, 30–49, 50–64, from 65) | yes | yes |
+| ten-year groups | yes | yes |
+| 11 fine groups (under 3, 3–5, 6–9, 10–15, 16–18, 19–24, 25–39, 40–59, 60–66, 67–74, from 75) | yes (`[harmonize] fine_age_groups`) | no |
+
+The fine groups say how a ten-year group splits inside a square, for example the persons of 10–17 years into 10–15
+and 16–17. Without them that split is the one of the area above.
+
+They are not used at 100 m. There, eleven classes stand for a handful of persons, so the table is mostly census
+noise and makes the ages worse. The denoising (section 7) has no corrected values for it either. The cells take the
+split from their 1 km square. The measurements are in the
+[design](superpowers/specs/2026-12-23-fine-age-groups-design.md).
+
 ### Age by sex (`gender` stage)
 
 Each age of a cell is split with the male share of that age in its municipality (table 1000A-2027).

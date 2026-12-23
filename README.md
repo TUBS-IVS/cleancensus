@@ -348,6 +348,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[harmonize]` | `tiers` | list of int | — | Include all topics in tiers 1, 2, or 3; mutually exclusive with `topics` |
 | `[harmonize]` | `derived_tenure` | bool | `false` | Derive owner / renter HH counts from `Eigentuemerquote` |
 | `[harmonize]` | `derived_vacancy` | bool | `false` | Derive occupied / vacant Whg from `Leerstandsquote`; anchored to universe A |
+| `[harmonize]` | `fine_age_groups` | bool | `true` | Also fit the ages to the eleven fine age groups at 10 km and 1 km |
 | `[scope]` | `mode` | `"national"` or `"subset"` | `"national"` | Subset filters 100 m cells by ARS prefix |
 | `[scope]` | `ars_prefixes` | list of strings | `[]` | Required when `mode = "subset"` |
 | `[run]` | `sanity` | `"fail"` / `"warn"` / `"skip"` | `"fail"` | Invariant-check behaviour: fail aborts (exit 1), warn prints, skip omits |
@@ -444,7 +445,7 @@ Credit: Jonas Lieth / z22data.
 | # | What | Where from | Save as (exact path) | Needed for |
 |---|---|---|---|---|
 | 1 | **z22data parquets** | Automatic — merge stage downloads from [github.com/JsLth/z22data](https://github.com/JsLth/z22data) | `data/raw/z22/{level}/` | `stages.merge = true` |
-| 2 | **Destatis grid ZIPs** (22 files) | Automatic — `tools/download_raw_data.sh`, from `https://www.destatis.de/static/DE/zensus/gitterdaten/` | `data/raw/destatis/<filename>.zip` (unchanged, not unzipped) | `stages.merge = true` |
+| 2 | **Destatis grid ZIPs** (23 files) | Automatic — `tools/download_raw_data.sh`, from `https://www.destatis.de/static/DE/zensus/gitterdaten/` | `data/raw/destatis/<filename>.zip` (unchanged, not unzipped) | `stages.merge = true` |
 | 3 | **BBSR RegioStaR reference** | Automatic — `tools/download_raw_data.sh`; BBSR Referenztabellen → "Referenz Gebietsstand 31.12.2022" workbook ([bbsr.bund.de](https://www.bbsr.bund.de/BBSR/DE/forschung/raumbeobachtung/Raumabgrenzungen/downloads/raumgliederungen-referenzen-2022.xlsx?__blob=publicationFile&v=2)) | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | `stages.regiostar = true` |
 | 4 | **BKG VG250 GeoPackage** (full mode only) | Automatic — `tools/download_raw_data.sh`; plain VG250 (not VG250-EW), Gebietsstand 01.01.2022, UTM32s / EPSG:25832, dl-de/by-2-0 ([daten.gdz.bkg.bund.de](https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_0101/2022/vg250_01-01.utm32s.gpkg.ebenen.zip)) | `data/raw/vg250/DE_VG250.gpkg` | `stages.gemeinde = true` |
 | 5 | **GENESIS 1000A-2027** (full mode only) | **Manual** (the API rejects anonymous requests): [ergebnisse.zensus2022.de → table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027) → Anpassen → regional level *Gemeinden* → CSV download. The default export is Bundesland level and does not work. | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` | `stages.gender = true`, `stages.ages = true` |
@@ -455,7 +456,7 @@ instructions for #5. The script skips valid cached files and exits with status 1
 download or an archive check fails; pass `--force` to download again.
 Keep the original Destatis ZIP filenames unchanged. The `merge` stage looks up archives by
 exact filename and logs only a warning when a ZIP is missing, which causes `extend` to fail
-later. Run `python tools/verify_raw_data.py` (standard library only) before a full run to
+later (without the ZIP with the fine age groups it stops at once). Run `python tools/verify_raw_data.py` (standard library only) before a full run to
 check filenames, ZIP members, the VG250 layer, the RegioStaR sheet, and the GENESIS
 regional level and national column.
 

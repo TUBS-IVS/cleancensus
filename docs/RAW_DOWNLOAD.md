@@ -20,7 +20,7 @@ check fails, or if a Destatis ZIP is missing.
 
 | Source | Files | Saved as |
 |---|---|---|
-| Destatis Zensus 2022 grid ZIPs, `https://www.destatis.de/static/DE/zensus/gitterdaten/<name>.zip` | 22 | `data/raw/destatis/<name>.zip` (keep zipped; do not rename) |
+| Destatis Zensus 2022 grid ZIPs, `https://www.destatis.de/static/DE/zensus/gitterdaten/<name>.zip` | 23 | `data/raw/destatis/<name>.zip` (keep zipped; do not rename) |
 | BKG VG250, Gebietsstand 01.01.2022, UTM32s | 1 | `data/raw/vg250/DE_VG250.gpkg` (extracted from the archive) |
 | BBSR Referenz Gebietsstand 31.12.2022 | 1 | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` |
 

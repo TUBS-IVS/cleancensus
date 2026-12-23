@@ -29,7 +29,7 @@ required by the topics8/extend stage.
 
 DESTATIS_FINE_AGES: the table with eleven age groups, which z22data lacks as well.  It is
 read for 10 km and 1 km only and only on request (``fine_ages``), because its columns
-change the age fit (docs/METHOD.md, section 6).
+change the age fit (docs/METHOD.md, "Single ages").
 """
 from __future__ import annotations
 

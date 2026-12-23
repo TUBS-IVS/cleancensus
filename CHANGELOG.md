@@ -71,6 +71,22 @@ These fixes change output values. Files of earlier runs still have the errors.
 - **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
   `v5_midctrl` and `v5_midctrl_dn`. The values change, so the old names stay with the old files.
 
+### Ages change
+
+- `ages` fits the 10 km and 1 km squares again to the published table with eleven fine age groups (under 3, 3–5,
+  6–9, 10–15, 16–18, ...; `[harmonize] fine_age_groups`, default `true`;
+  [docs/METHOD.md](docs/METHOD.md#single-ages-ages-stage)). The table got lost without a message when the raw data
+  came from z22data, which lacks it. Since then the ages 0–2, 3–5 and 6–9, for example, were split as in the area above.
+- Lower Saxony, persons per municipality against the official table by single year: the error falls from 5.3 % to
+  1.7 % for the ages 0–2 and from 5.5 % to 2.4 % for the ages 16–17.
+- All age columns change, and with them age by sex and the age aggregates. The number of persons of every square and
+  cell stays. The 1 km output has eleven more columns ([docs/DATA.md](docs/DATA.md#fine-age-groups-when-fine_age_groups--true)).
+  `fine_age_groups = false` restores the former values exactly.
+- **New archive needed:** `Alter_in_infrastrukturellen_Altersgruppen.zip`. `bash tools/download_raw_data.sh` fetches it;
+  without it `merge` stops before it downloads anything.
+- All work and output files from `merge` on have to be made again (`--from merge --force`). A run that would build on
+  work files of the other fit, or combine 100 m ages with other 1 km ages, is refused before it starts.
+
 ### Dwellings by building type change
 
 - `Whg_Gebaeudetyp` is now fitted to the published values of the cell itself
@@ -120,11 +136,11 @@ These fixes change output values. Files of earlier runs still have the errors.
 ### Output files name the settings they were fitted with
 
 - The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types`,
-  `owner_quote_dash_as_zero` and `vacancy_gaps_from_households` in their parquet metadata
+  `owner_quote_dash_as_zero`, `vacancy_gaps_from_households` and `fine_age_groups` in their parquet metadata
   ([docs/DATA.md](docs/DATA.md#settings-stored-in-the-output-files)). A run whose config differs from
   the files it would build on or check is refused before it starts, and so is one that would change the
   1 km file under a finished 100 m file of the other mode (national or subset). Files from before this
-  change count as the former fit, so they need all four switches `false` or a new `extend` run.
+  change count as the former fit, so they need all these switches `false` or a new `extend` run.
 - Values, columns and row groups are unchanged, but the hash of the output files is not: compare
   them with older files by content.
 
@@ -149,7 +165,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   cell codes in two streaming passes (previously > 70 GB peak RAM). The 480 z22data files
   download with 8 parallel requests.
 - **Raw-data download and verification tools:** `tools/download_raw_data.sh` downloads the
-  22 Destatis ZIPs, BKG VG250, and the BBSR RegioStaR workbook. `tools/verify_raw_data.py`
+  23 Destatis ZIPs, BKG VG250, and the BBSR RegioStaR workbook. `tools/verify_raw_data.py`
   validates all raw inputs before a run. The GENESIS 1000A-2027 Gemeinde CSV remains a
   manual browser export.
 - **`config_full.toml`:** full national configuration (all 14 topics, `tenure`, and
