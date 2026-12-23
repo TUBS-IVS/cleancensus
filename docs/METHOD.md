@@ -31,17 +31,17 @@ the 1 km squares to the 100 m cells. In the following, the coarser area is calle
 called *children*. The calculation consists of five steps:
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 28, "wrappingWidth": 340}}}%%
 flowchart TD
-    TA["1. Adjust the totals of the children<br/>make_child_totals_adj"] --> TB
-    TB["2. Normalize the categories of the parent<br/>normalize_parent_categories_for_specs"] --> TC
-    TC["3. Fit the categories of the children<br/>downscale_topic"] --> TD
-    TD["4. Fill cells without a square<br/>impute_orphan_rows_100m"] --> TE
-    TE["5. Check the finished files<br/>run_sanity"]
+    A["1. Adjust the totals of the children"] --> B["2. Normalize the categories of the parent"]
+    B --> C["3. Fit the categories of the children"]
+    C --> D["4. Fill the cells without a square"]
+    D --> E["5. Check the finished files"]
 ```
 
 Steps 1 and 3 are carried out for every topic at both levels. Step 2 is only needed for the 10 km squares, since the categories of
-the 1 km squares already add up to their totals after their own fit. Step 4 is limited to the 100 m cells, and step 5 follows
-after all topics.
+the 1 km squares already add up to their totals after their own fit. Step 4 is limited to the 100 m cells, and step 5
+(`run_sanity`) follows after all topics.
 
 ---
 
