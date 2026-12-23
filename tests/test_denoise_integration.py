@@ -121,7 +121,7 @@ class SmallPipeline:
         """
         self._runs += 1
         work, outputs = self._directory / f"{self._runs}/work", self._directory / f"{self._runs}/outputs"
-        work.mkdir(parents=True), outputs.mkdir()
+        work.mkdir(parents=True)
         cfg = SimpleNamespace(
             work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
@@ -159,6 +159,7 @@ class SmallPipeline:
         shutil.copy(work / names.work("ages", "100m"), work / names.work("gender", "100m"))
         write(parents, "topics8", "1km")
         topics8.run_topics8_100m_stage(cfg)
+        outputs.mkdir()  # only now: programs that tidy up the temp folder remove empty folders
         parents.to_parquet(cfg.out_1, index=False)
         stages.run_stage_b(cfg)
         suffix = "_SUBSET" if subset else ""
