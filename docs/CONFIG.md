@@ -137,9 +137,11 @@ to the output files and leave the file times as they are.
 `topics8_100m`, the run is refused.
 
 **`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
-made with other values; `--from sanity` only reads and is always allowed. Otherwise `--from` takes the
-files of the skipped stages as they are, even if they are older than the denoised values. The next
-run without `--from` puts that right.
+made with other values. `--from sanity` is always allowed: it leaves the output files alone and writes
+the run manifest and the report on [persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes)
+again. A subset run takes that report from the shared files and skips it with a warning if these hold other
+values. Otherwise `--from` takes the files of the skipped stages as they are, even if they are older than
+the denoised values. The next run without `--from` puts that right.
 
 **Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
 changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
