@@ -18,6 +18,7 @@ from cleancensus.config import DenoiseConfig
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import apply_denoised, run_denoise
 from cleancensus.harmonization import BLEND_STD, TrustBlend, build_topic_specs_for_level
+from cleancensus.hierarchy import HIERARCHICAL_TOPICS
 from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
                                 RENT_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
@@ -92,8 +93,12 @@ class SmallPipeline:
             counts = 1 + np.column_stack([extra.get(c, cells.get(c)).groupby(square).sum()
                                           for c in spec.child_cat_cols])
             table[total.replace("_100m-", "_1km-") + "_adj"] = total_1km
-            shares = counts / counts.sum(axis=1, keepdims=True)
-            table |= dict(zip(spec.parent_cat_cols, (shares * total_1km.to_numpy()[:, None]).T))
+            # As the 1 km stage leaves them: the foreign groups add up to the foreign count.
+            parts, amount = [], total_1km.to_numpy()
+            for part in np.split(counts, [2], axis=1) if spec.name in HIERARCHICAL_TOPICS else [counts]:
+                parts.append(part / part.sum(axis=1, keepdims=True) * amount[:, None])
+                amount = parts[0][:, 1]
+            table |= dict(zip(spec.parent_cat_cols, np.hstack(parts).T))
         region = {"Land": 3, "Regierungsbezirk": 1, "Kreis": (pd.factorize(square)[0] >= 10) + 1}
         self._cells = pd.concat([cells, pd.DataFrame(extra | region, index=cells.index)], axis=1)
         self.parents = pd.DataFrame(table, index=km.index)
@@ -116,7 +121,8 @@ class SmallPipeline:
         cfg = SimpleNamespace(
             work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
-            topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [])
+            topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
+            two_level_topics=True)
         if denoise is not None:
             cfg.denoise = denoise
 
@@ -225,7 +231,7 @@ def test_number_of_processes_does_not_matter(learned_pipeline, monkeypatch):
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Recorded)  # the steps import it when they run
     monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "2")
     two = learned_pipeline.run(LEARN_FROM_ALL)
-    assert pools == [2, 2, 2]  # ages, topics8, extend
+    assert pools == [2, 2, 2, 2]  # ages, topics8 in two steps, extend
     for name in ("denoised", "ages", "topics8", "extend"):
         assert_bitwise_equal(two[name], one[name])
 
@@ -243,8 +249,8 @@ def test_ipf_gets_the_denoised_values_of_its_own_cells(pipeline, config, monkeyp
         monkeypatch.setattr(module, name, record)
 
     spy(ages_stage, "downscale_single_years")
-    spy(topics8, "downscale_topics_parallel")
-    spy(stages, "downscale_topics_parallel")
+    spy(topics8, "downscale_topics")
+    spy(stages, "downscale_topics")
     tables = request.getfixturevalue(pipeline).run(config, shuffle=True, orphans=True)
     assert tables["model"].coefficients.any() == (pipeline == "learned_pipeline")
     denoised = tables["denoised"].set_index("GITTER_ID_100m")

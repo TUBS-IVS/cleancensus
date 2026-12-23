@@ -84,7 +84,8 @@ def _in_config(tmp_path):
 def test_manifest_has_no_denoise_block_when_the_switch_is_off(tmp_path, monkeypatch):
     resolved = _manifest(tmp_path, monkeypatch, "[denoise]\nseed = 5\n", {"parameters": {"seed": 4}})
     assert set(resolved) == {
-        "version_tag", "topics", "derived_tenure", "mode", "ars_prefixes", "sanity", "stages"}
+        "version_tag", "topics", "derived_tenure", "two_level_topics", "consistency_report", "mode",
+        "ars_prefixes", "sanity", "stages"}
 
 
 def test_manifest_names_the_denoise_parameters(tmp_path, monkeypatch):
