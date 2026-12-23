@@ -178,8 +178,9 @@ Where the first step meets its column margins only approximately, the group marg
 rescaled to the harmonized foreign count of its cells (a remainder below 1e-9 is carried
 proportionally); both cases are logged.
 
-Orphan 100 m cells are imputed in the same order, and sanity check 1 tests both levels
-(Deutschland + Ausland = adjusted total, groups = Ausland). All other topics are untouched.
+Orphan 100 m cells are imputed in the same order. Both levels (Deutschland + Ausland = adjusted
+total, groups = Ausland) are tested by sanity check 1 for `Pers_StaatsangGruppen` when it is requested, and
+by the consistency report for `Geburtsland`. All other topics are untouched.
 `two_level_topics = false` restores the single six-column fit; the output is then identical
 to the former one.
 

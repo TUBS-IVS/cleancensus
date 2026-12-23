@@ -227,10 +227,11 @@ not hold are left out and counted in the log. A subset run checks the topics its
 | `checked`, `violations` | cells (or squares) compared, and those beyond a tolerance of 1e-5 plus 1e-6 relative |
 | `at_least_one`, `absolute_sum`, `maximum` | cells with a deviation of at least 1, and the sum and maximum of the deviations |
 
-Read it by `guaranteed` first. A `fail` on a guaranteed rule is a defect and is logged as a warning, one
-per topic and level. A `fail` with `guaranteed = false` is expected: the published tables disagree
-with each other (for example dwellings in cells without buildings), and the fitting does not
-resolve that. With `two_level_topics = false`, `foreign_subgroups` and `row_total` of `Geburtsland`
+Read it by `guaranteed` first. A guaranteed rule with `at_least_one` above 0 or status `error` is a defect and
+is logged as a warning, one per topic and level. A `fail` with smaller deviations only is not: they
+come from 32-bit numbers and from the fit, which meets column sums only approximately. A `fail` with
+`guaranteed = false` is expected: the published tables disagree with each other (for example
+dwellings in cells without buildings), and the fitting does not resolve that. With `two_level_topics = false`, `foreign_subgroups` and `row_total` of `Geburtsland`
 fail by design.
 
 ### Vacancy columns (when `derived_vacancy = true`)

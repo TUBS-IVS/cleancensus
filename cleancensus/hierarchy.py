@@ -78,6 +78,9 @@ def _prepare_group_margins(parent, child, groups, parent_id_col, child_parent_id
     * Margins that sum to a positive amount below ``_TINY_MARGIN`` are zeroed, and the
       children get the parent's shares times their own foreign count instead.
 
+    Parents without any group margin whose cells have foreign persons are only reported: the
+    groups of these cells become 0.
+
     Returns ``{topic: (child row mask, values)}`` for the second case.
     """
     parent_ids = parent[parent_id_col].astype(str).str.strip().to_numpy()
@@ -93,9 +96,15 @@ def _prepare_group_margins(parent, child, groups, parent_id_col, child_parent_id
         log.info("%s foreign groups: %d of %d parents rescaled to the foreign count of their cells, "
                  "%d carried proportionally (margins below %.0e)",
                  lower.name, int(drifted.sum()), len(sums), len(tiny), _TINY_MARGIN)
+        without = (sums == 0) & (wanted >= _TINY_MARGIN)
+        if without.any():
+            log.warning("%s foreign groups: %d of %d parents have no group margins, the %.1f foreign persons "
+                        "in their cells get groups of 0",
+                        lower.name, int(without.sum()), len(sums), wanted[without].sum())
         if drifted.any():
             factor = (wanted / sums)[drifted]
             rows = pd.Series(parent_ids).isin(factor.index).to_numpy()
+            parent[cols] = parent[cols].astype(float)  # 32-bit columns cannot hold the products
             parent.loc[rows, cols] = parent.loc[rows, cols].mul(
                 pd.Series(parent_ids[rows]).map(factor).to_numpy(), axis=0)
         if len(tiny):
