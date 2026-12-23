@@ -26,6 +26,10 @@ Insgesamt totals are absent from z22data.  Only columns whose names start with
 These totals are independent published statistics (NOT the sum of the category
 columns, which would be subject to disclosure-control perturbation).  They are
 required by the topics8/extend stage.
+
+DESTATIS_FINE_AGES: the table with eleven age groups, which z22data lacks as well.  It is
+read for 10 km and 1 km only and only on request (``fine_ages``), because its columns
+change the age fit (docs/METHOD.md, section 6).
 """
 from __future__ import annotations
 
@@ -303,6 +307,36 @@ DESTATIS_TOTALS_ONLY: dict[str, dict] = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# Fine age groups
+# ---------------------------------------------------------------------------
+
+# Not in DESTATIS_TABLES: no 100m table, and a missing archive is an error, not a warning.
+# "csv_names" holds base names, because the folder inside the archive is not known.
+# The CSV also has Insgesamt_Bevoelkerung. It is left out on purpose: ingest_totals.py would
+# let it vote on the population totals.
+DESTATIS_FINE_AGES: dict[str, dict] = {
+    "Alter_in_infrastrukturellen_Altersgruppen.zip": {
+        "csv_names": {
+            "10km": "Zensus2022_Alter_INFR_10km-Gitter.csv",
+            "1km":  "Zensus2022_Alter_INFR_1km-Gitter.csv",
+        },
+        "data_cols": [
+            "Unter3",
+            "a3bis5",
+            "a6bis9",
+            "a10bis15",
+            "a16bis18",
+            "a19bis24",
+            "a25bis39",
+            "a40bis59",
+            "a60bis66",
+            "a67bis74",
+            "a75undaelter",
+        ],
+    },
+}
+
 # Suppression marker used by Destatis in the CSVs (EN DASH U+2013)
 _SUPPRESSED = "–"
 
@@ -493,6 +527,50 @@ def read_destatis_totals_zip(zip_path: str | Path, level: str) -> "pd.DataFrame"
     return df
 
 
+def _member_named(zip_path: Path, basename: str) -> str:
+    """The one member of the ZIP with this file name, whatever folder it is in."""
+    with zipfile.ZipFile(zip_path) as z:
+        found = [m for m in z.namelist() if m.rsplit("/", 1)[-1] == basename]
+    if len(found) != 1:
+        raise ValueError(f"{zip_path} holds {f'{len(found)} files' if found else 'no file'} named {basename}")
+    return found[0]
+
+
+def read_fine_ages_zip(zip_path: str | Path, level: str) -> "pd.DataFrame":
+    """Read GITTER_ID and the eleven age groups of a level ("10km" or "1km").
+
+    Stricter than the readers above: a missing column and a value that is neither a number
+    nor a dash are errors, because the age fit must not run on a part of the table.
+    """
+    import pandas as pd
+
+    zip_path = Path(zip_path)
+    info = DESTATIS_FINE_AGES[zip_path.name]
+    csv_name, gid_col = info["csv_names"][level], f"GITTER_ID_{level}"
+    df = _read_csv_from_zip(zip_path, _member_named(zip_path, csv_name))
+    missing = [c for c in (gid_col, *info["data_cols"]) if c not in df.columns]
+    if missing:
+        raise ValueError(f"{csv_name} in {zip_path} has no column {', '.join(missing)} (it has {list(df.columns)})")
+    out = df[[gid_col]].copy()
+    for col in info["data_cols"]:
+        try:
+            out[build_col_name(col, csv_name)] = pd.to_numeric(df[col])
+        except ValueError as exc:
+            raise ValueError(f"{csv_name} in {zip_path}, column {col}: {exc}") from exc
+    return out
+
+
+def require_fine_ages(raw_dir: str | Path) -> None:
+    """Raise if the archive of the fine age groups is not in ``raw_dir``."""
+    for zip_name in DESTATIS_FINE_AGES:
+        path = Path(raw_dir) / zip_name
+        if not path.exists():
+            raise FileNotFoundError(
+                f"{path} not found. The age fit needs its eleven fine age groups at 10 km and 1 km. Get it with "
+                f"tools/download_raw_data.sh (from https://www.destatis.de/static/DE/zensus/gitterdaten/{zip_name}), "
+                f"or go without it with [harmonize] fine_age_groups = false")
+
+
 # ---------------------------------------------------------------------------
 # Multi-table merge
 # ---------------------------------------------------------------------------
@@ -511,6 +589,8 @@ def _read_any_zip(zip_path: Path, level: str):
     try:
         if zip_path.name in DESTATIS_TABLES:
             return read_destatis_zip(zip_path, level), None
+        if zip_path.name in DESTATIS_FINE_AGES:
+            return read_fine_ages_zip(zip_path, level), None
         return read_destatis_totals_zip(zip_path, level), None
     except Exception as exc:  # noqa: BLE001 - reported like the serial loop does
         return None, f"{exc}"
@@ -602,7 +682,7 @@ def _outer_join_on_key(frames: list, key: str) -> "pd.DataFrame | None":
 
 
 def merge_destatis_tables(
-    level: str, raw_dir: str | Path, max_workers: int | None = None
+    level: str, raw_dir: str | Path, max_workers: int | None = None, fine_ages: bool = False
 ) -> "pd.DataFrame | None":
     """Read all Destatis ZIPs for the given level and outer-merge on GITTER_ID.
 
@@ -620,6 +700,9 @@ def merge_destatis_tables(
     max_workers : int, optional
         Reader processes (default: cores - 2, at most 12 and at most one per ZIP).
         1 reads in-process.
+    fine_ages : bool
+        Also read the fine age groups (DESTATIS_FINE_AGES) at the levels they are used at.
+        Their columns come last. Unlike the other ZIPs, a missing or unreadable one raises.
 
     Returns
     -------
@@ -645,6 +728,10 @@ def merge_destatis_tables(
     frames: list[pd.DataFrame] = []
 
     all_zips = list(DESTATIS_TABLES) + list(DESTATIS_TOTALS_ONLY)
+    fine = [z for z, info in DESTATIS_FINE_AGES.items() if fine_ages and level in info["csv_names"]]
+    if fine:
+        require_fine_ages(raw_dir)
+        all_zips += fine
     present = [z for z in all_zips if (raw_dir / z).exists()]
     workers = (_read_workers(len(present)) if max_workers is None
                else max(1, min(int(max_workers), len(present))))
@@ -672,6 +759,8 @@ def merge_destatis_tables(
             else:
                 df, err = _read_any_zip(zip_path, level)
             if err is not None:
+                if zip_name in DESTATIS_FINE_AGES:
+                    raise ValueError(f"cannot read {zip_path} for level={level!r}: {err}")
                 log.warning(f"Failed to read {zip_name} for level={level!r}: {err}")
                 continue
 

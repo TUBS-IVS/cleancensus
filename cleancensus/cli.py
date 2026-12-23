@@ -128,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                 "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
                 "owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero,
                 "vacancy_gaps_from_households": cfg.vacancy_gaps_from_households,
+                "fine_age_groups": cfg.fine_age_groups,
                 "consistency_report": cfg.consistency_report,
                 "mode": cfg.mode,
                 "ars_prefixes": cfg.ars_prefixes,

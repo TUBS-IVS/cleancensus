@@ -70,6 +70,8 @@ class Config:
     owner_quote_dash_as_zero: bool = True
     # [harmonize] vacancy of cells without a rate: from dwellings and households; false: rate of the square.
     vacancy_gaps_from_households: bool = True
+    # [harmonize] ages: also fit to the eleven fine age groups at 10 km and 1 km; needs their archive.
+    fine_age_groups: bool = True
     # [run] write the consistency report at the end of sanity.
     consistency_report: bool = True
 
@@ -354,5 +356,6 @@ def load_config(path: str | Path) -> Config:
         full_weight_dwelling_types=bool(harmonize.get("full_weight_dwelling_types", True)),
         owner_quote_dash_as_zero=bool(harmonize.get("owner_quote_dash_as_zero", True)),
         vacancy_gaps_from_households=bool(harmonize.get("vacancy_gaps_from_households", True)),
+        fine_age_groups=bool(harmonize.get("fine_age_groups", True)),
         consistency_report=bool(run.get("consistency_report", True)),
     )

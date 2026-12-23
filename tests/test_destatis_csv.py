@@ -1,6 +1,14 @@
 """Tests for cleancensus.destatis_csv."""
 from __future__ import annotations
 
+import zipfile
+
+import pytest
+
+from cleancensus import destatis_csv
+from cleancensus.ages_stage import make_infr_bins
+from tests._bitwise import assert_bitwise_equal
+
 
 class TestConfigDesatisDir:
     def test_destatis_raw_dir_default(self, tmp_path):
@@ -555,3 +563,104 @@ class TestMergeIncludesTotalsOnly:
         assert "Insgesamt_Bevoelkerung_Familienstand_10km-Gitter" in df.columns
         # Category cols from totals-only ZIP NOT present
         assert "Ledig_Familienstand_10km-Gitter" not in df.columns
+
+
+# ---------------------------------------------------------------------------
+# The eleven fine age groups (10 km and 1 km only)
+# ---------------------------------------------------------------------------
+
+FINE_AGES_ZIP = "Alter_in_infrastrukturellen_Altersgruppen.zip"
+FINE_AGES_HEADER = ("GITTER_ID_{level};x_mp_{level};y_mp_{level};Insgesamt_Bevoelkerung;Unter3;a3bis5;a6bis9;a10bis15;"
+                    "a16bis18;a19bis24;a25bis39;a40bis59;a60bis66;a67bis74;a75undaelter")
+FINE_AGES_ROWS = ("ID_A;1;2;66;1;2;3;4;5;6;7;8;9;10;11", "ID_B;3;4;30;–;3;–;3;4;–;5;6;3;–;6")
+
+
+def write_fine_ages(directory, folder="", header=FINE_AGES_HEADER, rows=FINE_AGES_ROWS, extra=()):
+    """The archive of the fine age groups with one CSV per level, at the root or in ``folder``."""
+    with zipfile.ZipFile(directory / FINE_AGES_ZIP, "w") as z:
+        for level in ("10km", "1km", "100m"):
+            text = "\n".join([header.format(level=level), *rows]) + "\n"
+            z.writestr(f"{folder}Zensus2022_Alter_INFR_{level}-Gitter.csv", text.encode("utf-8"))
+        for name in extra:
+            z.writestr(name, "x")
+    return directory / FINE_AGES_ZIP
+
+
+class TestFineAges:
+    def test_registry_entry_stands_alone(self):
+        """In DESTATIS_TABLES it would be read at 100 m, and by tools that go through that dict."""
+        assert list(destatis_csv.DESTATIS_FINE_AGES) == [FINE_AGES_ZIP]
+        assert FINE_AGES_ZIP not in destatis_csv.DESTATIS_TABLES | destatis_csv.DESTATIS_TOTALS_ONLY
+        assert set(destatis_csv.DESTATIS_FINE_AGES[FINE_AGES_ZIP]["csv_names"]) == {"10km", "1km"}
+
+    @pytest.mark.parametrize("folder", ["", "Alter_in_infrastrukturellen_Altersgruppen/", "a/b/"])
+    @pytest.mark.parametrize("level", ["10km", "1km"])
+    def test_reads_the_columns_the_age_stage_expects(self, tmp_path, level, folder):
+        df = destatis_csv.read_fine_ages_zip(write_fine_ages(tmp_path, folder), level)
+        fine = list(make_infr_bins(level).cols_to_ranges)
+        assert list(df.columns) == [f"GITTER_ID_{level}", *fine]  # so not Insgesamt_Bevoelkerung
+        assert df[f"GITTER_ID_{level}"].tolist() == ["ID_A", "ID_B"]
+        assert df[fine].iloc[0].tolist() == list(range(1, 12))
+        assert df[fine].iloc[1].fillna(-1).tolist() == [-1, 3, -1, 3, 4, -1, 5, 6, 3, -1, 6]
+
+    def test_none_or_several_matching_members_are_refused(self, tmp_path):
+        name = "Zensus2022_Alter_INFR_1km-Gitter.csv"
+        path = write_fine_ages(tmp_path, extra=[f"old/{name}"])
+        with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*2 files.*{name}"):
+            destatis_csv.read_fine_ages_zip(path, "1km")
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr(f"x{name}", "x")
+        with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*no file.*{name}"):
+            destatis_csv.read_fine_ages_zip(path, "1km")
+
+    def test_missing_column_or_text_instead_of_a_number_is_refused(self, tmp_path):
+        path = write_fine_ages(tmp_path, header=FINE_AGES_HEADER.replace("a16bis18", "a16bis19"))
+        with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*a16bis18"):
+            destatis_csv.read_fine_ages_zip(path, "1km")
+        path = write_fine_ages(tmp_path, rows=["ID_A;1;2;66;1;2;3;4;x5;6;7;8;9;10;11"])
+        with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*x5"):
+            destatis_csv.read_fine_ages_zip(path, "1km")
+
+
+class TestMergeWithFineAges:
+    @pytest.fixture
+    def raw_dir(self, tmp_path):
+        for level in ("10km", "1km", "100m"):
+            rows = "ID_A;1;2;200;80;60;60\nID_C;5;6;30;10;10;10\n"
+            head = (f"GITTER_ID_{level};x_mp_{level};y_mp_{level};Insgesamt_Bevoelkerung;Roemisch_katholisch;"
+                    "Evangelisch;Sonstige_keine_ohneAngabe\n")
+            with zipfile.ZipFile(tmp_path / "Religion.zip", "a") as z:
+                z.writestr(f"Zensus2022_Religion_{level}-Gitter.csv", head + rows)
+        return tmp_path
+
+    @pytest.mark.parametrize("workers", [1, 2])
+    @pytest.mark.parametrize("level", ["10km", "1km"])
+    def test_the_fine_age_groups_come_last(self, raw_dir, level, workers):
+        before = destatis_csv.merge_destatis_tables(level, raw_dir, max_workers=workers)
+        write_fine_ages(raw_dir)
+        fine = list(make_infr_bins(level).cols_to_ranges)
+        off = destatis_csv.merge_destatis_tables(level, raw_dir, max_workers=workers, fine_ages=False)
+        assert_bitwise_equal(off, before)
+        on = destatis_csv.merge_destatis_tables(level, raw_dir, max_workers=workers, fine_ages=True)
+        assert list(on.columns) == [*before.columns, *fine]
+        by_id = on.set_index(f"GITTER_ID_{level}")
+        assert by_id.loc["ID_A", fine].tolist() == list(range(1, 12))
+        assert by_id.loc["ID_C", fine].isna().all()
+
+    def test_nothing_extra_at_100m(self, raw_dir):
+        write_fine_ages(raw_dir)
+        off, on = (destatis_csv.merge_destatis_tables("100m", raw_dir, max_workers=1, fine_ages=f)
+                   for f in (False, True))
+        assert_bitwise_equal(on, off)
+
+    @pytest.mark.parametrize("workers", [1, 2])
+    def test_missing_or_unreadable_archive_raises_only_with_the_switch(self, raw_dir, workers):
+        def merge(fine_ages):
+            return destatis_csv.merge_destatis_tables("1km", raw_dir, max_workers=workers, fine_ages=fine_ages)
+
+        with pytest.raises(FileNotFoundError, match=FINE_AGES_ZIP):
+            merge(True)
+        (raw_dir / FINE_AGES_ZIP).write_bytes(b"<html>not found</html>")
+        with pytest.raises(ValueError, match=FINE_AGES_ZIP):
+            merge(True)
+        assert len(merge(False)) == 2

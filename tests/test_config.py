@@ -505,6 +505,15 @@ def test_vacancy_gaps_from_households_default_on_and_switch(tmp_path):
     assert cfg.vacancy_gaps_from_households is False
 
 
+def test_fine_age_groups_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).fine_age_groups is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        fine_age_groups = false
+    """))
+    assert cfg.fine_age_groups is False
+
+
 def test_consistency_report_default_on_and_switch(tmp_path):
     assert load_config(_write(tmp_path, "")).consistency_report is True
     cfg = load_config(_write(tmp_path, """
