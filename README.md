@@ -115,7 +115,7 @@ Six attributes computed end-to-end by the pipeline, shown for the **Braunschweig
   </tr>
 </table>
 
-*Every panel is derived or harmonized end-to-end: gender split from GENESIS per-Gemeinde shares, senior-household status (Seniorenstatus), dwelling-type distribution (Wohnung_Gebaeudetyp_Groesse), tenure (Eigentuemerquote), vacancy (Leerstandsquote) and mean household size — all from the harmonized 100 m grid, on fixed reproducible colour scales. Any region: `python tools/make_attribute_gallery.py --window-ars <ARS5>` (default: 03101 = Braunschweig).*
+*Every panel is derived or harmonized end-to-end: gender split from GENESIS per-Gemeinde shares, senior-household status (Seniorenstatus), dwelling-type distribution (Wohnung_Gebaeudetyp_Groesse), tenure (Eigentuemerquote), vacancy (Leerstandsquote) and mean household size — all from the harmonized 100 m grid, on fixed reproducible colour scales. The vacancy panel shows the published rates of the single cells; cells whose rate is suppressed stay empty, like cells without dwellings. Any region: `python tools/make_attribute_gallery.py --window-ars <ARS5>` (default: 03101 = Braunschweig).*
 
 ### Regional variation across Germany
 
