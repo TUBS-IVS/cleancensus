@@ -135,7 +135,9 @@ to the output files and leave the file times as they are.
 
 **Subset runs** (`[scope] mode = "subset"`) use the 100 m tables a national run has left in
 `data/work_denoise/` and cannot rebuild them: if these are missing or outdated, or `--force` covers
-`topics8_100m`, the run is refused.
+`topics8_100m`, the run is refused. National and subset runs of one version tag need equal
+`[denoise]` values, because with `derived_tenure` a subset run rewrites the owner and renter columns of
+their shared 1 km file.
 
 **`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
 made with other values. `--from sanity` is always allowed: it leaves the output files alone and writes

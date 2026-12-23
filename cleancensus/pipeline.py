@@ -298,8 +298,9 @@ def _run_extend_100m(cfg: Config):
         run_stage_b(cfg)
         return
     from cleancensus.denoise_stage import keep_with_outputs, kept_files
-    for old in kept_files(cfg):
-        old.unlink(missing_ok=True)
+    # Only the report goes: it is copied last, so without it the output counts as unfinished.
+    # The model may be the input of this very run (``model_path``); it is replaced atomically.
+    kept_files(cfg)[1].unlink(missing_ok=True)
     run_stage_b(cfg)
     keep_with_outputs(cfg)
 

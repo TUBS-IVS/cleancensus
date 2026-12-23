@@ -362,12 +362,30 @@ def test_output_without_its_model_or_report_is_not_finished(tmp_path, run, monke
         patch.setattr(denoise_stage, "keep_with_outputs", full_disk)
         with pytest.raises(OSError):
             run(cfg)
-    assert _made_with(cfg.out_100) == {2.5} and not list(cfg.outputs_dir.glob("denoise_*"))
+    # the old model stays until it is replaced; without the report the output is unfinished
+    assert _made_with(cfg.out_100) == {2.5} and not list(cfg.outputs_dir.glob("denoise_report_*"))
     assert run(cfg) == [*FINAL]
     assert manifest_block(cfg)["noise_sd"] == 2.5
     for name in (names.denoise_model("a_dn"), names.denoise_report("a_dn")):
         (cfg.outputs_dir / name).unlink()
         assert run(cfg) == [*FINAL] and run(cfg) == []
+
+
+def test_failed_extend_keeps_the_model_that_model_path_names(tmp_path, run, monkeypatch):
+    first = _run_config(tmp_path)
+    run(first)
+    model = first.outputs_dir / names.denoise_model("a_dn")
+    report = first.outputs_dir / names.denoise_report("a_dn")
+    old = model.read_bytes()
+    cfg = _run_config(tmp_path, model_path=f'"{model.as_posix()}"')
+
+    def broken(cfg):
+        raise OSError("stage failed")
+    monkeypatch.setattr("cleancensus.stages.run_stage_b", broken)
+    with pytest.raises(OSError, match="stage failed"):
+        pipeline._run_extend_100m(cfg)
+    assert model.read_bytes() == old and not report.exists()
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_100m"] == "run"
 
 
 def test_national_and_subset_output_of_a_tag_keep_their_own_report(tmp_path, run):
