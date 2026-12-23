@@ -30,6 +30,10 @@ Dates are the date the run was validated or the version was released.
   counts of the vacancy stage and stops if the file has none. The old formula counted suppressed
   rates as 0 (3.1 % nationally instead of 4.3 %). `--parquet` selects the output file. The
   images are not redrawn yet.
+- **Equivalence gate:** `tools/equivalence_zgb.py` now fails when values are missing in only one
+  file, when a reference column is absent or no longer numeric, when there is nothing to compare,
+  and when the 100 m IDs differ by row. Before, these cases ended with PASS. The documented flag
+  `--cols-from-ref` never existed and is removed from the usage text.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
