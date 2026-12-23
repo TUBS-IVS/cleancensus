@@ -52,7 +52,7 @@ class Config:
     config_path: Path = field(compare=False)
     # [data] RegioStaR reference — override the BBSR Gebietsstand 31.12.2022 default.
     # Default is the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 workbook in
-    # data/raw/regiostar/. Fall back to the BMDV Gebietsstand2020 file if absent.
+    # data/raw/regiostar/. The stage stops if it is absent.
     regiostar_ref: Path | None = field(default=None, compare=False)
     regiostar_sheet: str = field(default="", compare=False)
     # [data] external reference file paths for the gemeinde and gender stages.
