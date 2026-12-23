@@ -61,6 +61,16 @@ def test_both_extend_stages_store_their_settings(tmp_path, switch):
     assert stages.extend_fit(cfg) == stages.read_fit(cfg.out_1) == stages.read_fit(cfg.out_100) == expected
 
 
+@pytest.mark.parametrize("fine", ["true", "false"])
+def test_the_switch_of_the_ages_is_stored_only_if_the_ages_are_computed(tmp_path, fine):
+    def fit(ages):
+        return stages.extend_fit(_cfg(
+            tmp_path, f"[harmonize]\nfine_age_groups = {fine}\n[stages]\nages = {ages}\n"))
+
+    assert "fine_age_groups" not in fit("false")
+    assert fit("true") == {**fit("false"), "fine_age_groups": fine == "true"}
+
+
 def test_subset_file_stores_its_settings(tmp_path, monkeypatch):
     cfg, _ = _run_extend(tmp_path, monkeypatch, _frame(CELLS).assign(Kreis=1), SUBSET)
     assert stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")) == stages.extend_fit(cfg)

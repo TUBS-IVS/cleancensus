@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from cleancensus import names, pipeline
+from cleancensus.ages_stage import make_infr_bins
 from cleancensus.config import load_config, PRODUCER_STAGES
 from cleancensus.denoise_stage import manifest_block
 from cleancensus.harmonization import build_topic_specs_for_level
@@ -149,7 +150,8 @@ def run(monkeypatch):
     """``run(cfg, die_in=None, raw=1, **plan options)`` gives the names of the stages that ran.
 
     Every file holds the noise_sd values (``_made_with``) and the versions of the raw data
-    (``_raw``) that went into it, and is one second newer than the one written before.
+    (``_raw``) that went into it, and is one second newer than the one written before. All
+    hold the same ages, with the fine age groups at 10 km and 1 km.
     ``die_in``: this stage fails; with ``others_finish`` all stages not behind it still run.
     """
     clock = itertools.count(1_000_000)
@@ -164,8 +166,10 @@ def run(monkeypatch):
         noise = set().union(*map(_made_with, sources)) | ({cfg.denoise.noise_sd} if name == "denoise" else set())
         raw = set().union(*map(_raw, sources)) | ({run.raw} if name == "merge" else set())
         for path in _files(name, cfg):
+            fine = [c for level in ("10km", "1km") if f"_{level}" in path.name for c in make_infr_bins(level).cols_to_ranges]
             put(path, pd.DataFrame({"made_with": [sorted(noise)], "raw": [sorted(raw)],
-                                    "M_AGE_0_9_agg": [1], "RegioStaR2": [1]}),
+                                    "M_AGE_0_9_agg": [1], "RegioStaR2": [1], "GITTER_ID_1km": ["a"],
+                                    "AGE_16": [1.0], "AGE_17": [1.0], **dict.fromkeys(fine, 1.0)}),
                 extend_fit(cfg) if name.startswith("extend") else None)
         if name == "denoise":
             (cfg.work_dir / "09_denoise_model.npz").write_text(str(cfg.denoise.noise_sd))
@@ -421,7 +425,8 @@ def _put_births(cfg, level, *, two_level, foreign=20.0, name=None):
 
 
 def _birth_config(tmp_path, two_level, *, topics8=True, extra=""):
-    return _cfg(tmp_path, f"[harmonize]\ntwo_level_topics = {str(two_level).lower()}\n"
+    """Without the fine age groups: the tables of ``_put_births`` hold no ages."""
+    return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = false\ntwo_level_topics = {str(two_level).lower()}\n"
                           f"[stages]\ntopics8 = {str(topics8).lower()}\naggs = true\n{extra}\n")
 
 

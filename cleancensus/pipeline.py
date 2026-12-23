@@ -55,6 +55,7 @@ import os
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Callable
 
@@ -487,30 +488,20 @@ def _birth_fit_mismatch(path: Path, level: str, two_level: bool) -> bool:
     return sums[spec.child_cat_cols].sum() > 1.001 * sums[total]
 
 
-# The stages whose work file carries Geburtsland into the output. Each one reads the file of the
-# one before it, also when that stage is switched off.
-_BIRTH_STAGES = (("topics8_1km", "1km"), ("topics8_100m", "100m"), ("aggs", "100m"), ("regiostar", "100m"))
-
-
 def _switch_on(stages, actions: dict[str, str]) -> str:
     """The part of a hint that names the switched-off stages among those to run, or nothing."""
     off = dict.fromkeys(n.split("_")[0] for n in stages if actions.get(n) == "skip-disabled")
     return f"with {', '.join(f'{key} = true' for key in off)} in [stages] and " if off else "with "
 
 
-def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
-    """Refuse a run that would build on country-of-birth values of the other fit."""
-    chain = [name for name, _ in _BIRTH_STAGES]
+def _first_old_table(cfg: Config, actions: dict[str, str], source: dict[str, str | None],
+                     is_old: Callable[[str], object]) -> tuple[str, str] | None:
+    """The first stage whose cached work file is of the other fit and in use, and how to repeat it.
 
-    def path_of(i: int) -> Path:
-        name, level = _BIRTH_STAGES[i]
-        return names.resolve(cfg.work_dir, names.work(name.split("_")[0], level))
-
-    def is_old(i: int) -> bool:
-        path = path_of(i)
-        return path.exists() and _birth_fit_mismatch(path, _BIRTH_STAGES[i][1], cfg.two_level_topics)
-
-    for i, stage in enumerate(chain):
+    ``source``: the stages whose work files carry the values, in registry order, and the stage each
+    one takes them from, also when that stage is switched off.
+    """
+    for stage in source:
         action = actions.get(stage)
         if action == "skip-cached":
             used = any(a == "run" and name != "sanity" and stage in _ANCESTORS.get(name, ())
@@ -518,27 +509,141 @@ def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
         elif action == "skip-disabled" or (
                 # A subset run of topics8_100m writes a file of its own; aggs reads the national one.
                 stage == "topics8_100m" and action == "run" and cfg.mode == "subset"):
-            used = actions.get(chain[i + 1]) == "run" if i + 1 < len(chain) else False
+            used = any(actions.get(reader) == "run" for reader, read in source.items() if read == stage)
         else:
             used = False
-        if not used or not is_old(i):
+        if not used or not is_old(stage):
             continue
         # Repeating this stage helps only if the file it reads is there and of the right fit.
-        first = i
-        while first and (not path_of(first - 1).exists() or is_old(first - 1)):
-            first -= 1
+        repeat = [stage]
+        while (before := source[repeat[0]]) and (
+                not all(f.exists() for f in _outputs(before, cfg)) or is_old(before)):
+            repeat.insert(0, before)
         # Start there, or before it at the first stage whose own file is still to be written.
-        start = next(n for n in STAGE_NAMES if n == chain[first] or actions.get(n) == "run")
+        start = next(n for n in STAGE_NAMES if n == repeat[0] or actions.get(n) == "run")
         national = cfg.mode == "subset" and STAGE_NAMES.index(start) <= STAGE_NAMES.index("topics8_100m")
+        return stage, (f"{_switch_on(repeat, actions)}--from {start.split('_')[0]} --force"
+                       f"{' and a config with mode = "national"' if national else ''}")
+    return None
+
+
+# The stages whose work files carry Geburtsland into the output, and whose file each one reads.
+_BIRTH_SOURCE = {"topics8_1km": None, "topics8_100m": "topics8_1km", "aggs": "topics8_100m", "regiostar": "aggs"}
+
+
+def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on country-of-birth values of the other fit."""
+    def is_old(stage: str) -> bool:
+        path, = _outputs(stage, cfg)
+        level = "1km" if stage == "topics8_1km" else "100m"
+        return path.exists() and _birth_fit_mismatch(path, level, cfg.two_level_topics)
+
+    found = _first_old_table(cfg, actions, _BIRTH_SOURCE, is_old)
+    if found:
+        stage, repeat = found
         two_level = cfg.two_level_topics
         fits = {True: "fitted in two steps (Deutschland/Ausland first, then the foreign groups)",
                 False: "of the former fit (all six columns side by side)"}
         raise ValueError(
-            f"{path_of(i)} holds country-of-birth values {fits[not two_level]}, but the config asks for values "
-            f"{fits[two_level]}. Compute them again {_switch_on(chain[first:i + 1], actions)}"
-            f"--from {'topics8' if start.startswith('topics8') else start} --force"
-            f"{' and a config with mode = "national"' if national else ''}, or, if all cached tables are of that "
+            f"{_outputs(stage, cfg)[0]} holds country-of-birth values {fits[not two_level]}, but the config asks for "
+            f"values {fits[two_level]}. Compute them again {repeat}, or, if all cached tables are of that "
             f"fit, keep them with [harmonize] two_level_topics = {str(not two_level).lower()}")
+
+
+# The same for the ages. The merged and total tables carry the published classes of the fit.
+_AGE_SOURCE = {"merge": None, "totals": "merge", "ages_1km": "totals", "ages_100m": "ages_1km",
+               "gemeinde": "ages_100m", "gender": "gemeinde", "topics8_1km": "ages_1km",
+               "topics8_100m": "gender", "aggs": "topics8_100m", "regiostar": "aggs"}
+_MAX_MOVED = 0.01  # rounding moves nobody, the other fit about 9 % of the 16- and 17-year-olds
+
+
+def _columns_of(path: Path) -> list[str]:
+    import pyarrow.parquet as pq
+
+    from cleancensus.stages import load_frame
+
+    with _naming(path):
+        # the 10 km and 1 km ages can be notebook-era pickles
+        return list(pq.read_schema(path).names if path.suffix == ".parquet" else load_frame(path).columns)
+
+
+def _teens_per_square(path: Path):
+    """Persons of 16 and 17 years per 1 km square, None if the table has no such columns."""
+    import pandas as pd
+
+    from cleancensus.stages import load_frame
+
+    columns = ["GITTER_ID_1km", "AGE_16", "AGE_17"]
+    if not set(columns) <= set(_columns_of(path)):
+        log.warning("%s has no complete columns %s, its fit is not checked", path, ", ".join(columns))
+        return None
+    with _naming(path):
+        table = pd.read_parquet(path, columns=columns) if path.suffix == ".parquet" else load_frame(path)
+    persons = table.groupby("GITTER_ID_1km")[["AGE_16", "AGE_17"]].sum().sum(axis=1)
+    return persons.groupby(persons.index.astype(str).str.strip()).sum()
+
+
+def _moved_teens(cells, squares) -> float:
+    """Share of the 16- and 17-year-olds who live in another 1 km square in ``cells`` than in ``squares``."""
+    import pandas as pd
+
+    both = pd.concat([cells, squares], axis=1, join="inner").to_numpy()
+    if not len(both):
+        return 1.0  # tables of different areas
+    moved, persons = abs(both[:, 0] - both[:, 1]).sum() / 2, both[:, 1].sum()
+    return moved / persons if persons else float(moved > 0)
+
+
+def _check_age_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on ages of the other fit: with or without the fine age groups.
+
+    The 10 km and 1 km tables show their fit by their columns. The 100 m tables have no such columns.
+    They belong to the 1 km age table if the persons of each square have the same ages in both.
+    """
+    from cleancensus.ages_stage import fine_age_mismatch
+
+    @cache
+    def teens(path: Path):
+        return _teens_per_square(path)
+
+    @cache
+    def mismatch(stage: str) -> tuple[Path, str, bool] | None:
+        """The table that is not of the wanted fit, the reason, and whether the other value of the switch fits it."""
+        levels = _LEVELS_WRITTEN.get(stage, ("100m",))
+        if levels != ("100m",):
+            for level, path in zip(levels, _outputs(stage, cfg)):
+                found = level != "100m" and path.exists() and fine_age_mismatch(
+                    _columns_of(path), level, cfg.fine_age_groups)
+                if found:
+                    return path, *found
+            return None
+
+        path, = _outputs(stage, cfg)
+        squares = names.resolve(cfg.work_dir, names.work("ages", "1km"))
+        if not path.exists() or teens(path) is None:
+            return None
+        if actions.get("ages_1km") == "run":
+            return path, f"is cached, but the 1 km ages it belongs to ({squares}) are to be computed in this run", False
+        if not squares.exists():
+            return path, f"cannot be checked, because the 1 km ages it belongs to are missing ({squares})", False
+        coarse = mismatch("ages_1km")
+        if coarse:
+            return path, f"belongs to {coarse[0]}, which {coarse[1]}", coarse[2]
+        moved = 0.0 if teens(squares) is None else _moved_teens(teens(path), teens(squares))
+        if moved > _MAX_MOVED:
+            return path, (f"holds other ages than {squares}: {100 * moved:.1f} % of the 16- and 17-year-olds "
+                          f"live in another square"), True
+        return None
+
+    found = _first_old_table(cfg, actions, _AGE_SOURCE, mismatch)
+    if found:
+        stage, repeat = found
+        path, reason, other_fit = mismatch(stage)
+        fits = {True: "with the fine age groups", False: "without the fine age groups"}
+        keep = (f", or, if all cached tables are of the fit {fits[not cfg.fine_age_groups]}, keep them with "
+                f"[harmonize] fine_age_groups = {str(not cfg.fine_age_groups).lower()}") if other_fit else ""
+        raise ValueError(f"{path} {reason}. The config asks for ages fitted {fits[cfg.fine_age_groups]}. "
+                         f"Compute them again {repeat}{keep}")
 
 
 def _extend_fit(cfg: Config) -> dict:
@@ -665,6 +770,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
+    _check_age_fit(cfg, actions)
     _check_birth_fit(cfg, actions)
     _check_output_fit(cfg, actions, force)
     return out

@@ -23,7 +23,8 @@ from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100
                                 RENT_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
 from tests._bitwise import assert_bitwise_equal
-from tests._synthetic_census import FIVE_CLASS_COLUMNS, SIZE_COLUMNS, TEN_YEAR_COLUMNS, make_census
+from tests._synthetic_census import (FIVE_CLASS_COLUMNS, FINE_AGE_COLUMNS_1KM, SIZE_COLUMNS, TEN_YEAR_COLUMNS,
+                                     make_census)
 
 ON = DenoiseConfig(enabled=True)
 LEARN_FROM_ALL = DenoiseConfig(enabled=True, learn_share=1.0)
@@ -70,7 +71,7 @@ class SmallPipeline:
         population = km["Einwohner_Bevoelkerungszahl_1km-Gitter"]
         ages = km[[c.replace("_100m-", "_1km-") for c in TEN_YEAR_COLUMNS]].fillna(0).to_numpy() + 1
         ages = ages[:, np.minimum(np.arange(101) // 10, 8)]
-        table = {"POP_TOTAL_1km_adj": population, "has_no_children": False}
+        table = {"POP_TOTAL_1km_adj": population, "has_no_children": False, **km[FINE_AGE_COLUMNS_1KM].fillna(0)}
         table |= dict(zip(AGE_COLS, (ages / ages.sum(axis=1, keepdims=True) * population.to_numpy()[:, None]).T))
 
         for spec in SPECS:
@@ -122,7 +123,7 @@ class SmallPipeline:
             work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
-            two_level_topics=True, full_weight_dwelling_types=True)
+            two_level_topics=True, full_weight_dwelling_types=True, fine_age_groups=True, stages={"ages": True})
         if denoise is not None:
             cfg.denoise = denoise
 
@@ -182,6 +183,12 @@ def learned_pipeline(tmp_path_factory):
 
 def test_switched_off_is_bitwise_identical(small_pipeline):        # ages, topics8, extend on a small fixture
     assert_bitwise_equal(small_pipeline(denoise=None), small_pipeline(denoise=DenoiseConfig()))
+
+
+def test_only_the_1km_table_carries_the_fine_age_groups(small_pipeline):
+    out, parents = small_pipeline(denoise=None)
+    assert ages_stage.fine_age_mismatch(parents.columns, "1km", True) is None
+    assert ages_stage.fine_age_mismatch(out.columns, "100m", False) is None
 
 
 def test_margins_still_hold(small_pipeline):

@@ -33,9 +33,14 @@ FIT_KEY = b"cleancensus_fit"
 
 
 def extend_fit(cfg) -> dict:
-    """The settings that change the values of the extend stages, as stored in the output files."""
-    return {"two_level_topics": cfg.two_level_topics,
-            "full_weight_dwelling_types": cfg.full_weight_dwelling_types}
+    """The settings that change the values of the extend stages, as stored in the output files.
+
+    With the stage ``ages`` off the ages come from prepared inputs, and the config does not know
+    how those were fitted. Then ``fine_age_groups`` is left out.
+    """
+    fit = {"two_level_topics": cfg.two_level_topics,
+           "full_weight_dwelling_types": cfg.full_weight_dwelling_types}
+    return fit | ({"fine_age_groups": cfg.fine_age_groups} if cfg.stages.get("ages", False) else {})
 
 
 def read_fit(path) -> dict:
