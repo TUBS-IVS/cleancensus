@@ -43,7 +43,8 @@ Dates are the date the run was validated or the version was released.
   `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. If
   the file exists, the stage uses it unchanged. The fallback requires exactly one
   "Deutschland" count column and one valid count per age 0–100. Otherwise it stops with
-  an error that names the age. `tools/verify_raw_data.py` runs the same check.
+  an error that names the age. `tools/verify_raw_data.py` runs the same check. The stage no
+  longer looks for the file on the network drive `T:`.
 - **Review round 1 fixes (PR #5):** `--from` windows match `main` again; worker pools
   honour cgroup CPU quotas, and `CLEANCENSUS_MAX_WORKERS` is a per-pool limit; a stage
   that fails with a large exception no longer blocks the scheduler; `merge` keeps the

@@ -767,11 +767,6 @@ def _load_nat(cfg) -> pd.Series:
         work.parent / "raw" / "national_age_vector.csv",
         work.parent.parent / "raw" / "national_age_vector.csv",
     ]
-    # Also support T: path as last resort (dev only)
-    t_path = r"T:\petre\UCFL\Synthetic Population\Zensus\raw\national_age_vector.csv"
-    import os
-    if os.path.exists(t_path):
-        candidates.append(t_path)
     for p in candidates:
         from pathlib import Path
         pp = Path(p)

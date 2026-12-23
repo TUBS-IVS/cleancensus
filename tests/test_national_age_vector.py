@@ -9,6 +9,7 @@ between the two never changes a result.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -108,6 +109,20 @@ def test_supplied_csv_is_kept(setup):
     got = ages_stage._load_nat(cfg)
 
     assert got.tolist() == [float(x) for x in supplied]
+
+
+def test_only_the_data_root_is_searched(setup, tmp_path, monkeypatch):
+    """A file elsewhere, such as on a network drive, must not decide where the counts come from."""
+    cfg, _, _ = setup
+    looked_at = []
+    for owner in (os.path, Path):
+        exists = owner.exists
+        monkeypatch.setattr(owner, "exists", lambda p, exists=exists: looked_at.append(Path(p)) or exists(p))
+
+    ages_stage._load_nat(cfg)
+
+    assert looked_at
+    assert [p for p in looked_at if not p.is_relative_to(tmp_path)] == []
 
 
 def test_fallback_is_announced(setup):
