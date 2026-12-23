@@ -300,3 +300,177 @@ universes (42.5 M vs 41.2 M); they must never be mixed as anchors for each other
 
 **Invariant:** within each universe, all topics sharing that universe have identical
 `*_adj` totals per cell.
+
+---
+
+## 7. Denoising of the 100 m cells (optional, `[denoise]`)
+
+**Goal:** the published Zensus 2022 grid counts carry a small random shift (statistical
+disclosure control). In a 100 m cell the age, household-size and household-total tables
+(21 fields in all, the *targets*) are therefore noisy, and the IPF steps above would fit the
+noise. With `[denoise] enabled` the stage `denoise` (after `merge`) replaces these values by
+an estimate that uses everything else the cells publish. Switched off, nothing changes.
+Keys: [CONFIG.md](CONFIG.md#denoise).
+
+**Noise model.** A published count is the true count plus a shift, and 1 and 2 are never published.
+A true 0 stays 0; a true 1 or 2 is published as 3 (probability 1/3 and 2/3) or as 0. From a true 3 on
+the published values are 0, 3, 4, … at most `max_shift` away. The mean shift is 0 and the noise
+variance is `σ² = sd² + 1/12`:
+
+- From a true `3 + max_shift` on (7 with the defaults) no shift leads to 1 or 2. The shift is
+  `round(N(0, sd))`, clipped to `±max_shift`; with the defaults the clipping lowers the variance by
+  less than 1 %.
+- Below that, the shifts `k` that lead to 1 or 2 are left out. The others have probabilities
+  proportional to `exp(a·k + b·k²)`, with `a` and `b` such that the mean is 0 and the variance `σ²`.
+  Of all distributions that meet these two conditions, this one assumes the least (largest entropy).
+  With the defaults a true 3 is published as 0 in 14.7 %, as 3 in 51.1 % and as 4 in 25.5 % of the
+  cases, a true 4 as 0 in 4.6 %.
+
+The evidence for the mean shift of 0 is the sum of the classes: in cells with a published total of 20
+to 40 the published classes add up to 0.09 less than the population (both age tables, 732,861 cells)
+and 0.18 less than the household total (household sizes, 349,127 cells), as unbiased noise gives
+for cells chosen by their published total, while the sums would be above the total if a true 3 or 4
+never became 0. The shares for true counts from 3 on are calculated from these assumptions; they are not
+official figures.
+
+For published values 0..8 the table `P(published | true)` is exact (true values 0..24); from 9 on the
+noise is taken as normal. `sd` and `max_shift` are config keys; which values are possible is in
+[CONFIG.md](CONFIG.md#denoise).
+
+**1. Local profile.** For a cell with population `n` and a count field `k`, the expected count is
+`n · s_k`, where `s_k` is the share per inhabitant in the *rest* of the cell's km square (the km
+value minus the cell's own published value), shrunk towards the rest of the 3×3 km area
+(weight 60 inhabitants) and that towards the national share (weight 300 inhabitants). The
+rest is floored at 0, because the km values carry noise of their own.
+
+**2. Features.** All count fields enter as `z = (own − expected) / sqrt(σ² + expected)`.
+Further inputs: the published averages minus those of the km square (clipped at ±60) with
+a missing flag, `log n`, `log(1 + population of the km square)`, 30 × the profile of the
+targets, and a constant. The published mean age and mean household size are never inputs,
+because the result is compared with them (see *Acceptance*). A target is never an input of its own regression.
+
+**3. Regressions.** One ridge regression per target and per size class of the cell's
+population (lower edges 3, 5, 7, 10, 14, 20, 30, 45, 70, 110, 200), ridge weight
+`20 + 0.002 · cells`. Fields that count the same group as the target are barred as inputs (see
+*Shared groups* below), and in small classes the ten-year and the five-class age table bar each
+other. The prediction is
+`ŷ = max(expected + sqrt(σ² + expected) · z·β, 0)`. The regressions are learned on the cells
+of a random share `learn_share` of the km squares (one random number per square, in the
+order of the sorted IDs, so the draw does not depend on row order or on excluded cells).
+
+**Shared groups** (`shared_groups`, `same_group`). Two fields that count the same group carry the
+same altered number, so one would hand the other its noise.
+
+- *What is compared.* Households, families, buildings and dwellings can be the same group (one
+  family in one dwelling in one building) and are compared with each other. Persons are compared
+  only with persons.
+- *Which cells.* Learning cells with at least 30 inhabitants in which both published values are at
+  least 8. At least 300 of them are needed.
+- *Chance.* Equal values also occur by chance, and more often than values that differ by one,
+  because the differences of two counts peak at 0. The height of this peak is derived from how often
+  the values differ by one and by two.
+- *Decision.* A field is barred if the share of cells with the same group is at least 5 % and at
+  least three standard errors.
+- *One further step.* A household target also loses every field that passes the same test with one
+  of its barred fields, because that field can carry the noise too. This is not repeated, and it
+  does not apply to age targets.
+
+The share, with `m` the smaller of both values and `d` their absolute difference:
+
+| Symbol | Meaning |
+|---|---|
+| `n0` | cells with `d = 0` and `m ≥ 9` |
+| `n1` | half of the cells with `d = 1`, those with `m = 8` counted half |
+| `n2` | half of the cells with `d = 2` |
+| `c` | `(n1 / n2)^(1/3)`, at least 1 and at most `K0 / K1`; without cells with `d = 2` it is `K0 / K1` |
+| `D` | all cells, without those with `d = 0` and `m = 8` and half of those with `d = 1` and `m = 8` |
+
+`share = (n0 − c · n1) / D`, standard error `sqrt(n0 + c² · n1 / 2) / D`.
+
+`c · n1` is the number of equal values to expect by chance: for a peak of normal shape `ln(p0 / p1)`
+is a third of `ln(p1 / p2)`. `K0` and `K1` are the probabilities that two independent shifts of the
+noise model differ by 0 and by +1; with the default noise `K0 / K1` is 1.133. The cells with `m = 8`
+are treated separately because equal pairs start at the mean 8, but pairs that differ by one only at
+8.5. Where counts get rare quickly, this alone would look like a shared group.
+
+Which fields are barred depends on the learning sample. The list is stored in the model (`excluded`)
+and in the report (`excluded_pairs`).
+
+**4. Error variance.** Per size class and target, `e = max(Σ((ŷ − p)² − σ²(1 − exp(−expected))) / Σ expected, 0.02)`
+over the learning cells (`p` the published value); the prediction's error variance is
+`v = e · expected`.
+
+**5. Combination.** `v' = max(v, 0.05 + 0.1·ŷ)`. For a published value `p ≥ 9`:
+`estimate = (ŷ/v' + p/σ²) / (1/v' + 1/σ²)`. For `p < 9` and for unpublished values the estimate
+is the posterior mean over the true values `t = 0..24`, with weights
+`P(p | t) · exp(−(t − ŷ)² / (2v'))`.
+
+**6. Small cells and totals.** In cells with fewer than 6 inhabitants or without published
+households, the age tables are the mean of the estimate and the published values (both scaled to
+the population, the published ones with weight 0.5). Cells without published households get
+0 household sizes and total. Cells without inhabitants or without a km square keep the
+published values. Household sizes and total are not made to add up here; the IPF does that.
+
+**7. Use in the IPF steps.** `ages_100m` fits to the denoised age classes and `topics8_100m` to the
+denoised household sizes, both with the full weight 1 for the cell values (a trust threshold of
+0 resp. `TrustBlend(w_min=1.0)`). All household tables of `topics8_100m` and `extend_100m` share the
+denoised household total. These columns change in the 100 m files:
+
+- `AGE_*`, `M_AGE_*`, `F_AGE_*`, their aggregates and the sums `M_TOTAL` and `F_TOTAL`,
+- the category columns of all household tables: sizes, senior status, family type and life form,
+- the `_adj` household totals,
+- with `derived_tenure` the owner and renter households, which are fitted to the `_adj` household total.
+
+In the 1 km file only the owner and renter households (`EigentuemerHH_Tenure_1km-Gitter`,
+`MieterHH_Tenure_1km-Gitter`) change, and only through
+[households beyond the rooms table](#households-beyond-the-rooms-table), whose number depends on the 100 m
+`_adj` totals: in the squares that have them, and in squares without a quote where they enter the mean quote
+that is filled in (of the 10 km group, else of the country).
+
+The published ten-year and five-class age tables and the household totals without `_adj` stay raw.
+All other tables (persons by marital status or country of birth, buildings, dwellings, vacancy) do not
+change.
+
+**Measuring the result.** The remaining variance of an estimate is measured on *hidden values*:
+cells that were not learned from, in cells with at least 30 inhabitants and an expected count of
+at least 8. With `ê² = mean((ŷ − p)²) − σ²` (the published value's noise is taken as independent of the
+prediction) the remaining variance is `max(ê², 0) · σ² / (max(ê², 0) + σ²)`. If `ê²` is negative
+for 150 cells or more, the prediction follows the hidden value's noise, because an input counts
+the same group, and the stage stops with `SharedNoiseError`.
+
+**Acceptance.** `python -m tools.denoise_check --raw data/raw --out data/outputs/denoise-check`
+runs the whole procedure on the raw tables with a large area left out of learning, then both
+IPF steps in three test areas once with the published and once with the denoised values, and
+scores them with `cleancensus/yardstick.py`. M1, the error of the mean age, is independent of the
+estimate. The hidden values are measured on cells that were not learned from; for the household fields
+their error can be somewhat too small (see *Known limits*). M2, the difference in persons per household, is a consistency
+check without a limit: the published mean household size is inhabitants divided by households, and
+the estimate uses both. M2 shows whether sizes and inhabitants fit together, not whether the estimate
+is closer to the truth. A field with too few hidden values and an area without a score count as
+broken limits. For the cells without published households the tool also gives the chance spread
+of the difference between denoised and published values (bootstrap, information only). As a control
+of the shared-group test it applies the test to pairs that cannot share a group, the age groups against
+families, buildings and dwellings, and prints the number of pairs and hits and the mean share
+(information only; on 22.12.2026 no hit in 965 pairs, mean share −0.2 %).
+Its exit code is 0 if all limits hold. The limits and areas are in `tools/denoise_check.py`.
+
+### Known limits
+
+- **A weak trace of a cell's own noise.** The profile is the km value minus the cell's own published
+  value, and the km value has its own noise, so a weak trace of the cell's own noise reaches its
+  prediction. Adding up the other cells of the square instead would bring in far more noise in
+  dense squares.
+- **Tables that count the same group.** What the test for shared groups does not find stays an input.
+  The estimate then stays closer to the published value, and the hidden-value error of the household
+  fields comes out somewhat too small. The mean-age error M1 does not depend on this. Not found are:
+  - Shared groups that occur only below 30 inhabitants or at values below 8.
+  - Pairs with fewer than 300 cells, a share below 5 % or below three standard errors. Example:
+    dwellings in buildings with 13 or more dwellings are the same group as the household total in
+    about 3 % of the cells.
+  - Part of the share where values from 8 on get rare quickly, as for large households. The test
+    errs on this side: in exact calculations for independent counts the share came out between
+    −9 % (steepest case) and +0.1 % instead of 0.
+- **Small learning samples.** The error ratios are measured on the learning cells themselves. With
+  fewer than 100,000 learning cells they come out too optimistic, and shared groups may stay
+  undetected (a warning is logged). Size classes with fewer than 300 learning cells are not
+  learned: they fall back to the local profile, with a warning.

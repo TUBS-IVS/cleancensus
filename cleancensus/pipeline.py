@@ -3,7 +3,7 @@
 The pipeline is a dependency graph of stages spanning the whole path from the raw
 Zensus 2022 grid CSVs to the final prepared/harmonized cell table:
 
-    merge -> totals -> ages_1km -> ages_100m -> gemeinde -> gender -> topics8_100m
+    merge -> [denoise] -> totals -> ages_1km -> ages_100m -> gemeinde -> gender -> topics8_100m
                           |                                              ^
                           +-> topics8_1km -------------------------------+
                           |       |
@@ -28,6 +28,7 @@ only if a config actually enables them.
 
 Implemented raw->prepared stages (R3, R4, R5, R6):
   - merge       : ingest from z22data GitHub mirror (JsLth), build merged per-level tables (R3)
+  - denoise     : denoised age, household-size and household-total counts per 100m cell (optional)
   - totals      : collapse population total columns + proportional cross-level adjustment (R3)
   - ages_1km    : single-year ages: 10km fit + 10km->1km downscale (R4)
   - ages_100m   : single-year ages: 1km->100m downscale (R4)
@@ -39,6 +40,9 @@ Implemented raw->prepared stages (R3, R4, R5, R6):
   - regiostar   : BBSR RegioStaR 2022 municipality classification join (reconstructed, R6)
   - extend_1km / extend_100m : additional topics, stage_a (10km->1km) / stage_b (1km->100m)
 
+denoise (optional, ``[denoise].enabled``, not ``[stages]``) reads the merged tables and
+writes denoised 100 m values to work_dir; ages_100m, topics8_100m and extend_100m wait for it.
+
 tenure, vacancy and sanity are not "producer" stages: tenure is gated by
 ``[harmonize].derived_tenure``, vacancy by ``[harmonize].derived_vacancy``,
 and sanity by ``[run].sanity`` (skip = off).
@@ -49,10 +53,11 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 from cleancensus import names
-from cleancensus.config import Config
+from cleancensus.config import Config, DenoiseConfig
 from cleancensus.logsetup import get_logger
 
 log = get_logger("pipeline")
@@ -71,6 +76,10 @@ class Stage:
 
 # --- helpers ---------------------------------------------------------------
 
+def _denoising(cfg: Config) -> bool:
+    return getattr(cfg, "denoise", DenoiseConfig()).enabled
+
+
 def _final_100m_path(cfg: Config):
     """Where the 100m output of the extend stage lands (subset writes a *_SUBSET file)."""
     if cfg.mode == "subset":
@@ -83,7 +92,11 @@ def _extend_1km_complete(cfg: Config) -> bool:
 
 
 def _extend_100m_complete(cfg: Config) -> bool:
-    return _final_100m_path(cfg).exists()
+    files = [_final_100m_path(cfg)]
+    if _denoising(cfg):
+        from cleancensus.denoise_stage import kept_files
+        files += kept_files(cfg)
+    return all(f.exists() for f in files)
 
 
 def _tenure_complete(cfg: Config) -> bool:
@@ -130,12 +143,14 @@ def _producer_enabled(name: str):
 REGISTRY: tuple[Stage, ...] = (
     Stage("merge", "z22data parquets -> merged per-level tables (10km/1km/100m)",
           _producer_enabled("merge"), None),
+    Stage("denoise", "denoised age and household counts of the 100m cells (switch [denoise])",
+          _denoising, None, deps=("merge",)),
     Stage("totals", "collapse pop totals + proportional adjustment across levels",
           _producer_enabled("totals"), None, deps=("merge",)),
     Stage("ages_1km", "single-year ages AGE_0..AGE_100: 10km fit + 10km->1km (trust-mixed IPF)",
           _producer_enabled("ages"), None, deps=("totals",)),
     Stage("ages_100m", "single-year ages AGE_0..AGE_100: 1km->100m downscale",
-          _producer_enabled("ages"), None, deps=("ages_1km",)),
+          _producer_enabled("ages"), None, deps=("ages_1km", "denoise")),
     Stage("gemeinde", "join Gemeinde/Kreis/ARS attributes onto 100m cells",
           _producer_enabled("gemeinde"), None, deps=("ages_100m",)),
     Stage("gender", "male/female age split at 100m + orphan backfill",
@@ -143,7 +158,7 @@ REGISTRY: tuple[Stage, ...] = (
     Stage("topics8_1km", "8-topic categorical downscale 10km->1km",
           _producer_enabled("topics8"), None, deps=("ages_1km",)),
     Stage("topics8_100m", "8-topic categorical downscale 1km->100m + orphan imputation",
-          _producer_enabled("topics8"), None, deps=("gender", "topics8_1km")),
+          _producer_enabled("topics8"), None, deps=("gender", "topics8_1km", "denoise")),
     Stage("aggs", "M_AGE/F_AGE binned aggregate columns",
           _producer_enabled("aggs"), None, deps=("topics8_100m",)),
     Stage("regiostar", "join RegioStaR 2022 classification",
@@ -153,7 +168,7 @@ REGISTRY: tuple[Stage, ...] = (
           deps=("ages_1km", "topics8_1km")),
     Stage("extend_100m", "harmonize the additional topics, stage_b 1km->100m",
           _producer_enabled("extend"), None, _extend_100m_complete,
-          deps=("extend_1km", "regiostar")),
+          deps=("extend_1km", "regiostar", "denoise")),
     Stage("tenure", "derive owner/renter households from Eigentuemerquote",
           lambda cfg: cfg.derived_tenure, None, _tenure_complete, deps=("extend_100m",)),
     Stage("vacancy", "derive occupied/vacant dwellings from Leerstandsquote",
@@ -202,6 +217,16 @@ def _run_merge(cfg: Config):
 def _merge_complete(cfg: Config) -> bool:
     from cleancensus.z22 import merge_complete
     return merge_complete(cfg)
+
+
+def _run_denoise(cfg: Config):
+    from cleancensus.denoise_stage import run_denoise
+    run_denoise(cfg)
+
+
+def _denoise_complete(cfg: Config) -> bool:
+    from cleancensus.denoise_stage import denoise_complete
+    return denoise_complete(cfg)
 
 
 def _run_gemeinde(cfg: Config):
@@ -269,17 +294,40 @@ def _run_extend_1km(cfg: Config):
 
 def _run_extend_100m(cfg: Config):
     from cleancensus.stages import run_stage_b
+    if not _denoising(cfg):
+        run_stage_b(cfg)
+        return
+    from cleancensus.denoise_stage import keep_with_outputs, kept_files
+    # Only the report goes: it is copied last, so without it the output counts as unfinished.
+    # The model may be the input of this very run (``model_path``); it is replaced atomically.
+    kept_files(cfg)[1].unlink(missing_ok=True)
     run_stage_b(cfg)
+    keep_with_outputs(cfg)
+
+
+def _add_columns(run, cfg: Config):
+    """Run tenure or vacancy, which only add columns to the two files of the extend stages.
+
+    With denoising the files keep their times, which tell ``_outdated`` when the extend
+    stages wrote them. The 1 km file is also shared by national and subset runs of a tag.
+    """
+    files = (cfg.out_1, _final_100m_path(cfg)) if _denoising(cfg) else ()
+    times = {f: (f.stat().st_atime_ns, f.stat().st_mtime_ns) for f in files}
+    try:
+        run(cfg)
+    finally:
+        for f, ns in times.items():
+            os.utime(f, ns=ns)
 
 
 def _run_tenure(cfg: Config):
     from cleancensus.tenure import run_tenure
-    run_tenure(cfg)
+    _add_columns(run_tenure, cfg)
 
 
 def _run_vacancy(cfg: Config):
     from cleancensus.vacancy import run_vacancy
-    run_vacancy(cfg)
+    _add_columns(run_vacancy, cfg)
 
 
 def _run_sanity(cfg: Config) -> int:
@@ -290,6 +338,7 @@ def _run_sanity(cfg: Config) -> int:
 # wire the implemented run callables (kept out of the literal to avoid import cost on import)
 _RUN = {
     "merge": _run_merge,
+    "denoise": _run_denoise,
     "totals": _run_totals,
     "ages_1km": _run_ages_1km,
     "ages_100m": _run_ages_100m,
@@ -307,6 +356,7 @@ _RUN = {
 }
 _IS_COMPLETE = {
     "merge": _merge_complete,
+    "denoise": _denoise_complete,
     "totals": _totals_complete,
     "ages_1km": _ages_1km_complete,
     "ages_100m": _ages_100m_complete,
@@ -359,6 +409,60 @@ _ANCESTORS = _ancestors(REGISTRY)
 
 # --- planning & execution --------------------------------------------------
 
+_LEVELS_WRITTEN = {"merge": names.LEVELS, "totals": names.LEVELS, "ages_1km": ("10km", "1km"),
+                   "topics8_1km": ("1km",)}  # all other stages with work files: 100m
+
+
+def _outputs(name: str, cfg: Config) -> list[Path]:
+    """The files whose existence the completeness check of a stage looks at."""
+    if name == "extend_1km":
+        return [cfg.out_1]
+    if name in ("extend_100m", "tenure", "vacancy"):
+        return [_final_100m_path(cfg)]
+    return [names.resolve(cfg.work_dir, names.work(name.split("_")[0], level))
+            for level in _LEVELS_WRITTEN.get(name, ("100m",))]
+
+
+def _outdated(name: str, cfg: Config, actions: dict[str, str]) -> bool:
+    """Whether a finished stage rests on files that have changed since.
+
+    That is so if an enabled stage before it runs in this plan or has a file newer than the
+    oldest one of this stage.  Never looked at while denoising is off.
+    """
+    if not _denoising(cfg):
+        return False
+    before = [a for a in _ANCESTORS.get(name, ()) if actions.get(a, "skip-disabled") != "skip-disabled"]
+    if any(actions[a] == "run" for a in before):
+        return True
+    written = min(f.stat().st_mtime_ns for f in _outputs(name, cfg))
+    return any(f.exists() and f.stat().st_mtime_ns > written for a in before for f in _outputs(a, cfg))
+
+
+def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a --from run that would write files from the denoised values of another config."""
+    if actions.get("denoise") != "skip-cached" or not any(
+            action == "run" and name != "sanity" and "denoise" in _ANCESTORS.get(name, ())
+            for name, action in actions.items()):
+        return
+    from cleancensus.denoise_stage import denoise_mismatch
+    reason = denoise_mismatch(cfg)
+    if reason:
+        raise ValueError(f"--from skips the stage denoise, but {reason}. "
+                         f"Start without --from, or with --from denoise")
+
+
+def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a subset run with denoising that would have to rebuild the shared 100 m tables.
+
+    In subset mode topics8_100m writes a file of its own, so aggs would take over the old
+    national one, and topics8_100m would never count as up to date.
+    """
+    if _denoising(cfg) and cfg.mode == "subset" and actions.get("topics8_100m") == "run":
+        raise ValueError(f'the 100 m tables in {cfg.work_dir} are missing or outdated (or --force '
+                         f'covers them), and a subset run cannot rebuild them. Run the config with '
+                         f'mode = "national" first')
+
+
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
          *, registry=None) -> list[dict]:
     """Return the resolved execution plan: one entry per stage with its action.
@@ -374,6 +478,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     from_idx = stage_names.index(from_stage) if from_stage else 0
 
     out = []
+    actions: dict[str, str] = {}
     for i, s in enumerate(registry):
         if not s.enabled(cfg):
             action = "skip-disabled"
@@ -381,11 +486,14 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             action = "skip-cached"  # before the --from window: treated as already done
         elif not s.implemented:
             action = "planned"
-        elif not force and s.is_complete(cfg):
+        elif not force and s.is_complete(cfg) and not _outdated(s.name, cfg, actions):
             action = "skip-cached"
         else:
             action = "run"
+        actions[s.name] = action
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
+    _check_denoised_input(cfg, actions)
+    _check_subset(cfg, actions)
     return out
 
 

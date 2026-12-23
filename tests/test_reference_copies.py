@@ -17,6 +17,7 @@ from tests._reference_guard import (
     REPO_ROOT,
     ReferenceDrift,
     blob_id,
+    blob_in_history,
     check_reference_file,
     check_reference_text,
     git_show,
@@ -129,3 +130,32 @@ def test_provenance_is_checked_against_history():
     moved = make_reference_text("cleancensus/names.py", "HEAD").replace(
         "# source: cleancensus/names.py", "# source: cleancensus/config.py", 1)
     assert check_reference_text(moved) is False
+
+
+@pytest.mark.skipif(not _GIT, reason="git not available")
+def test_provenance_finds_content_that_first_arose_in_a_merge(tmp_path, monkeypatch):
+    """A version produced by an automatic merge of two sides exists only in the merge commit."""
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+    base = [f"line {i}\n" for i in range(10)]
+    f = tmp_path / "f.txt"
+    git("init", "-q", "-b", "main")
+    f.write_text("".join(base), encoding="utf-8")
+    git("add", "f.txt")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "side")
+    f.write_text("".join(["top\n"] + base[1:]), encoding="utf-8")
+    git("commit", "-q", "-am", "side")
+    git("checkout", "-q", "main")
+    f.write_text("".join(base[:-1] + ["bottom\n"]), encoding="utf-8")
+    git("commit", "-q", "-am", "main")
+    git("merge", "-q", "--no-edit", "side")
+    merged = f.read_text(encoding="utf-8")
+    assert merged.startswith("top\n") and merged.endswith("bottom\n")
+
+    monkeypatch.setattr("tests._reference_guard.REPO_ROOT", tmp_path)
+    assert blob_in_history(blob_id(merged), "f.txt") is True
+    assert blob_in_history(blob_id(merged + "never existed\n"), "f.txt") is False
+    assert blob_in_history(blob_id(merged), "other.txt") is False

@@ -1,7 +1,7 @@
 # cleancensus
 
 **Analysis-ready German Zensus 2022 grid data at 100 m / 1 km / 10 km** — a reproducible
-12-stage pipeline that resolves disclosure perturbation, harmonizes categorical topics across
+pipeline of 12 stages and an optional denoising stage that resolves disclosure perturbation, harmonizes categorical topics across
 resolutions, and derives tenure and vacancy — producing consistent, zero-sanity-failure cell
 tables for synthetic-population generation.
 
@@ -282,6 +282,10 @@ with the next national run.
 | 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
 | 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
 
+**Optional stage `denoise`** (switch `[denoise]`, not counted in the 12 stages above): estimates the age and household
+values of each 100 m cell from all published tables of the cell, so that the IPF steps do not fit the
+disclosure noise. It runs after `merge`. See [`docs/METHOD.md`](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
+
 **Scheduling.** Each stage declares its input dependencies, and the runner starts a stage
 as soon as those dependencies complete. `ages`, `topics8`, and `extend` split into 1 km
 and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrently with
@@ -344,6 +348,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[run]` | `sanity` | `"fail"` / `"warn"` / `"skip"` | `"fail"` | Invariant-check behaviour: fail aborts (exit 1), warn prints, skip omits |
 | `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
 | `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
+| `[denoise]` | `enabled`, `noise_sd`, … | see [`docs/CONFIG.md`](docs/CONFIG.md#denoise) | off | Census denoising; needs a `version_tag` ending in `_dn` |
 | env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N) |
 
 ### CLI flags
@@ -365,7 +370,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 
 | Path | Description |
 |---|---|
-| `cleancensus/pipeline.py` | Stage registry (`REGISTRY`), `plan()`, `run_pipeline()` — orchestrates all 12 stages |
+| `cleancensus/pipeline.py` | Stage registry (`REGISTRY`), `plan()`, `run_pipeline()` — orchestrates the stages: 16 registry entries, which are the 12 stages above (`ages`, `topics8` and `extend` have two entries each) and the optional `denoise` |
 | `cleancensus/config.py` | `Config` dataclass and `load_config()` — single contract for all pipeline parameters |
 | `cleancensus/cli.py` | CLI entry point (`uv run cleancensus`) |
 | `cleancensus/z22.py` | `FEATURE_MAP` (160 entries, all 36 z22data features), `download_z22()`, `build_merged_table()` |
@@ -499,6 +504,7 @@ missing (the rate is never published as zero for inhabited cells).
 | `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
 | `person_household_conflicts_<version_tag>.parquet` | varies | Cells whose persons and household sizes contradict each other (written by `sanity`) |
 | `run_manifest_<version_tag>.json` | — | Provenance: config hash, stage timestamps, output row counts |
+| `denoise_model_<version_tag>.npz`, `denoise_report_<version_tag>.json` | — | Only with `[denoise]`: the learned model and the report of the denoising, see [`docs/DATA.md`](docs/DATA.md) |
 
 ### Licence and attribution
 

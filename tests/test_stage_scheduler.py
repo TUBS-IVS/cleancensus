@@ -300,12 +300,12 @@ def test_registry_order_is_topological_and_deps_exist():
 def test_real_dependency_graph():
     deps = {s.name: set(s.deps) for s in pl.REGISTRY}
     assert deps == {
-        "merge": set(), "totals": {"merge"}, "ages_1km": {"totals"},
-        "ages_100m": {"ages_1km"}, "gemeinde": {"ages_100m"},
+        "merge": set(), "denoise": {"merge"}, "totals": {"merge"}, "ages_1km": {"totals"},
+        "ages_100m": {"ages_1km", "denoise"}, "gemeinde": {"ages_100m"},
         "topics8_1km": {"ages_1km"}, "gender": {"gemeinde"},
-        "topics8_100m": {"gender", "topics8_1km"}, "aggs": {"topics8_100m"},
+        "topics8_100m": {"gender", "topics8_1km", "denoise"}, "aggs": {"topics8_100m"},
         "regiostar": {"aggs"}, "extend_1km": {"ages_1km", "topics8_1km"},
-        "extend_100m": {"extend_1km", "regiostar"}, "tenure": {"extend_100m"},
+        "extend_100m": {"extend_1km", "regiostar", "denoise"}, "tenure": {"extend_100m"},
         "vacancy": {"tenure"}, "sanity": {"vacancy"},
     }
     anc = pl._ANCESTORS
