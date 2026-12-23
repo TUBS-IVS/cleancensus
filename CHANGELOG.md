@@ -46,10 +46,14 @@ Dates are the date the run was validated or the version was released.
 - All other columns are unchanged. `two_level_topics = false` reproduces the former output exactly.
 - Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
   only compute the additional topics on top of a finished file carry the old values over.
-- The built-in sanity check tests both levels of these topics.
+- A run that would build on cached `topics8`, `aggs` or `regiostar` files of the other fit is refused before it starts.
+- The built-in sanity check tests both levels of `Pers_StaatsangGruppen` when it is requested;
+  `Geburtsland` is covered by the consistency report.
 - The `sanity` stage writes a consistency report, `consistency_<version_tag>.csv`: which accounting rules
   hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
   (`[run] consistency_report`, default `true`).
+- **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
+  `v5_midctrl` and `v5_midctrl_dn`. The values change, so the old names stay with the old files.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 

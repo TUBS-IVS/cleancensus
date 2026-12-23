@@ -6,6 +6,8 @@ and 100 m cells without a 1 km square (with and without categories).
 """
 from __future__ import annotations
 
+import logging
+import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -189,6 +191,53 @@ def test_group_margins_the_kernel_would_reject_are_aligned():
     np.testing.assert_allclose(result.iloc[:, 2:].sum(axis=1), result.iloc[:, 1], atol=1e-9)
     np.testing.assert_allclose(result.iloc[:, :2].sum(axis=1), child[spec.child_row_total_col], atol=1e-6)
     np.testing.assert_allclose(result.iloc[:2, 2:].sum(), [10, 5, 3, 2], atol=0.02)
+
+
+def _birth_frames(parent_rows, child_rows, dtype=float):
+    """Parents and cells with Geburtsland values: (id, six categories) and (id, total, six categories)."""
+    spec = next(s for s in build_topic_specs_for_level("100m") if s.name == "Geburtsland")
+    spec = replace(spec, child_row_total_col=spec.child_row_total_col + "_adj")
+    parent = pd.DataFrame(parent_rows, columns=["GITTER_ID_1km", *spec.parent_cat_cols])
+    parent[spec.parent_cat_cols] = parent[spec.parent_cat_cols].astype(dtype)
+    child = pd.DataFrame(child_rows, columns=["GITTER_ID_1km", spec.child_row_total_col, *spec.child_cat_cols],
+                         ).astype({c: float for c in (spec.child_row_total_col, *spec.child_cat_cols)})
+    return spec, parent, child
+
+
+def _fit_births(spec, parent, child):
+    return downscale_topics(parent, child, parent_id_col="GITTER_ID_1km", child_parent_id_col="GITTER_ID_1km",
+                            specs=[spec], max_workers=1)["Geburtsland"]
+
+
+def test_foreign_persons_without_group_margins_are_reported(monkeypatch, caplog):
+    """Square A has foreign persons but no group at all: its cells get groups of 0, and the log says so."""
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    complete = ("B", 40, 10, 4, 3, 2, 1)
+    cells = [("A", 60, 45, 15, 0, 0, 0, 0), ("A", 40, 35, 5, 0, 0, 0, 0), ("B", 50, 40, 10, 4, 3, 2, 1)]
+    with caplog.at_level("WARNING", logger="cleancensus"):
+        result = _fit_births(*_birth_frames([("A", 80, 20, 0, 0, 0, 0), complete], cells))
+    (message,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "Geburtsland" in message and "1 of 2 parents" in message and "20.0 foreign persons" in message
+    assert (result.iloc[:2, 2:] == 0).all(axis=None) and result.iloc[:2, 1].sum() == pytest.approx(20)
+
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="cleancensus"):
+        _fit_births(*_birth_frames([("A", 100, 0, 0, 0, 0, 0), complete],
+                                   [("A", 100, 100, 0, 0, 0, 0, 0), cells[2]]))
+    assert not caplog.records
+
+
+def test_rescaling_group_margins_in_32_bit_columns():
+    """Margins read as 32-bit numbers are rescaled without a lossy assignment (an error in pandas 3)."""
+    parents = [("A", 80, 20, 10, 5, 3, 2.01), ("B", 40, 10, 4, 3, 2, 1)]
+    cells = [("A", 40, 30, 8, 2, 2, 2, 2), ("A", 60, 30, 12, 8, 2, 2, 0), ("B", 50, 40, 10, 4, 3, 2, 1)]
+    spec, parent, child = _birth_frames(parents, cells, "float32")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        result = _fit_births(spec, parent, child)
+    assert (parent.dtypes[spec.parent_cat_cols] == "float32").all()  # the input is not touched
+    as_64_bit = parent.astype({c: float for c in spec.parent_cat_cols})
+    assert_bitwise_equal(result, _fit_births(spec, as_64_bit, child))
 
 
 EXTEND_TOPICS = ["Whg_Gebaeudetyp", "Pers_StaatsangGruppen"]

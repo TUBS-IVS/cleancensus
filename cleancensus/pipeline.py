@@ -450,6 +450,63 @@ def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
                          f"Start without --from, or with --from denoise")
 
 
+def _birth_fit_mismatch(path: Path, level: str, two_level: bool) -> bool:
+    """Whether the Geburtsland values in ``path`` come from the other fit than ``two_level``.
+
+    Two steps: Deutschland + Ausland give the adjusted total. The former fit: all six
+    categories together do. Without foreign-born persons both hold.
+    """
+    import pandas as pd
+    import pyarrow.parquet as pq
+
+    from cleancensus.harmonization import build_topic_specs_for_level
+    from cleancensus.hierarchy import split_hierarchy
+
+    spec = next(s for s in build_topic_specs_for_level(level) if s.name == "Geburtsland")
+    total = spec.child_row_total_col + "_adj"
+    columns = [*spec.child_cat_cols, total]
+    try:
+        if not set(columns) <= set(pq.read_schema(path).names):
+            log.warning("%s has no complete Geburtsland columns, its fit is not checked", path)
+            return False
+        sums = pd.read_parquet(path, columns=columns).astype(float).sum()
+    except ValueError as exc:  # pyarrow's error for a damaged file does not name it
+        raise ValueError(f"cannot read the cached file {path}: {exc}") from exc
+    if two_level:
+        return sums[split_hierarchy(spec)[0].child_cat_cols].sum() < 0.999 * sums[total]
+    return sums[spec.child_cat_cols].sum() > 1.001 * sums[total]
+
+
+# The stages whose work file carries Geburtsland into the output, in pipeline order.
+_BIRTH_STAGES = (("topics8_1km", "1km"), ("topics8_100m", "100m"), ("aggs", "100m"), ("regiostar", "100m"))
+
+
+def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on cached country-of-birth values of the other fit."""
+    for stage, level in _BIRTH_STAGES:
+        # A subset run of topics8_100m writes a file of its own; aggs reads the national one.
+        reused = actions.get(stage) == "skip-cached" or (
+            stage == "topics8_100m" and actions.get(stage) == "run" and cfg.mode == "subset")
+        if not reused or not any(action == "run" and name != "sanity" and stage in _ANCESTORS.get(name, ())
+                                 for name, action in actions.items()):
+            continue
+        path = names.resolve(cfg.work_dir, names.work(stage.split("_")[0], level))
+        two_level = cfg.two_level_topics
+        if not path.exists() or not _birth_fit_mismatch(path, level, two_level):
+            continue
+        fits = {True: "fitted in two steps (Deutschland/Ausland first, then the foreign groups)",
+                False: "of the former fit (all six columns side by side)"}
+        # Start at this file, or before it at the first stage whose own file is still to be written.
+        start = next(n for n in STAGE_NAMES if n == stage or actions.get(n) == "run")
+        national = cfg.mode == "subset" and STAGE_NAMES.index(start) <= STAGE_NAMES.index("topics8_100m")
+        raise ValueError(
+            f"{path} holds country-of-birth values {fits[not two_level]}, but the config asks for values "
+            f"{fits[two_level]}. Compute them again with "
+            f"--from {'topics8' if start.startswith('topics8') else start} --force"
+            f"{' and a config with mode = "national"' if national else ''}, or, if all cached tables are of that "
+            f"fit, keep them with [harmonize] two_level_topics = {str(not two_level).lower()}")
+
+
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
     """Refuse a subset run with denoising that would have to rebuild the shared 100 m tables.
 
@@ -493,6 +550,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
+    _check_birth_fit(cfg, actions)
     return out
 
 

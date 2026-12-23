@@ -99,7 +99,44 @@ def test_summarize_leaves_the_inputs_alone():
     before = cells.copy()
     consistency.summarize(cells, parents, squares_per_block=2)
     pd.testing.assert_frame_equal(cells, before)
-    assert cells.attrs["active_topics"] == list(TOPICS)
+    assert cells.attrs["active_topics"] == parents.attrs["active_topics"] == list(TOPICS)
+    assert cells.attrs["complete_parent_ids"] == ("S0", "S1", "S2", "S3")
+
+
+class _CountedIds(tuple):
+    """pandas deep-copies ``attrs`` on every column access; this list of ids counts the copies."""
+    copies = 0
+
+    def __deepcopy__(self, memo):
+        _CountedIds.copies += 1
+        return self
+
+
+def test_the_ids_are_not_copied_per_column_or_block(monkeypatch):
+    """With the 212,000 squares of the country one report took 45 minutes, mostly for these copies."""
+    copies = []
+    for squares_per_block in (1000, 1):
+        cells, parents = _attrs(*_two_levels())
+        cells.attrs["complete_parent_ids"] = _CountedIds(cells.attrs["complete_parent_ids"])
+        monkeypatch.setattr(_CountedIds, "copies", 0)
+        consistency.summarize(cells, parents, squares_per_block=squares_per_block)
+        copies.append(_CountedIds.copies)
+        monkeypatch.setattr(_CountedIds, "copies", 0)
+        consistency.audit(cells, parents, stage="candidate")
+        copies.append(_CountedIds.copies)
+    assert max(copies) <= 5
+
+
+def test_undeclared_square_and_cells_without_a_square_in_blocks():
+    """S4 is not declared complete, two cells have no known square: neither enters the sums."""
+    cells, parents = _attrs(*_two_levels(broken=False))
+    parents.loc[4, _catalog("1km")["Geburtsland"][1] + "_adj"] += 7  # S4: would be a deviation
+    result = consistency.summarize(cells, parents, squares_per_block=2).set_index(["level", "topic", "rule"])
+    between = result.loc[("1km", "Geburtsland", "child_total")]
+    # S0, S1 and S3; S2 has no cells
+    assert (between["status"], between["checked"], between["missing"]) == ("pass", 3, 2)
+    assert result.loc[("100m", "Geburtsland", "row_total"), "checked"] == len(cells)
+    assert result.loc[("1km", "Geburtsland", "row_total"), "violations"] == 1
 
 
 SUBSET = '[scope]\nmode = "subset"\nars_prefixes = ["03101"]'
@@ -159,6 +196,25 @@ def test_findings_never_fail_a_run(tmp_path):
         _write_sanity_inputs(cfg)
     assert run_sanity(on) == run_sanity(off)
     assert (on.outputs_dir / "consistency_t.csv").exists()
+
+
+def test_a_crash_of_the_report_does_not_end_the_run(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    off = _config(tmp_path / "off", run="consistency_report = false")
+    on = _config(tmp_path / "on")
+    for cfg in (on, off):
+        _write_sanity_inputs(cfg)
+    old = on.outputs_dir / "consistency_t.csv"
+    old.write_text("report of an earlier run")
+
+    def crash(*args, **kwargs):
+        raise MemoryError("no room for the blocks")
+    monkeypatch.setattr(consistency, "summarize", crash)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert run_sanity(on) == run_sanity(off)
+    (warning,) = [r.getMessage() for r in caplog.records if "no room for the blocks" in r.getMessage()]
+    assert "MemoryError" in warning and "cell files are complete" in warning
+    assert not old.exists()  # it describes other files
 
 
 def _write_sanity_inputs(cfg):
