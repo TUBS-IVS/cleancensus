@@ -456,12 +456,13 @@ def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
 
 
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
-    """Refuse a subset run with denoising that would have to rebuild the shared 100 m tables.
+    """Refuse a subset run that would have to rebuild the shared 100 m tables.
 
     In subset mode topics8_100m writes a file of its own, so aggs would take over the old
     national one, and topics8_100m would never count as up to date.
     """
-    if _denoising(cfg) and cfg.mode == "subset" and actions.get("topics8_100m") == "run":
+    if (actions.get("topics8_100m") == "run" and cfg.mode == "subset"
+            and (_denoising(cfg) or actions.get("aggs") == "run")):
         raise ValueError(f'the 100 m tables in {cfg.work_dir} are missing or outdated (or --force '
                          f'covers them), and a subset run cannot rebuild them. Run the config with '
                          f'mode = "national" first')
@@ -493,8 +494,8 @@ def _save_forced_left(cfg: Config, left: set[tuple[str, str]]) -> None:
 
 def _forced_entries(name: str, cfg: Config) -> set[tuple[str, str]]:
     """(stage, file) for all files a stage writes, under the names it writes them to."""
-    if name == "sanity":
-        return set()
+    if name == "sanity" or name == "topics8_100m" and cfg.mode == "subset":
+        return set()  # writes no file, or one that no stage reads
     if name == "extend_1km":
         files = [cfg.out_1]
     elif name == "extend_100m":
@@ -504,8 +505,6 @@ def _forced_entries(name: str, cfg: Config) -> set[tuple[str, str]]:
     else:
         files = [cfg.work_dir / names.work(name.split("_")[0], level)
                  for level in _LEVELS_WRITTEN.get(name, ("100m",))]
-        if name == "topics8_100m" and cfg.mode == "subset":  # a file of its own, which no stage reads
-            files = [f.with_name(f"{f.stem}_SUBSET.parquet") for f in files]
     return {(name, str(f)) for f in files}
 
 
@@ -514,12 +513,13 @@ def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | N
     left = _forced_left(cfg)
     if not left:
         return
-    used = set().union(*(_forced_entries(name, cfg) for name, a in actions.items() if a != "skip-disabled"))
-    if any(actions[name] != "skip-disabled" for name in _RAW_STAGES):
-        # The work files build on each other, and national and subset runs share them.
-        national = replace(cfg, mode="national")
-        used = used.union(*(_forced_entries(name, national) for name in _RAW_STAGES))
-    left &= used
+    enabled = [name for name, a in actions.items() if a != "skip-disabled"]
+    used = set().union(*(_forced_entries(name, cfg) for name in enabled))
+    # The enabled raw stages also rest on the work files of all stages before them, switched off
+    # or not; national and subset runs share these files.
+    national = replace(cfg, mode="national")
+    behind = {a for name in enabled if name in _RAW_STAGES for a in (name, *_ANCESTORS[name])}
+    left &= used.union(*(_forced_entries(name, national) for name in behind))
     replaced = set().union(*(_forced_entries(name, cfg) for name, a in actions.items() if a == "run"))
     if left <= replaced:
         return
@@ -527,10 +527,12 @@ def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | N
     old = [name for name in STAGE_NAMES if any(name == stage for stage, _ in left)]
     # tenure and vacancy add columns to the files of extend, so they start from new ones
     start = "extend" if old[0] in ("tenure", "vacancy") else old[0]
-    mode = (' and a config with mode = "national"'
-            if cfg.mode == "subset" and "topics8_100m" in old else "")
+    needs = [f"{key} = true" for key in dict.fromkeys(n.split("_")[0] for n in old if n not in enabled)]
+    if cfg.mode == "subset" and STAGE_NAMES.index(old[0]) <= STAGE_NAMES.index("topics8_100m"):
+        needs.append('mode = "national"')  # see _check_subset
+    config = f" and a config with {', '.join(needs)}" if needs else ""
     message = (f"a --force run was interrupted, and the files of these stages are still from before it: "
-               f"{', '.join(old)}. Compute them again with --from {start} --force{mode}, or keep the old "
+               f"{', '.join(old)}. Compute them again with --from {start} --force{config}, or keep the old "
                f"files by deleting {_forced_run_path(cfg)}")
     if from_stage == "sanity":
         log.warning(message)

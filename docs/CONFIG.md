@@ -58,6 +58,10 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 
 `mode = "subset"` without `ars_prefixes` (and vice versa: `ars_prefixes` set with `mode = "national"`) raises a `ValueError` at config load, before anything runs.
 
+With the raw stages on, a subset run uses the 100 m tables a national run has left in `data/work/`. It cannot
+rebuild them: if they are missing, or `--force` covers them, the run is refused. Start it with
+`--from aggs --force` or later.
+
 ### `[run]`
 
 | Key | Type | Default | Validation | Effect |
@@ -158,7 +162,7 @@ the denoised values. The next run without `--from` puts that right.
 
 **Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
 changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
-broke off before that, the next one stops and asks for `--force`. A stage that breaks off while it writes
+broke off before that, or was started with `--from`, the next one can stop and name the `--force` command to use. A stage that breaks off while it writes
 leaves the former file as it was.
 
 A national run needs about 46 GB of main

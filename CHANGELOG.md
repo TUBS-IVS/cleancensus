@@ -54,6 +54,8 @@ These fixes change output values. Files of earlier runs still have the errors.
   only when they are complete. An interrupted run can be resumed without deleting files.
 - **Interrupted `--force` runs:** a run on files that the interrupted run was still to replace stops and
   names the command that computes them again. Before, it took the old files as finished.
+- **Subset runs with `--force`:** a subset run cannot write the national 100 m tables of `topics8`. It is
+  now refused without denoising, too, instead of building the next stages on the old tables.
 - **Strict config:** unknown sections and keys and on/off values in quotes are errors. Before, they were
   ignored or read as `true`. `destatis_raw_dir` and `regionaltabellen_xlsx` now have an effect;
   a `destatis_raw_dir` without any of the ZIPs stops `merge`.

@@ -427,11 +427,65 @@ def test_national_and_subset_run_do_not_hide_what_the_other_left(tmp_path, run_r
     assert run_real(national) == run_real(subset) == []
     # a subset run cannot write the national tables of topics8
     run_real(national, die_in="topics8_100m", raw=2, force=True)
-    for options in ({}, {"force": True}, {"force": True, "from_stage": "topics8"}):
-        with pytest.raises(ValueError, match='--from topics8_100m --force and a config with mode = "national"'):
-            run_real(subset, **options)
+    with pytest.raises(ValueError, match='--from topics8_100m --force and a config with mode = "national"'):
+        run_real(subset)
     run_real(national, from_stage="topics8_100m", force=True)
     assert _raw(national.out_100) == {2} and run_real(national) == []
+
+
+@pytest.mark.parametrize("start", ["merge", "gender", "topics8"])
+def test_subset_run_that_would_mix_new_tables_with_the_old_national_one_is_refused(tmp_path, run_real, start):
+    national = _run_config(tmp_path, "a", enabled=False)
+    subset = _run_config(tmp_path, "a", enabled=False, subset=True)
+    run_real(national)
+    before = _snapshot(tmp_path)
+    with pytest.raises(ValueError, match='a subset run cannot rebuild them.*"national" first'):
+        run_real(subset, raw=2, force=True, from_stage=start)
+    assert _snapshot(tmp_path) == before
+    assert run_real(subset, force=True, from_stage="aggs")[0] == "aggs" and not _note(subset).exists()
+
+
+def _stages_config(tmp_path, *stages):
+    path = tmp_path / "some_stages.toml"
+    path.write_text('[data]\nversion_tag = "a"\n[stages]\n' + "".join(f"{s} = true\n" for s in stages)
+                    + f"extend = {str('regiostar' in stages).lower()}\n", encoding="utf-8")
+    return load_config(path)
+
+
+def test_interrupted_force_run_and_a_config_with_fewer_stages(tmp_path, run_real):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    run_real(cfg, die_in="gender", force=True)
+    assert run_real(_stages_config(tmp_path, "merge", "totals")) == []  # reads none of the old files
+    some = _stages_config(tmp_path, "ages", "topics8", "regiostar")
+    with pytest.raises(ValueError, match="--from gender --force and a config with gender = true, aggs = true, or"):
+        run_real(some)
+    run_real(cfg, from_stage="gender", force=True)
+    assert run_real(some) == [] and not _note(cfg).exists()
+
+
+@pytest.mark.parametrize("broken, start", [("national", "merge"), ("national", "gender"), ("national", "aggs"),
+                                           ("national", "extend"), ("subset", "aggs"), ("subset", "extend")])
+def test_the_command_in_the_message_always_leads_out(tmp_path, run_real, broken, start):
+    """After an interruption at any later stage, both modes run again once the messages were followed."""
+    configs = {"national": _run_config(tmp_path, "a", enabled=False),
+               "subset": _run_config(tmp_path, "a", enabled=False, subset=True)}
+    for cfg in configs.values():
+        run_real(cfg)
+    behind = STAGE_NAMES[STAGE_NAMES.index("extend_1km" if start == "extend" else start):-1]
+    for die_in in [s for s in behind if s != "denoise"]:
+        run_real(configs[broken], die_in=die_in, force=True, from_stage=start)
+        for mode in ("subset", "national", "subset"):
+            try:
+                run_real(configs[mode])
+            except ValueError as refusal:
+                message = str(refusal)
+                needed = "national" if 'mode = "national"' in message else mode
+                stage = message.split("--from ")[1].split(" --force")[0]
+                run_real(configs[needed], force=True, from_stage=stage)
+                run_real(configs[mode])
+        assert run_real(configs["national"]) == run_real(configs["subset"]) == [], die_in
+        assert not _note(cfg).exists(), die_in
 
 
 def test_force_run_over_work_files_with_their_old_names(tmp_path, run_real):
