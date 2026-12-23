@@ -174,3 +174,59 @@ def test_training_weights_already_count_valid_responses_and_exclude_braunschweig
     train, city = o.survey(tmp_path)
     np.testing.assert_allclose(train, [.25, .75, 0., 0.])
     np.testing.assert_array_equal(city, [0, 0, 0, 1])
+
+
+FAMILY_SUFFIX = "Typ_der_Kernfamilie_nach_Kindern_{}-Gitter"
+
+
+def family_level(level, keys, parent, couples, mothers, total):
+    """One census table of the family topic. Every category not named stays blank."""
+    from cleancensus.topics import build_new_topic_specs
+    spec = build_new_topic_specs("100m", names=["Fam_TypNachKindern"])[0]
+    fields = [c.replace("_100m-", f"_{level}-") for c in spec.child_cat_cols]
+    frame = pd.DataFrame(np.nan, index=range(len(keys)), columns=fields)
+    frame.insert(0, f"GITTER_ID_{level}", keys)
+    if parent is not None:
+        frame.insert(1, *parent)
+    frame["Ehep_mind_1Kind_unter18_"+FAMILY_SUFFIX.format(level)] = couples
+    frame["Mutter_mind_1Kind_unter18_"+FAMILY_SUFFIX.format(level)] = mothers
+    frame["Insgesamt_Familie_"+FAMILY_SUFFIX.format(level)] = total
+    return frame
+
+
+def family_inputs(folder, monkeypatch):
+    pytest.importorskip("numba")  # variant_o_pilot imports tools.variant_n, which needs it
+    from tools import joint_pilot, variant_o_pilot
+    for module in (joint_pilot, variant_o_pilot):
+        monkeypatch.setattr(module, "TARGET", folder)
+    top = family_level("10km", ["T"], None, [20.], [5.], [25.])
+    middle = family_level("1km", ["K"], ("GITTER_ID_10km", ["T"]), [20.], [5.], [25.])
+    # The mothers of the second cell and all families of the third one are suppressed.
+    fine = family_level("100m", list("abc"), None, [10., 8., np.nan], [3., np.nan, np.nan], [13., 9., 3.])
+    for level, frame in (("10km", top), ("1km", middle), ("100m", fine)):
+        frame.to_parquet(folder / f"raw_{level}.parquet", index=False)
+    cells = fine.fillna(0)
+    cells.insert(1, "GITTER_ID_1km", "K")
+    cells.to_parquet(folder / "cells.parquet", index=False)
+    pd.DataFrame({"GITTER_ID_1km": ["K"], "GITTER_ID_10km": ["T"]}).to_parquet(
+        folder / "parents.parquet", index=False)
+    return variant_o_pilot
+
+
+def test_family_targets_fill_suppressed_cells_from_the_higher_grid_levels(tmp_path, monkeypatch):
+    pilot = family_inputs(tmp_path, monkeypatch)
+    result = pilot.family_targets(list("abc"))
+    # Reading the dashes as zero would give 3 and 18.
+    np.testing.assert_allclose(result[["single", "multiple"]].sum(), [5., 20.], rtol=1e-6)
+    np.testing.assert_allclose(result.sum(axis=1), [13., 9., 3.], rtol=1e-4)
+    assert result.index.tolist() == list("abc")
+
+
+def test_family_targets_reject_a_topic_without_harmonised_total(tmp_path, monkeypatch):
+    pilot = family_inputs(tmp_path, monkeypatch)
+    raw = pd.read_parquet(tmp_path / "cells.parquet")
+    with pytest.raises(ValueError, match="not harmonised"):
+        pilot.check_harmonised(raw)
+    raw["Insgesamt_Familie_"+FAMILY_SUFFIX.format("100m")+"_adj"] = [13., 9., 3.]
+    with pytest.raises(ValueError, match="not harmonised"):
+        pilot.check_harmonised(raw)
