@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from cleancensus import __version__, names, report
 from cleancensus.config import load_config
 from cleancensus.logsetup import get_logger, setup_logging
-from cleancensus.pipeline import plan, run_pipeline
+from cleancensus.pipeline import check_extend_inputs, plan, run_pipeline
 
 log = get_logger("cli")
 
@@ -90,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         log.info("gemeinde-controls done")
         return 0
 
+    check_extend_inputs(cfg)
     steps = plan(cfg, force=args.force, from_stage=args.from_stage)
 
     report.print_banner(cfg, steps)

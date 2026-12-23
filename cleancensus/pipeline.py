@@ -554,15 +554,35 @@ def _eta(pending, running, ancestors, prev_timings, order) -> str:
     return f"~{format_duration(max(finish.values()))}"
 
 
+# The stage that writes each input table of extend; if it is off, extend reads that table
+# from inputs_dir (Config.resolved_path_*).
+_EXTEND_INPUTS = {"ages": "10 km", "topics8": "1 km", "regiostar": "100 m"}
+
+
+def check_extend_inputs(cfg: Config) -> None:
+    """Refuse [stages] with which extend would mix new tables with old prepared ones."""
+    on = [s for s, enabled in cfg.stages.items() if enabled and s != "extend"]
+    off = [s for s in _EXTEND_INPUTS if s not in on]
+    if cfg.stages.get("extend") and on and off:
+        raise ValueError(
+            f"[stages] with {', '.join(on)} on and {', '.join(off)} off, extend would read the "
+            f"{', '.join(_EXTEND_INPUTS[s] for s in off)} table from {cfg.inputs_dir}, which the "
+            f"stages before it do not write. Either switch on {', '.join(off)} (finished stages "
+            f"are not run again) or set extend = false")
+
+
 def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None,
                  *, registry=None):
     """Execute the enabled stages along their dependencies. Returns (timings, sanity_failures).
 
-    Raises NotImplementedError if a config enables a not-yet-implemented stage; a stage's
-    exception is re-raised after any concurrently running stages have finished.
+    Raises ValueError if extend would mix new and old input tables, and NotImplementedError
+    if a config enables a not-yet-implemented stage; a stage's exception is re-raised after
+    any concurrently running stages have finished.
     """
     from cleancensus.progress import format_duration, load_stage_timings, save_stage_timings
 
+    if registry is None:
+        check_extend_inputs(cfg)
     registry = REGISTRY if registry is None else tuple(registry)
     ancestors = _ANCESTORS if registry is REGISTRY else _ancestors(registry)
     steps = plan(cfg, force=force, from_stage=from_stage, registry=registry)

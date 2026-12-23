@@ -2,8 +2,9 @@ import textwrap
 
 import pytest
 
+from cleancensus.cli import main
 from cleancensus.config import load_config, PRODUCER_STAGES
-from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
+from cleancensus.pipeline import REGISTRY, STAGE_NAMES, check_extend_inputs, plan, run_pipeline
 
 
 def _cfg(tmp_path, body=""):
@@ -87,3 +88,42 @@ def test_producer_stages_constant_matches_registry():
     assert "tenure" not in PRODUCER_STAGES
     assert "vacancy" not in PRODUCER_STAGES
     assert "sanity" not in PRODUCER_STAGES
+
+
+# ---------------------------------------------------------------------------
+# extend takes its three input tables from one source
+# ---------------------------------------------------------------------------
+
+RAW_STAGES = [s for s in PRODUCER_STAGES if s != "extend"]
+
+
+def _stages(tmp_path, on, extend=True):
+    return _cfg(tmp_path, "[stages]\n" + "".join(f"{s} = true\n" for s in on)
+                + f"extend = {str(extend).lower()}\n")
+
+
+@pytest.mark.parametrize("on,off", [
+    ([s for s in RAW_STAGES if s != "regiostar"], ["regiostar"]),
+    ([s for s in RAW_STAGES if s != "topics8"], ["topics8"]),
+    ([s for s in RAW_STAGES if s != "ages"], ["ages"]),
+    (["merge", "totals"], ["ages", "topics8", "regiostar"]),
+    (["regiostar"], ["ages", "topics8"]),
+])
+def test_extend_refuses_tables_from_two_sources(tmp_path, on, off):
+    cfg = _stages(tmp_path, on)
+    with pytest.raises(ValueError, match="extend would read") as error:
+        run_pipeline(cfg)
+    assert f"switch on {', '.join(off)}" in str(error.value)
+    # The dry run says so, too, instead of showing a plan that cannot run.
+    with pytest.raises(ValueError, match="extend would read"):
+        main(["--config", str(cfg.config_path), "--dry-run"])
+
+
+@pytest.mark.parametrize("on,extend", [
+    ([], True),                                 # prepared files for all three levels
+    (RAW_STAGES, True),
+    (["ages", "topics8", "regiostar"], True),   # the other stages are done already
+    (["merge", "totals"], False),               # only the raw stages
+])
+def test_extend_accepts_one_source(tmp_path, on, extend):
+    check_extend_inputs(_stages(tmp_path, on, extend))
