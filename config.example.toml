@@ -34,6 +34,7 @@ version_tag = "v2"             # suffix for output files, e.g. zensus2022_grid_1
 # topics = "all"                                  # everything in the catalog
 # tiers  = [1, 2]                                 # catalog tiers
 topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"] # explicit topic names
+# Typing real buildings from the output? Add "Geb_Gebaeudetyp" so it matches Whg_Gebaeudetyp.
 derived_tenure = true          # owner/renter households derived from Eigentuemerquote
 derived_vacancy = false        # occupied/vacant dwellings derived from Leerstandsquote (universe A anchor, ~3% below official B)
 two_level_topics = true        # country of birth / citizenship groups: domestic vs. foreign first, then the foreign groups; false = former single six-way fit

@@ -72,6 +72,13 @@ def test_unknown_topic_raises(tmp_path):
         """))
 
 
+@pytest.mark.parametrize("path", sorted(REPO.glob("config_*.toml")), ids=lambda p: p.name)
+def test_dwellings_and_buildings_by_type_are_harmonized_together(path):
+    """Harmonizing only the dwellings leaves cells with apartments but no apartment building."""
+    topics = load_config(path).topics
+    assert "Whg_Gebaeudetyp" not in topics or "Geb_Gebaeudetyp" in topics
+
+
 def test_subset_requires_prefixes(tmp_path):
     with pytest.raises(ValueError, match="requires non-empty ars_prefixes"):
         load_config(_write(tmp_path, """

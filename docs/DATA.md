@@ -318,6 +318,10 @@ A zero value in any harmonized category column is therefore **indistinguishable*
 disclosure-suppressed value that was rounded to zero by the Zensus release.
 Downstream models must treat zero as "missing or true zero" rather than "definitively zero".
 
+The official table writes "–" for "exactly zero or changed to zero", so a true zero and a value
+changed by the release are not distinguishable in the source. Topics that are not harmonized keep
+these zeros: a cell can report buildings and no building type. Only a harmonized topic closes the gap.
+
 For the household total the two can be told apart as far as the census allows. It publishes no
 household count below 3 and leaves such cells out of the household tables (554,938 cells with
 3.0 M residents in the 100 m tables). `hh_count_unpublished_100m-Gitter` marks these cells; a household

@@ -259,15 +259,15 @@ sanity = "warn"       # downgrade to warn so the run always completes
 write_manifest = true
 ```
 
-### (d) Tier 1+2 production — full _adj catalog for eqasim-bs controls
+### (d) Tier 1+2 — 9 topics
 
-This is the production harmonization scope used by the eqasim-bs control workflows.
+A wider scope than the eqasim-bs cell file, which is built with `config_mid_controls.toml`.
 It harmonizes all 9 Tier-1+2 topics (building/dwelling characteristics + household
 composition + citizenship) and auto-validates `sum(cats) == *_adj` for all 9 via `run_sanity`.
 Outputs are named with `v3_tier1_2` so they do not overwrite the v2 two-topic reference run.
 
 ```toml
-# config_tier1_2.toml — national production: Tier 1+2 (9 topics)
+# config_tier1_2.toml — national: Tier 1+2 (9 topics)
 [data]
 version_tag = "v3_tier1_2"
 
@@ -341,6 +341,23 @@ extend    = true
 # vg250_gpkg_path         = "data/raw/vg250/DE_VG250.gpkg"
 # gemeinde_age_csv_path   = "data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"
 # regiostar_ref           = "data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx"
+```
+
+### (f) Add one topic to an existing output
+
+To add a topic to an existing output, put the 10 km table plus the existing 1 km and 100 m files
+under their canonical names in `inputs_dir`, enable no `[stages]`, and name the new topic. All
+other columns of the 100 m file are copied unchanged. The 1 km file is rewritten, and empty values
+in it become 0 (`run_stage_a` replaces infinities and NaN with 0 in the 10 km and 1 km frames).
+
+```toml
+[data]
+inputs_dir  = "data/inputs"
+outputs_dir = "data/outputs"
+version_tag = "v3_midctrl_geb"  # existing file plus buildings; the old output is not overwritten
+
+[harmonize]
+topics = ["Geb_Gebaeudetyp"]
 ```
 
 ---
