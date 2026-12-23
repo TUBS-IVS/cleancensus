@@ -135,8 +135,8 @@ def main(argv: list[str] | None = None) -> int:
                           cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
                           cfg.outputs_dir / names.conflicts(
                               cfg.version_tag, subset=cfg.mode == "subset"),
-                          cfg.outputs_dir / names.consistency(
-                              cfg.version_tag, subset=cfg.mode == "subset"))
+                          *([cfg.outputs_dir / names.consistency(
+                              cfg.version_tag, subset=cfg.mode == "subset")] if cfg.consistency_report else []))
                 if p.exists()
             },
         }

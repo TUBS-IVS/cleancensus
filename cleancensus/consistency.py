@@ -46,8 +46,15 @@ def _identifier(frame, column):
     raise ValueError(f"Missing identifier {column}")
 
 
+def _without_attrs(frame):
+    """A shallow copy without ``attrs``, which pandas deep-copies on every column access."""
+    bare = frame.copy(deep=False)
+    bare.attrs = {}
+    return bare
+
+
 class _Table:
-    def __init__(self, frame, level, stage):
+    def __init__(self, frame, level, stage, active=None):
         self.frame = frame
         self.level = level
         self.stage = stage
@@ -56,7 +63,7 @@ class _Table:
             raise ValueError(f"GITTER_ID_{level} must contain unique, nonempty IDs")
         self.columns = set(frame.columns)
         self.catalog = _catalog(level)
-        self.active = frame.attrs.get("active_topics")
+        self.active = active
         self.values = {}
 
     @property
@@ -299,9 +306,8 @@ def _add_zero_building_check(table, results, dwellings, buildings, label, buildi
     ))
 
 
-def _spatial_rules(cells, parents, results):
+def _spatial_rules(cells, parents, complete, results):
     key = f"GITTER_ID_{parents.level}"
-    complete = cells.frame.attrs.get("complete_parent_ids", ())
     # Completeness requires evidence from the original child IDs, established by the caller.
     included = parents.ids.isin(complete).to_numpy()
     links = (
@@ -349,6 +355,17 @@ def audit(cells: pd.DataFrame, parents: pd.DataFrame, *, stage: str) -> pd.DataF
     strings such as a suppression dash, or NA, as a count. Missing IDs and
     signed differences (aligned with affected IDs) are included for reporting.
     """
+    return _audit(_without_attrs(cells), _without_attrs(parents), stage, **_evidence(cells, parents))
+
+
+def _evidence(cells, parents):
+    """What the caller declares in ``attrs``, read once and handed on as plain arguments."""
+    return {"complete": cells.attrs.get("complete_parent_ids", ()),
+            "active_cells": cells.attrs.get("active_topics"),
+            "active_parents": parents.attrs.get("active_topics")}
+
+
+def _audit(cells, parents, stage, *, complete, active_cells, active_parents):
     if stage not in ("raw", "baseline", "candidate"):
         raise ValueError(f"Unknown audit stage: {stage}")
     levels = [
@@ -359,12 +376,12 @@ def audit(cells: pd.DataFrame, parents: pd.DataFrame, *, stage: str) -> pd.DataF
     if cell_level == "10km":
         raise ValueError("Audit cells must be at 100 m or 1 km")
     parent_level = _LEVELS[_LEVELS.index(cell_level) + 1]
-    cell_table = _Table(cells, cell_level, stage)
-    parent_table = _Table(parents, parent_level, stage)
+    cell_table = _Table(cells, cell_level, stage, active_cells)
+    parent_table = _Table(parents, parent_level, stage, active_parents)
     results = []
     _row_rules(cell_table, results)
     _row_rules(parent_table, results)
-    _spatial_rules(cell_table, parent_table, results)
+    _spatial_rules(cell_table, parent_table, complete, results)
     return pd.DataFrame(results)
 
 
@@ -422,13 +439,13 @@ def summarize(cells: pd.DataFrame, parents: pd.DataFrame, *, stage: str = "candi
     """
     if squares_per_block < 1:
         raise ValueError("squares_per_block must be at least 1")
+    evidence = _evidence(cells, parents)
+    cells, parents = _without_attrs(cells), _without_attrs(parents)
     parts = []
     for cell_rows, parent_rows in _blocks(cells, parents, squares_per_block):
         block_cells = cells.iloc[cell_rows]
         block_parents = parents.iloc[parent_rows]
-        block_cells.attrs = dict(cells.attrs)
-        block_parents.attrs = dict(parents.attrs)
-        result = audit(block_cells, block_parents, stage=stage).drop(columns=_LISTS)
+        result = _audit(block_cells, block_parents, stage, **evidence).drop(columns=_LISTS)
         parts.append(result.assign(position=range(len(result))))
         del block_cells, block_parents
     stacked = pd.concat(parts, ignore_index=True)
@@ -490,6 +507,8 @@ def report_consistency(cfg) -> None:
     Findings are logged, never raised: a failing rule does not fail the run.
     """
     subset = cfg.mode == "subset"
+    path = cfg.outputs_dir / names.consistency(cfg.version_tag, subset=subset)
+    path.unlink(missing_ok=True)  # should this run fail to write one, no older report may stand in
     path_100 = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet") if subset else cfg.out_100
     schemas = {level: set(pq.ParquetFile(path).schema_arrow.names)
                for level, path in (("100m", path_100), ("1km", cfg.out_1))}
@@ -514,7 +533,6 @@ def report_consistency(cfg) -> None:
     report = report[["level", "topic", "rule", "guaranteed", "status", "checked",
                      "violations", "at_least_one", "absolute_sum", "maximum"]]
     report = report.astype({"violations": "Int64", "at_least_one": "Int64"})
-    path = cfg.outputs_dir / names.consistency(cfg.version_tag, subset=subset)
     report.to_csv(path, index=False)
     log.info(f"[INFO] consistency report: {len(report):,} rules, "
              f"{int(report['violations'].fillna(0).gt(0).sum()):,} with deviations "

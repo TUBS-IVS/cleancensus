@@ -111,3 +111,16 @@ def test_manifest_says_when_the_denoise_parameters_are_unknown(tmp_path, monkeyp
     block = _manifest(tmp_path, monkeypatch, DENOISE_CONFIG, report)["denoise"]
     assert set(block) == {"parameters_unknown", "config_values"}
     assert reason in block["parameters_unknown"] and block["config_values"] == _in_config(tmp_path)
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_manifest_lists_the_consistency_report_only_with_its_switch(tmp_path, monkeypatch, switch):
+    """A report left by an earlier run of the tag does not describe a run that wrote none."""
+    monkeypatch.setattr("cleancensus.cli.run_pipeline", lambda cfg, **_: ({}, 0))
+    outputs = tmp_path / "data/outputs"
+    outputs.mkdir(parents=True)
+    (outputs / "consistency_t.csv").write_text("level\n")
+    body = f'[data]\nversion_tag = "t"\n[run]\nconsistency_report = {str(switch).lower()}\n'
+    assert main(["--config", str(_write(tmp_path, body))]) == 0
+    manifest = json.loads((outputs / "run_manifest_t.json").read_text(encoding="utf-8"))
+    assert ("consistency_t.csv" in manifest["outputs"]) is switch
