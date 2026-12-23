@@ -148,3 +148,39 @@ entscheidet der Projektverantwortliche.
 - Umstellung von `cells_100m_path` in der Produktion samt Entscheidungsvermerk.
 - Dieselbe Ergänzung für die entrauschte Datei. Sie ist unabhängig vom Entrauschen, weil das Thema
   nur seine eigenen Spalten liest.
+
+## 8. Nachtrag vom 23.12.: Runden je Kilometerquadrat
+
+Festgelegt, bevor mit dieser Rundung gerechnet wurde. Bekannt waren die vier Varianten aus Abschnitt 5
+und der Zwischenbericht ihrer Prüfung.
+
+**Anlass.** Die Wohnortzuordnung rechnet je Zelle „Zahl der Häuser mal Anteil des Typs" und rundet jede
+Zelle für sich. Die angeglichene Tabelle hat Bruchteile, davon gehen viele verloren: In Zellen mit
+vollständigen Typangaben enthält sie 1.019 Mehrfamilienhäuser mehr als die heutige, nach der Rundung
+sind es 704 weniger. Gemessen wurden also Tabelle und Rundung zusammen.
+
+**Verfahren.** eqasim-bs hat dafür schon `controlled_round` (Cox 1987). Es rundet eine Tabelle so, dass
+die Zahl der Häuser je Zelle und die Zahl der Häuser je Typ im Kilometerquadrat erhalten bleiben und kein
+Wert systematisch verschoben wird. Die ebenfalls vorhandene Rundung nach größten Resten
+(`integerize_within_parents`) erhält nur eine der beiden Summen. Die Gebäudehöhe geht bewusst nicht in
+die Rundung ein, sonst taugt sie nicht mehr als Maßstab.
+
+**Varianten:** heutige Tabelle, neue Tabelle und „nur Lücken füllen", jeweils je Quadrat gerundet.
+
+**Neue Regel für diese Varianten.** Punkt 5 aus Abschnitt 5 war schlecht gewählt: Je Zelle werden die
+größten Häuser zuerst zu Mehrfamilienhäusern, jedes zusätzliche ist also zwangsläufig kleiner als die
+bisherigen. Punkt 4 maß die Datei vor der Rundung statt der Häuser, mit denen das Modell rechnet.
+Empfohlen wird eine Variante jetzt nur, wenn gegenüber heute alles gilt:
+
+1. Mehr Haushalte haben ein passendes Haus, in der Stadt und im Umland.
+2. Kein Haushalt liegt über der Kapazität, und der Personenfehler nach den Umzügen steigt auf 100 m und
+   auf 1 km um höchstens 1 %.
+3. Nach der Zuordnung sinkt der Abstand zur Gemeindetabelle für Mehrfamilienhäuser (Spanne) und für
+   „anderer Gebäudetyp".
+4. Die Gebäudehöhe trennt die Typen nicht schlechter: Wahrscheinlichkeit, dass ein zufälliges
+   Mehrfamilienhaus höher ist als ein zufälliges Ein- oder Zweifamilienhaus, in Zellen mit
+   veröffentlichten Typen.
+
+Bestehen mehrere, entscheidet der kleinere Abstand bei den Mehrfamilienhäusern, bei weniger als 10 %
+Unterschied die neue Tabelle ohne Mischung. Der Ausgang der alten Regel bleibt stehen: Mit der heutigen
+Rundung wird keine Variante empfohlen.
