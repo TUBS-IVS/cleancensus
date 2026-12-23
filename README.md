@@ -15,6 +15,8 @@ tables for synthetic-population generation.
 
 *3.15 million 100 m cells, harmonized by cleancensus*
 
+> **Known error in the right-hand map:** home ownership is drawn too high. The old formula left out cells with a suppressed ownership rate and weighted by residents, which gives 56 % nationally instead of the official 44 %. `tools/make_hero_figure.py` is corrected; the image will be redrawn with the next national run.
+
 ```mermaid
 flowchart LR
     subgraph RI["raw ingest"]
@@ -113,7 +115,7 @@ Six attributes computed end-to-end by the pipeline, shown for the **Braunschweig
   </tr>
 </table>
 
-*Every panel is derived or harmonized end-to-end: gender split from GENESIS per-Gemeinde shares, senior-household status (Seniorenstatus), dwelling-type distribution (Wohnung_Gebaeudetyp_Groesse), tenure (Eigentuemerquote), vacancy (Leerstandsquote) and mean household size — all from the harmonized 100 m grid, on fixed reproducible colour scales. Any region: `python tools/make_attribute_gallery.py --window-ars <ARS5>` (default: 03101 = Braunschweig).*
+*Every panel is derived or harmonized end-to-end: gender split from GENESIS per-Gemeinde shares, senior-household status (Seniorenstatus), dwelling-type distribution (Wohnung_Gebaeudetyp_Groesse), tenure (Eigentuemerquote), vacancy (Leerstandsquote) and mean household size — all from the harmonized 100 m grid, on fixed reproducible colour scales. The vacancy panel shows the published rates of the single cells; cells whose rate is suppressed stay empty, like cells without dwellings. Any region: `python tools/make_attribute_gallery.py --window-ars <ARS5>` (default: 03101 = Braunschweig).*
 
 ### Regional variation across Germany
 
@@ -121,7 +123,9 @@ Zoomed out to all of Germany (5 km bins), the same harmonized attributes reveal 
 
 ![Regional variation across Germany — vacant homes and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-*Regenerate via `python tools/make_attribute_gallery.py --macro`; pick other attributes with `--macro-attrs vacancy,home_ownership,senior_only,mfh,male_share,mean_hh_size` or focus on the north with `--macro-region north`.*
+> **Known error in the left-hand map:** vacancy is drawn too low and the regional contrast is distorted. The old formula counted suppressed vacancy rates as 0, which gives 3.1 % nationally instead of the official 4.3 %. `tools/make_attribute_gallery.py` is corrected; the image will be redrawn with the next national run.
+
+*Regenerate via `python tools/make_attribute_gallery.py --macro --parquet <100 m output file>` (the vacancy map needs `derived_vacancy = true`); pick other attributes with `--macro-attrs vacancy,home_ownership,senior_only,mfh,male_share,mean_hh_size` or focus on the north with `--macro-region north`.*
 
 ---
 
@@ -542,12 +546,12 @@ See [`docs/METHOD.md`](docs/METHOD.md) for the full mathematical description.
 `--gemeinde-controls` builds Gemeinde-level and Kreis-level control parquets from the
 Regionaltabellen P2/P4 (`Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`):
 
-- **Erwerbsstatus** (employment status): national total 80 777 360 persons 15+;
+- **Erwerbsstatus** (employment status): national total 80 777 360 persons of all ages;
   41 043 450 Erwerbstätige
-- **Schulabschluss** and **Berufl. Abschluss**: 69 439 520 persons each
+- **Schulabschluss** and **Berufl. Abschluss**: 69 439 520 persons 15+ each
 
-`--fill harmonize` fills suppressed cells via Kreis-level distribution downscaling +
-trust-blended IPF and adds an `is_estimated` bool column.
+`--fill harmonize` fills only the suppressed values, from what the published values leave of the
+Kreis (population shares and IPF), and adds an `is_estimated` bool column.
 
 See [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md) for category lists, MiD
 crosswalks, geography notes, and the overspecification warning.

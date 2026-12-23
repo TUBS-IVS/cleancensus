@@ -41,8 +41,12 @@ def destination(seed):
     return OUT if seed == 1234 else OUT / f"seed-{seed}"
 
 
-def warm_kernels():
-    """Compile each kernel on artificial data before measuring any arm."""
+def warm_kernels(single_thread=True):
+    """Compile each kernel on artificial data before measuring any arm.
+
+    HiGHS keeps the thread pool of the first solve in a process, so ``single_thread``
+    must match the solves around this call.
+    """
     warmup()
     x = np.zeros((4, 33), dtype=np.int64)
     x[:, 0] = x[:, 18] = [1, 3, 2, 2]
@@ -56,7 +60,7 @@ def warm_kernels():
     inactive = x[:, 13:].copy()
     freq, _ = profiles(x, inactive)
     for arm in ("Generate", "Fusion"):
-        enrich(part, part.initial, inactive, jobs, freq, 8, arm, 42, .2, single_thread=True)
+        enrich(part, part.initial, inactive, jobs, freq, 8, arm, 42, .2, single_thread=single_thread)
 
 
 def audit(rows, goal, arms, budget, workers):

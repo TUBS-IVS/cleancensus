@@ -4,7 +4,7 @@
 
 ## Ergebnis für alle 5.132 Zellen
 
-Mittelwerte der prozentualen Abweichung (WAPE) aus drei gepaarten Starts mit identischem Zeitlimit von 30 Sekunden. Kleinere Werte sind besser. Die letzte Spalte zeigt, wie viel von diesem Zeitlimit vor der eigentlichen Suche für Vorbereitung, Trainingsbeispiele, Modellanpassung und Vorhersage verbraucht wurde.
+Mittelwerte der prozentualen Abweichung (WAPE) aus drei gepaarten Starts mit identischem Zeitlimit von 30 Sekunden. Kleinere Werte sind besser. Die letzte Spalte zeigt, wie viel von diesem Zeitlimit vor der eigentlichen Suche für Vorbereitung, Modellanpassung und Vorhersage verbraucht wurde. Die Trainingsbeispiele sind nur bei M enthalten. Ensemble und H+ lesen sie [aus dem Archiv](#vergleich-unter-gleichem-zeitlimit).
 
 | Quelle | Gruppenwahl | HH-Größen | Alter × Geschlecht | Gemeinsam | Seniorenstatus | Gebäudeindikator | Vorbereitung |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -49,7 +49,11 @@ Alle Methoden starten mit denselben Haushaltsinstanzen aus [H](VARIANT_GH_BRAUNS
 | H+ (`HplusTime`) | Zufällige und ensemblegeführte Suche aus H. Der beste zulässige Stand je Quadrat wird mit dem Ensemble verfeinert. |
 | M (`M`) | Wie H+ mit einer Graph-Attention-Schicht als Ersatz für die bisherige Gruppenwahl. Training anhand von Tauschversuchen zwischen jeweils acht Zellen. |
 
-Die Uhr läuft **30 Sekunden pro Verfahren**, einschließlich Merkmalsberechnung für das Modell, Trainingsbeispielen, Modellanpassung, Vorhersage, Gruppenauswahl und Suche. Die Zufallsvariante kann diese Zeit fast vollständig für die Suche nutzen. Modell und Datenquellen bleiben pro Start getrennt. Das gemeinsame Einlesen, der Aufbau der identischen H-Ausgangsblöcke, ein Kompilierungslauf auf künstlichen Daten sowie Speichern und unabhängige Rückprüfungen liegen außerhalb des Zeitlimits. Eine fertige Lösung für ein Quadrat zählt nur, wenn der Suchschritt mit bewerteter Zuordnung bis zum Stichtag abgeschlossen war. Bereits laufende Aufgaben dürfen danach auslaufen. Ihre verspäteten Ergebnisse werden verworfen. Laufzeiten stehen als Wandzeit in Sekunden in den Tabellen.
+Die Uhr läuft **30 Sekunden pro Verfahren**, einschließlich Merkmalsberechnung für das Modell, Modellanpassung, Vorhersage, Gruppenauswahl und Suche.
+
+**Nur M erzeugt seine Trainingsbeispiele innerhalb dieser Zeit.** Ensemble und H+ lesen die fertigen G-Paarversuche und die ganzzahlig optimierten Größenziele (MILP) aus dem [Archiv von G und H](VARIANT_GH_BRAUNSCHWEIG.md). Deren Rechenzeit zählt in diesem Vergleich nicht mit. Für Start 1234 waren es bei MiD 28,9 s für die G-Versuche und 25,8 s für die Ziele, bei SynPop 18,4 s und 27,2 s. Für die Starts 1235 und 1236 lagen die G-Versuche in derselben Größenordnung. Die Ziele brauchten dort nur 7 bis 11 s, weil gleiche Zellaufgaben wiederverwendet wurden. Beide Rechnungen fielen schon beim Aufbau von H an, also bei der Ausgangslage aller vier Verfahren. Das Zeitlimit ist damit für die Suche ab H gleich, der gesamte Aufwand für das jeweilige Modell nicht. Gegenüber M sind Ensemble und H+ dadurch begünstigt.
+
+Die Zufallsvariante kann diese Zeit fast vollständig für die Suche nutzen. Modell und Datenquellen bleiben pro Start getrennt. Das gemeinsame Einlesen, der Aufbau der identischen H-Ausgangsblöcke, ein Kompilierungslauf auf künstlichen Daten sowie Speichern und unabhängige Rückprüfungen liegen außerhalb des Zeitlimits. Eine fertige Lösung für ein Quadrat zählt nur, wenn der Suchschritt mit bewerteter Zuordnung bis zum Stichtag abgeschlossen war. Bereits laufende Aufgaben dürfen danach auslaufen. Ihre verspäteten Ergebnisse werden verworfen. Laufzeiten stehen als Wandzeit in Sekunden in den Tabellen.
 
 Die Verfahren laufen je Quelle nacheinander. Ihre Reihenfolge rotiert mit dem Startwert. MiD nutzt 16 parallele Aufgaben auf dem Projektserver, SynPop 10 auf dem lokalen Rechner. BLAS und OpenMP verwenden je einen Thread. Die Quellen sind jeweils mit dem gleichen Zeitlimit pro Verfahren ausgewertet. Ein direkter Geschwindigkeitsvergleich zwischen beiden Rechnern wäre unzulässig. Zeitgrenzen führen selbst bei festen Zufallszahlen zu kleinen Unterschieden zwischen Wiederholungen.
 

@@ -42,6 +42,9 @@ Data source (read-only)
 ------------------------
     data/outputs/cells_100m_with_gender_backf_binneds_happyorphans_with_aggs_regiostar_v3.parquet
 
+Another output file is read with ``--parquet``. The macro map of vacant homes needs the
+columns of the vacancy stage (``derived_vacancy = true``).
+
 Default window: 50 x 50 km centred on Braunschweig (ARS-5 prefix 03101).
 """
 from __future__ import annotations
@@ -103,6 +106,9 @@ MIETER_HH = "MieterHH_Tenure_100m-Gitter"
 
 # Panel 5 - Vacancy rate
 LEER = "Leerstandsquote_Leerstandsquote_100m-Gitter"
+# Macro map: the raw quote is missing in most cells, so only the counts can be summed.
+BEWOHNT = "BewohntWhg_Leerstand_100m-Gitter"
+LEERSTEHEND = "LeerstehendWhg_Leerstand_100m-Gitter"
 
 # Panel 6 - Mean HH size
 EINWOHNER = "Einwohner_Bevoelkerungszahl_100m-Gitter"
@@ -810,9 +816,9 @@ MACRO_ATTRS = {
         "subtitle": "share of dwellings standing empty",
         "cb_label": "%",
         "cmap": "plasma",
-        # Dwelling-weighted mean of the per-cell Leerstandsquote.
-        "num": lambda d: d[LEER].fillna(0).values * d[WHG_TOT].fillna(0).values,
-        "den": lambda d: d[WHG_TOT].fillna(0).values,
+        # Counts from the vacancy stage, which estimates suppressed quotes.
+        "num": lambda d: 100.0 * d[LEERSTEHEND].values,
+        "den": lambda d: d[BEWOHNT].values + d[LEERSTEHEND].values,
     },
     "male_share": {
         "title": "Share of men",
@@ -954,16 +960,30 @@ def render_macro(df: pd.DataFrame, attr_keys: list[str], region: str,
 # Main
 # ---------------------------------------------------------------------------
 
+def read_cells(path: Path, macro_keys: list[str]) -> pd.DataFrame:
+    """Read the needed columns; the vacancy counts only if that macro map is drawn."""
+    cols = list(NEEDED_COLS)
+    if "vacancy" in macro_keys:
+        missing = {BEWOHNT, LEERSTEHEND} - set(pq.read_schema(path).names)
+        if missing:
+            raise ValueError(
+                f"{path} has no {sorted(missing)}; run the pipeline with derived_vacancy = true "
+                "or choose other --macro-attrs"
+            )
+        cols += [BEWOHNT, LEERSTEHEND]
+    return pq.read_table(path, columns=cols).to_pandas()
+
+
 def make_gallery(ars5: str = "03101", dpi: int = 150, ncols: int = 2,
                  individual: bool = False, region_name: str | None = None,
                  highlight: str | None = None, variants: bool = False,
                  macro: bool = False, macro_attrs: list[str] | None = None,
                  macro_region: str = "germany", macro_bin_km: float = 5.0,
-                 render_gallery: bool = True, scale_mode: str = "fixed") -> Path | None:
+                 render_gallery: bool = True, scale_mode: str = "fixed",
+                 parquet: Path = PARQUET) -> Path | None:
     t0 = time.time()
-    print(f"Reading {PARQUET} ...")
-    table = pq.read_table(PARQUET, columns=NEEDED_COLS)
-    df = table.to_pandas()
+    print(f"Reading {parquet} ...")
+    df = read_cells(parquet, (macro_attrs or DEFAULT_MACRO_ATTRS) if macro else [])
     print(f"  {len(df):,} rows loaded in {time.time()-t0:.1f}s")
 
     t1 = time.time()
@@ -1012,6 +1032,12 @@ def main():
         default="03101",
         metavar="ARS5",
         help="5-character ARS prefix identifying the target Kreis (default: 03101 = Braunschweig)",
+    )
+    parser.add_argument(
+        "--parquet",
+        type=Path,
+        default=PARQUET,
+        help="100 m output file to draw (default: %(default)s)",
     )
     parser.add_argument(
         "--region-name",
@@ -1103,6 +1129,7 @@ def main():
         macro_bin_km=args.macro_bin_km,
         render_gallery=not args.no_gallery,
         scale_mode=args.scale,
+        parquet=args.parquet,
     )
 
 

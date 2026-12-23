@@ -258,7 +258,9 @@ Guarantees with `--fill harmonize` (largest values of the national run in bracke
 - Published Gemeinde values stay, apart from rounding differences between the two levels (11 persons,
   never more than 2 %).
 - Sum(Gemeinden) meets the published Kreis value up to rounding (30 persons).
-- Categories add up to their total up to rounding (40 persons).
+- Categories add up to their total up to rounding (80 persons).
+- Fine categories by sex are fitted per category (men + women = all). Their sum over the categories
+  is not fitted and can miss the total of that sex by more (133 persons).
 - A category that is suppressed for a Kreis is what its other categories leave of the Kreis total.
 
 **Overspecification reminder:** prefer few reliable controls; Gemeinde-level estimated

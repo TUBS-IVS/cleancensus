@@ -309,6 +309,21 @@ def test_backfill_keeps_the_municipality_shares_next_to_a_cell_without_municipal
     np.testing.assert_allclose(out.loc[0, M_COLS].to_numpy(float), 10 * own, rtol=1e-6)
 
 
+def test_backfill_logs_who_gets_national_shares(caplog):
+    gem_m, gem_f, _ = _table_without_people(range(101))  # the first municipality lists no ages
+    cells = pd.DataFrame({c: [0.0] * 4 for c in AGE_COLS})
+    cells["GITTER_ID_100m"] = ["W", "X", "Y", "Z"]
+    cells["RegionalSchlüssel_ARS"] = [*gem_m.columns, "999999999999", None]
+    cells["POP_TOTAL_100m_adj"] = [50.0, 10.0, 700.0, 500.0]
+    cells["is_orphan"] = True
+    split = add_gender_split(cells, gem_m, gem_f)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        backfill_orphans(split, gem_m, gem_f)
+    assert "filled 4 orphan rows" in caplog.text
+    assert ("3 of them (1,250 persons) with the national shares because the reference table has "
+            "no ages for their municipality") in caplog.text
+
+
 def test_missing_key_stays_missing(caplog):
     """A cell outside all municipalities keeps an empty key, not the text '<NA>'."""
     gem_m, gem_f = _make_gem_tables(n_ars=2)
