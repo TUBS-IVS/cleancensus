@@ -36,6 +36,7 @@ Output
 from __future__ import annotations
 
 import os
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Optional
 
@@ -46,6 +47,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.logsetup import get_logger
 from cleancensus.progress import progress_iter
 
@@ -232,30 +234,29 @@ def join_gemeinde_streaming(
     log.info("streaming %d rows in chunks of %d", n_rows, chunk_size)
 
     n_chunks = (n_rows + chunk_size - 1) // chunk_size
-    for start in progress_iter(range(0, n_rows, chunk_size), "gemeinde/sjoin", total=n_chunks):
-        chunk_full = cells_all.iloc[start : start + chunk_size, :].copy()
+    with replacing(out_path) as tmp, ExitStack() as open_writer:
+        for start in progress_iter(range(0, n_rows, chunk_size), "gemeinde/sjoin", total=n_chunks):
+            chunk_full = cells_all.iloc[start : start + chunk_size, :].copy()
 
-        pts = _parse_centroids_3035(chunk_full, CELLS_ID_COL)
-        joined = gpd.sjoin(pts, gem, how="left", predicate="within")
-        joined = joined.drop(columns=["index_left", "index_right"], errors="ignore")
+            pts = _parse_centroids_3035(chunk_full, CELLS_ID_COL)
+            joined = gpd.sjoin(pts, gem, how="left", predicate="within")
+            joined = joined.drop(columns=["index_left", "index_right"], errors="ignore")
 
-        attrs = pd.DataFrame(joined.drop(columns="geometry"))[
-            [CELLS_ID_COL] + ARS_NEW_COLS
-        ]
-        enriched = chunk_full.merge(attrs, on=CELLS_ID_COL, how="left")
+            attrs = pd.DataFrame(joined.drop(columns="geometry"))[
+                [CELLS_ID_COL] + ARS_NEW_COLS
+            ]
+            enriched = chunk_full.merge(attrs, on=CELLS_ID_COL, how="left")
 
-        enriched = _coerce_for_arrow(enriched, force_string)
+            enriched = _coerce_for_arrow(enriched, force_string)
 
-        table = pa.Table.from_pandas(
-            enriched[out_cols], preserve_index=False, schema=schema
-        )
-        if writer is None:
-            schema = table.schema
-            writer = pq.ParquetWriter(out_path.as_posix(), schema, compression="zstd")
-        writer.write_table(table)
-
-    if writer is not None:
-        writer.close()
+            table = pa.Table.from_pandas(
+                enriched[out_cols], preserve_index=False, schema=schema
+            )
+            if writer is None:
+                schema = table.schema
+                writer = open_writer.enter_context(
+                    pq.ParquetWriter(tmp, schema, compression="zstd"))
+            writer.write_table(table)
 
     log.info("wrote %s (%d rows)", out_path.name, n_rows)
 

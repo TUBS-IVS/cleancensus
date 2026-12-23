@@ -20,11 +20,11 @@ rather than writing separate outputs.
 """
 from __future__ import annotations
 
-import os
 
 import numpy as np
 import pandas as pd
 
+from cleancensus.atomic import replacing
 from cleancensus.harmonization import (
     TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
@@ -95,7 +95,8 @@ def run_vacancy(cfg) -> None:
     df1 = pd.read_parquet(cfg.out_1)
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
     df1 = build_parent_vacancy(df1)
-    df1.to_parquet(cfg.out_1, index=False)
+    with replacing(cfg.out_1) as tmp:
+        df1.to_parquet(tmp, index=False)
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
     # --- 100m ---
@@ -153,7 +154,8 @@ def run_vacancy(cfg) -> None:
             dtype_out=np.float32,
             verbose=True,
         )
-        df100.to_parquet(subset_path, index=False)
+        with replacing(subset_path) as tmp:
+            df100.to_parquet(tmp, index=False)
         log.info(f"wrote subset {subset_path} (+2 cols, {len(df100):,} rows)")
         return
 
@@ -205,32 +207,27 @@ def run_vacancy(cfg) -> None:
     )
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
-    tmp_path = cfg.out_100.with_suffix(".tmp.parquet")
     dataset = ds.dataset(cfg.out_100, format="parquet")
     keep_cols = list(dataset.schema.names)
     full_schema = pa.schema(
         list(dataset.schema)
         + [pa.field(OCC_100, pa.float32()), pa.field(VAC_100, pa.float32())]
     )
-    writer, pos = None, 0
+    pos = 0
     scanner = dataset.scanner(columns=keep_cols, batch_size=1_000_000)
-    for rb in scanner.to_reader():
-        tbl = pa.Table.from_batches([rb])
-        n = tbl.num_rows
-        for c in (OCC_100, VAC_100):
-            tbl = tbl.append_column(
-                c,
-                pa.array(df100[c].iloc[pos : pos + n].to_numpy(), type=pa.float32()),
-            )
-        tbl = tbl.select([f.name for f in full_schema])
-        if writer is None:
-            writer = pq.ParquetWriter(tmp_path, full_schema)
-        writer.write_table(tbl)
-        pos += n
-    if writer:
-        writer.close()
-    assert pos == len(df100), f"row mismatch: streamed {pos} vs frame {len(df100)}"
-    os.replace(tmp_path, cfg.out_100)
+    with replacing(cfg.out_100) as tmp, pq.ParquetWriter(tmp, full_schema) as writer:
+        for rb in scanner.to_reader():
+            tbl = pa.Table.from_batches([rb])
+            n = tbl.num_rows
+            for c in (OCC_100, VAC_100):
+                tbl = tbl.append_column(
+                    c,
+                    pa.array(df100[c].iloc[pos : pos + n].to_numpy(), type=pa.float32()),
+                )
+            tbl = tbl.select([f.name for f in full_schema])
+            writer.write_table(tbl)
+            pos += n
+        assert pos == len(df100), f"row mismatch: streamed {pos} vs frame {len(df100)}"
     log.info(f"wrote {cfg.out_100} (+2 cols, {pos:,} rows)")
 
 

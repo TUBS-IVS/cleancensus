@@ -522,8 +522,7 @@ def _decode_result(name: str, msg):
 def _on_stage_failure(name: str, running: dict) -> None:
     """Called when a stage failed while others still run: let them finish.
 
-    Running stages are never killed: a half-written artifact would count as complete
-    (``is_complete`` checks existence) on the next run.
+    Running stages are never killed: their finished output is the cache of the next run.
     """
     if running:
         log.warning("stage %s failed; waiting for running stage(s) %s to finish before "

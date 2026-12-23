@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.logsetup import get_logger
 from cleancensus.progress import progress_iter
 
@@ -844,7 +845,8 @@ def run_ages_1km(cfg) -> None:  # cfg: Config
     df10_with_ages[f"{POP_COL_10KM}_adj"] = adjusted_cell_totals
 
     out10 = work / names.work("ages", "10km")
-    df10_with_ages.to_parquet(out10)
+    with replacing(out10) as tmp:
+        df10_with_ages.to_parquet(tmp)
     log.info("wrote %s  (rows=%d)", out10.name, len(df10_with_ages))
 
     # ------------------------------------------------------------------
@@ -892,7 +894,8 @@ def run_ages_1km(cfg) -> None:  # cfg: Config
 
     df1_with_ages = df1.join(ages_1km)
     out1 = work / names.work("ages", "1km")
-    df1_with_ages.to_parquet(out1)
+    with replacing(out1) as tmp:
+        df1_with_ages.to_parquet(tmp)
     log.info("wrote %s  (rows=%d)", out1.name, len(df1_with_ages))
 
 
@@ -962,7 +965,8 @@ def run_ages_100m(cfg) -> None:  # cfg: Config
 
     df100_with_ages = df100.join(ages_100m_ok)
     out100 = work / names.work("ages", "100m")
-    df100_with_ages.to_parquet(out100)
+    with replacing(out100) as tmp:
+        df100_with_ages.to_parquet(tmp)
     log.info("wrote %s  (rows=%d)", out100.name, len(df100_with_ages))
 
 

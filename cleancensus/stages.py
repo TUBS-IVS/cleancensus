@@ -10,6 +10,7 @@ import sys
 import numpy as np
 import pandas as pd
 
+from cleancensus.atomic import replacing
 from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
@@ -161,7 +162,8 @@ def run_stage_a(cfg) -> None:
             df1[c] = res[c].values.astype(np.float32)
 
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
-    df1.to_parquet(cfg.out_1, index=False)
+    with replacing(cfg.out_1) as tmp:
+        df1.to_parquet(tmp, index=False)
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
 
@@ -272,7 +274,8 @@ def run_stage_b(cfg) -> None:
     if parents is not None:
         # Subset mode: write the SUBSET frame directly (no streaming)
         out = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
-        df100_min.to_parquet(out, index=False)
+        with replacing(out) as tmp:
+            df100_min.to_parquet(tmp, index=False)
         log.info(f"subset frame written to {out} (no streaming on subset runs)")
         return
 
@@ -293,7 +296,7 @@ def run_stage_b(cfg) -> None:
     ]
     full_schema = pa.schema(base_fields + extra_fields)
 
-    writer, pos, batch_size = None, 0, 1_000_000
+    pos, batch_size = 0, 1_000_000
     scanner = dataset.scanner(columns=keep_cols, batch_size=batch_size)
     # Approximate total batches from row-group metadata (best-effort)
     try:
@@ -303,32 +306,29 @@ def run_stage_b(cfg) -> None:
         )
     except Exception:
         _n_rg = None
-    for rb in progress_iter(scanner.to_reader(), "stage_b/stream-write", total=_n_rg):
-        tbl = pa.Table.from_batches([rb])
-        n = tbl.num_rows
-        combined = tbl
-        for c in new_cols:
-            in_schema = c in combined.schema.names
-            expected_type = full_schema.field(c).type
-            arr = pa.array(
-                df100_min[c].iloc[pos : pos + n].to_numpy(), type=expected_type
-            )
-            if in_schema:
-                combined = combined.set_column(
-                    combined.schema.get_field_index(c), c, arr
+    with replacing(cfg.out_100) as tmp, pq.ParquetWriter(tmp, full_schema) as writer:
+        for rb in progress_iter(scanner.to_reader(), "stage_b/stream-write", total=_n_rg):
+            tbl = pa.Table.from_batches([rb])
+            n = tbl.num_rows
+            combined = tbl
+            for c in new_cols:
+                in_schema = c in combined.schema.names
+                expected_type = full_schema.field(c).type
+                arr = pa.array(
+                    df100_min[c].iloc[pos : pos + n].to_numpy(), type=expected_type
                 )
-            else:
-                combined = combined.append_column(c, arr)
-        combined = combined.select([f.name for f in full_schema])
-        if writer is None:
-            writer = pq.ParquetWriter(cfg.out_100, full_schema)
-        writer.write_table(combined)
-        pos += n
-    if writer:
-        writer.close()
-    assert pos == len(df100_min), (
-        f"row mismatch: streamed {pos} vs frame {len(df100_min)}"
-    )
+                if in_schema:
+                    combined = combined.set_column(
+                        combined.schema.get_field_index(c), c, arr
+                    )
+                else:
+                    combined = combined.append_column(c, arr)
+            combined = combined.select([f.name for f in full_schema])
+            writer.write_table(combined)
+            pos += n
+        assert pos == len(df100_min), (
+            f"row mismatch: streamed {pos} vs frame {len(df100_min)}"
+        )
     log.info(
         f"wrote {cfg.out_100} (+{len(extra_fields)} new cols, {pos:,} rows)"
     )

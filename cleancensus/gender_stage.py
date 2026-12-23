@@ -45,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.logsetup import get_logger
 from cleancensus.progress import progress_iter
 
@@ -612,7 +613,8 @@ def run_gender(cfg) -> None:
     log.info("backfilled %d rows", n_filled)
 
     # --- 5) Write output ---
-    cells.to_parquet(cells_out, index=False)
+    with replacing(cells_out) as tmp:
+        cells.to_parquet(tmp, index=False)
     log.info("wrote %s (%d rows)", cells_out.name, len(cells))
 
 

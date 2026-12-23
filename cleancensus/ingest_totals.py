@@ -30,6 +30,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.logsetup import get_logger
 
 if TYPE_CHECKING:
@@ -446,7 +447,8 @@ def run_totals(cfg) -> None:  # cfg: Config
     log.info("loading %s", inp10)
     df10 = pd.read_parquet(inp10)
     df10, pop10 = collapse_population_totals(df10, "10km")
-    df10.to_parquet(out10, index=False)
+    with replacing(out10) as tmp:
+        df10.to_parquet(tmp, index=False)
     log.info("wrote %s  (rows=%d, col=%s)", out10.name, len(df10), pop10)
 
     # ------------------------------------------------------------------
@@ -462,7 +464,8 @@ def run_totals(cfg) -> None:  # cfg: Config
     df1 = proportional_adjust_to_parent(
         df1, df10, "1km", "10km", pop1, pop10, _copy=False
     )
-    df1.to_parquet(out1, index=False)
+    with replacing(out1) as tmp:
+        df1.to_parquet(tmp, index=False)
     log.info("wrote %s  (rows=%d, col=%s)", out1.name, len(df1), pop1)
 
     # ------------------------------------------------------------------
@@ -478,7 +481,8 @@ def run_totals(cfg) -> None:  # cfg: Config
     df100 = proportional_adjust_to_parent(
         df100, df1, "100m", "1km", pop100, pop1, _copy=False
     )
-    df100.to_parquet(out100, index=False)
+    with replacing(out100) as tmp:
+        df100.to_parquet(tmp, index=False)
     log.info("wrote %s  (rows=%d, col=%s)", out100.name, len(df100), pop100)
 
 
