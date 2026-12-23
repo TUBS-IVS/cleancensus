@@ -840,6 +840,49 @@ def test_damaged_birth_table_is_named(tmp_path):
         plan(cfg)
 
 
+# --- cached files with municipal keys from before the correction --------------------------------
+
+KEY_STAGES = ("gemeinde", "gender", "topics8", "aggs", "regiostar")
+
+
+def _key_config(tmp_path, off=(), extra=""):
+    return _cfg(tmp_path, "[harmonize]\nfine_age_groups = false\n[stages]\n"
+                + "".join(f"{s} = true\n" for s in KEY_STAGES if s not in off) + extra)
+
+
+def _put_keys(cfg, old=()):
+    """All 100 m work files that carry the municipal key; those of ``old`` with the key of 1 January 2022."""
+    for stage in KEY_STAGES:
+        frame = pd.DataFrame({"GITTER_ID_1km": ["a", "b", "c"], "AGE_16": 1.0, "AGE_17": 1.0,
+                              "M_AGE_0_9_agg": 1, "RegioStaR2": 1})
+        _put_births(cfg, "1km", two_level=True)
+        frame["RegionalSchlüssel_ARS"] = ["031010000000", None, "120735310440" if stage in old else "120735051440"]
+        frame.to_parquet(cfg.work_dir / names.work(stage, "100m"))
+
+
+@pytest.mark.parametrize("first", KEY_STAGES)
+def test_cached_tables_with_old_municipal_keys_are_refused(tmp_path, first):
+    cfg = _key_config(tmp_path)
+    _put_keys(cfg)
+    plan(cfg)
+    _put_keys(cfg, old=KEY_STAGES[KEY_STAGES.index(first):])
+    path = cfg.work_dir / names.work(first, "100m")
+    for options in ({}, {"from_stage": "extend"}):
+        message = _refusal(cfg, **options)
+        assert str(path) in message and f"--from {first} --force" in message
+    assert plan(cfg, force=True, from_stage=first)
+    plan(cfg, from_stage="sanity")  # nothing is built on them
+
+
+def test_the_way_out_of_old_municipal_keys_starts_where_they_come_from(tmp_path):
+    cfg = _key_config(tmp_path, off=("gemeinde",))
+    _put_keys(cfg, old=KEY_STAGES)
+    assert "with gemeinde = true in [stages] and --from gemeinde --force" in _refusal(cfg)
+    subset = _key_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["12073"]\n')
+    assert '--from gemeinde --force and a config with mode = "national"' in _refusal(subset)
+    plan(dataclasses.replace(cfg, stages={**cfg.stages, **dict.fromkeys(KEY_STAGES, False)}))  # prepared inputs
+
+
 # --- output files of another fit ---------------------------------------------------------------
 
 FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False}
@@ -962,6 +1005,32 @@ def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, se
         _put_output(cfg, "1km", {**NEW})
         _put_output(other, "100m", {**NEW})
         plan(cfg)
+
+
+@pytest.mark.parametrize("fine", [True, False])
+def test_each_file_is_compared_with_the_settings_of_its_own_level(tmp_path, fine):
+    """The 1 km ages come from the stages, the 100 m table is a prepared one: nobody knows how it was fitted."""
+    def config(mode):
+        return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = {str(fine).lower()}\n"
+                              f"[stages]\ntopics8 = true\nextend = true\n[scope]\nmode = \"{mode}\"\n"
+                              + 'ars_prefixes = ["03101"]\n' * (mode == "subset"))
+
+    national, subset = config("national"), config("subset")
+    fit = extend_fit(national, "100m")
+    assert fit["fine_age_groups"] is None and extend_fit(national, "1km")["fine_age_groups"] is fine
+    path = _put_output(national, "100m", fit)
+    for level in ("1km", "100m"):
+        _put_births(subset, level, two_level=True)
+    for stage in ("ages", "topics8") * fine:
+        file = subset.work_dir / names.work(stage, "1km")
+        pd.read_parquet(file).assign(**dict.fromkeys(make_infr_bins("1km").cols_to_ranges, 1.0)).to_parquet(file)
+    plan(subset)
+    # a setting that both files know still counts
+    _put_births(subset, "100m", two_level=True).unlink()
+    path = _put_output(national, "100m", {**fit, "two_level_topics": False})
+    message = _refusal(subset)
+    assert str(path) in message and "two_level_topics is false in the file" in message
+    assert "fine_age_groups" not in message
 
 
 def test_files_without_tenure_columns_yet_are_accepted(tmp_path):

@@ -661,6 +661,37 @@ def _check_age_fit(cfg: Config, actions: dict[str, str]) -> None:
                          f"Compute them again {repeat}{keep}")
 
 
+# The same for the municipal keys, which gemeinde writes and all 100 m stages behind it copy.
+_KEY_SOURCE = {"gemeinde": None, "gender": "gemeinde", "topics8_100m": "gender", "aggs": "topics8_100m",
+               "regiostar": "aggs"}
+
+
+def _check_municipal_keys(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on municipal keys from before they were brought to the census date."""
+    def is_old(stage: str) -> bool:
+        import pandas as pd
+
+        from cleancensus.gemeinde_stage import ARS_NEW_COLS, ARS_SINCE_VG250
+
+        path, = _outputs(stage, cfg)
+        key = ARS_NEW_COLS[0]
+        if not path.exists():
+            return False
+        if key not in _columns_of(path):
+            log.warning("%s has no column %s, its municipal keys are not checked", path, key)
+            return False
+        with _naming(path):
+            keys = pd.read_parquet(path, columns=[key])[key]
+        return bool(keys.astype(str).isin(ARS_SINCE_VG250).any())
+
+    found = _first_old_table(cfg, actions, _KEY_SOURCE, is_old)
+    if found:
+        stage, repeat = found
+        raise ValueError(
+            f"{_outputs(stage, cfg)[0]} holds municipal keys of 1 January 2022 (Schwedt/Oder, Pinnow), which the "
+            f"municipal and RegioStaR tables of the census date do not know. Compute them again {repeat}")
+
+
 def _extend_fit(cfg: Config, level: str) -> dict:
     from cleancensus.stages import extend_fit
     return extend_fit(cfg, level)
@@ -749,6 +780,10 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
             path = _final_100m_path(other)
             with _naming(path):
                 holds_values = _WRITE_SHARED_1KM[stage](other)
+            if stage == "extend_1km":
+                # The other file knows the settings of its own level. One that does not reach the 1 km file
+                # (None) does not matter here.
+                wanted = {k: None if wanted[k] is None else v for k, v in _extend_fit(other, "100m").items()}
             differ = differing(path, wanted) if holds_values else {}
             if not differ:
                 continue
@@ -886,6 +921,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     # message starts at the first table that is old, without a hint to change the config.
     unfinished = _check_forced_left(cfg, actions, from_stage) if registry is REGISTRY else frozenset()
     _check_age_fit(cfg, actions)
+    _check_municipal_keys(cfg, actions)  # before the births: its command covers theirs
     _check_birth_fit(cfg, actions)
     _check_output_fit(cfg, actions, force, unfinished)
     return out

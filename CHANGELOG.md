@@ -32,7 +32,8 @@ These fixes change output values. Files of earlier runs still have the errors.
 - **Backfilled cells:** one cell without a municipality no longer sends all other backfilled cells to
   the national age and sex shares. A missing municipal key stays missing instead of the text `<NA>`.
 - **Schwedt/Oder and Pinnow:** their cells carry the municipal keys of the census date and find their
-  rows in the municipal and RegioStaR tables.
+  rows in the municipal and RegioStaR tables. Work files made before have to be made again from `gemeinde`
+  on (`--from gemeinde --force`); a run that would build on them is refused before it starts.
 - **`--fill harmonize`:** published municipal values stay, and only the gaps are filled from what the
   published values leave of the Kreis. Before, the labour force and the vocational qualifications of
   published municipalities were overwritten. `erwerbsstatus` covers persons of all ages, not 15+.
