@@ -119,7 +119,8 @@ def build_subset_parents(cfg) -> "set[str] | None":
 
 def run_stage_a(cfg) -> None:
     """Port of stage_a: downscale 10km -> 1km, writes cfg.out_1."""
-    specs = build_new_topic_specs("1km", names=cfg.topics)
+    specs = build_new_topic_specs(
+        "1km", names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types)
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_a] no specs matched topics; aborting")
@@ -183,7 +184,8 @@ def run_stage_b(cfg) -> None:
     import pyarrow.dataset as ds
     import pyarrow.parquet as pq
 
-    specs = build_new_topic_specs("100m", names=cfg.topics)
+    specs = build_new_topic_specs(
+        "100m", names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types)
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_b] no specs matched topics; aborting")

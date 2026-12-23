@@ -64,6 +64,8 @@ class Config:
     denoise: DenoiseConfig = field(default_factory=DenoiseConfig)
     # [harmonize] fit country of birth / citizenship groups as domestic-foreign, then groups.
     two_level_topics: bool = True
+    # [harmonize] dwellings by building type: the own values of a cell count in full.
+    full_weight_dwelling_types: bool = True
     # [run] write the consistency report at the end of sanity.
     consistency_report: bool = True
 
@@ -339,5 +341,6 @@ def load_config(path: str | Path) -> Config:
         gemeinde_age_csv_path=gemeinde_age_csv_path,
         denoise=denoise,
         two_level_topics=bool(harmonize.get("two_level_topics", True)),
+        full_weight_dwelling_types=bool(harmonize.get("full_weight_dwelling_types", True)),
         consistency_report=bool(run.get("consistency_report", True)),
     )

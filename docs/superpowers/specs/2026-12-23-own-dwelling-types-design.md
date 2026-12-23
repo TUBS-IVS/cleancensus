@@ -17,7 +17,7 @@ Mehrfamilienhaus hat mindestens drei Wohnungen, und nur eine wahre 3 oder 4 kann
 - Für `Whg_Gebaeudetyp` zählen die eigenen Werte der Zelle mehr als bisher, auf beiden Stufen (10 km → 1 km → 100 m).
 - Zellen ganz ohne veröffentlichten Typ bekommen weiter den Durchschnitt des Quadrats.
 - Alle anderen Tabellen bleiben, wie sie sind.
-- Schalter `[harmonize] full_weight_topics`, voreingestellt `["Whg_Gebaeudetyp"]`. `[]` stellt die bisherige Ausgabe her.
+- Schalter `[harmonize] full_weight_dwelling_types`, voreingestellt `true`. `false` stellt die bisherige Ausgabe her.
 - Gilt in der Zelldatei mit und ohne Entrauschen gleich.
 
 ## Auswahl des Gewichts

@@ -466,6 +466,15 @@ def test_two_level_topics_default_on_and_switch(tmp_path):
     assert cfg.two_level_topics is False
 
 
+def test_full_weight_dwelling_types_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).full_weight_dwelling_types is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        full_weight_dwelling_types = false
+    """))
+    assert cfg.full_weight_dwelling_types is False
+
+
 def test_consistency_report_default_on_and_switch(tmp_path):
     assert load_config(_write(tmp_path, "")).consistency_report is True
     cfg = load_config(_write(tmp_path, """
