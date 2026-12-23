@@ -150,8 +150,8 @@ published dwellings: after a fit nearly every cell has a trace of every type, so
 refused as input. Test, numbers and rejected alternatives:
 [design](superpowers/specs/2026-12-23-building-types-from-dwellings-design.md).
 
-**Exception: owners and renters.** `HH_Tenure` uses `w = 0.999` in every 100 m cell, too, as long as
-`[harmonize] owner_quote_dash_as_zero` is on (section 5, "100 m downscaling").
+**Exception: owners and renters.** `HH_Tenure` at 100 m uses `w = 0.80 + 0.20 * min(1, t / 20)`, at most 0.999,
+as long as `[harmonize] owner_quote_dash_as_zero` is on (section 5, "100 m downscaling").
 
 For each category `k`, a blended target is formed:
 
@@ -364,13 +364,15 @@ counts, too, because scaling to the 1 km total can inflate the difference in a s
 
 The two tenure columns at 100 m are derived from the 100 m `Eigentuemerquote` where
 available (a dash counts as 0), with 1 km parent totals used as the downscaling target via the same
-`downscale_topic` mechanism. The quote of the cell itself counts in full, whatever the size of the cell
-(`w = 0.999`): it is the ratio of two published counts, and in a test with a known truth fewer households got
-the wrong tenure than with small cells pulled towards their square. The weight is not 1, so that a square of
-rental blocks can still place its few owners. The price: cells with a dash hold fewer owners than in reality,
-because the few that the noise removed go to other cells of the square.
+`downscale_topic` mechanism. The quote of the cell itself counts more than the own values in section 3:
+`w = 0.80 + 0.20 * min(1, t / 20)`, at most 0.999, with `t` the households of the cell. Owners cluster, so the
+square says less about a cell than in the other household tables. But the quote is the ratio of two small counts
+that are both perturbed, so in a small cell it does not count in full. The weight was chosen against an estimate of
+the true counts ([design](superpowers/specs/2026-12-23-owner-quote-dash-design.md)). It stays below 1, so that a
+square of rental blocks can still place its few owners. The price: cells with a dash hold fewer owners than in
+reality, because most of those that the noise removed go to other cells of the square.
 Cells that are not listed receive their allocation purely from the 1 km parent shares.
-With `owner_quote_dash_as_zero = false` cells below 10 households are pulled towards their square (section 3).
+With `owner_quote_dash_as_zero = false` the usual weight of section 3 applies.
 
 In the validated national run, 471,752 cells had no local 100 m quote and were filled from
 parent shares (run before the rule for dashes and the rule for households beyond the rooms table).

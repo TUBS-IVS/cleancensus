@@ -30,7 +30,7 @@ import pandas as pd
 
 from cleancensus.atomic import replacing
 from cleancensus.harmonization import (
-    TopicSpec, BLEND_OWN, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
+    TopicSpec, TrustBlend, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
 from cleancensus.stages import DOWNSCALE_KW, fit_metadata, missing_columns, read_fit, write_frame
@@ -58,10 +58,11 @@ SPEC = TopicSpec(
     alpha=0.90,
     blend=BLEND_STD,
 )
-# With dashes read as zero, every listed cell has its own quote, and it counts in full whatever the size of
-# the cell. The weight is not 1 so that cells without owners can still take some where the square has more
-# than its other cells hold.
-SPEC_DASH = replace(SPEC, blend=BLEND_OWN)
+# With dashes read as zero, every listed cell has its own quote. Owners cluster, so it counts more than in the
+# other household tables, but not in full: it is the ratio of two small counts that are both perturbed. The
+# weight stays below 1 so that cells without owners can still take some where the square has more than its
+# other cells hold.
+SPEC_DASH = replace(SPEC, blend=TrustBlend(w_min=0.80, t_pc=10.0, w_max=0.999))
 
 # Households a cell must have beyond its dwellings before the rule applies. Smaller differences
 # are noise: the published counts are perturbed, and counts below 3 are not published.

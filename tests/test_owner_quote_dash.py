@@ -15,7 +15,7 @@ import pytest
 
 from cleancensus import z22
 from cleancensus.config import load_config
-from cleancensus.harmonization import BLEND_OWN, BLEND_STD, downscale_topics_parallel
+from cleancensus.harmonization import BLEND_STD, downscale_topics_parallel
 from cleancensus.stages import read_fit
 from cleancensus.tenure import (
     COUNT_COLS, DWG_ADJ_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1, RENT_100,
@@ -102,19 +102,27 @@ def test_a_dash_is_no_owner_and_an_unlisted_cell_has_no_value(tmp_path, mode):
     assert abs(now.loc["houses", OWN_100] - published) < abs(former.loc["houses", OWN_100] - published)
     # 34.2 owners in the square, 27 in the houses: the rest is where the quote does not say "nobody".
     assert now.loc["unlisted", OWN_100] > 4
-    # A small cell counts like a large one: no owner behind its dash, too.
-    assert now.loc["small", OWN_100] < 0.01
+    # A small cell is pulled towards the 30 % of its square, with a weight of 1 - (0.80 + 0.20 * 4 / 20) = 0.16.
+    # The square has 1 owner more than these targets add up to, and most of it goes to the unlisted cell.
+    target = 0.16 * 4 * 0.3
+    assert target < now.loc["small", OWN_100] < 1.5 * target < former.loc["small", OWN_100]
 
 
 @pytest.mark.parametrize("mode", ["national", "subset"])
-def test_the_quote_of_a_small_cell_counts_in_full(tmp_path, monkeypatch, mode):
+def test_the_quote_of_a_small_cell_counts_more_than_before(tmp_path, monkeypatch, mode):
     monkeypatch.setitem(CELLS, "small", ("A", 6.0, 50.0))
     monkeypatch.setitem(SQUARES, "A", 31.25)  # 36.25 owners: 27 + 3 published, 6.25 in the unlisted cell
     now, squares, _ = _run(tmp_path / "on", mode)
     former, _, _ = _run(tmp_path / "off", mode, "false")
-    assert now.loc["small", OWN_100] == pytest.approx(3.0, abs=0.01)
-    assert former.loc["small", OWN_100] < 2.8
-    assert now.loc["unlisted", OWN_100] == pytest.approx(6.25, abs=0.02)
+    weight = 0.80 + 0.20 * 6 / 20
+    target = weight * 3.0 + (1 - weight) * 6 * 0.3125
+    # The square still needs what the small cell gives up. Raking spreads it over the mixed cells by n * p * (1 - p).
+    targets = {"houses": (30, 27.0), "unlisted": (20, 6.25), "small": (6, target)}
+    room = {cell: own * (1 - own / n) for cell, (n, own) in targets.items()}
+    for cell, (_, own) in targets.items():
+        expected = own + (3.0 - target) * room[cell] / sum(room.values())
+        assert now.loc[cell, OWN_100] == pytest.approx(expected, abs=0.02)
+    assert former.loc["small", OWN_100] < target - 0.1
     assert now.loc[["block", "houses", "unlisted", "small"], OWN_100].sum() == pytest.approx(
         squares.loc["A", OWN_1], abs=1e-2)
 
@@ -128,7 +136,8 @@ def test_switched_off_the_former_spec_is_used(tmp_path, monkeypatch):
     monkeypatch.setattr("cleancensus.tenure.downscale_topics_parallel", record)
     former, _, _ = _run(tmp_path / "off", switch="false")
     _run(tmp_path / "on")
-    assert [s.blend for s in specs] == [BLEND_STD, BLEND_OWN]
+    assert specs[0].blend == BLEND_STD
+    np.testing.assert_allclose(specs[1].blend.weights(np.array([0.0, 5.0, 20.0, 1e6]), 2), [0.80, 0.85, 0.999, 0.999])
     np.testing.assert_allclose(former[OWN_100], [
         5.6642, 25.7518, 1.8881, 0.8960, 2.0, 3.0, 2.1981, 1.8318, 2.9393, 8.0513], atol=1e-3)
 

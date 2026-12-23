@@ -538,8 +538,9 @@ The following properties hold for every cell in the produced output (verified by
 6. The cells of every 1 km square add up to its `_adj` total, in every table (max abs deviation 0.1)
 
 Algorithm parameters (fixed, not config-exposed): TrustBlend `w_min = 0.40`, `t_pc = 5.0`
-(0.999 in every cell for dwellings by building type, switch `full_weight_dwelling_types`; buildings by type,
-switch `building_types_from_dwellings`; and owners and renters at 100 m, switch `owner_quote_dash_as_zero`);
+(dwellings by building type, switch `full_weight_dwelling_types`, and buildings by type, switch
+`building_types_from_dwellings`: 0.999 in every cell; owners and renters at 100 m, switch
+`owner_quote_dash_as_zero`: `w_min = 0.80`, `t_pc = 10.0`, at most 0.999);
 IPF `inner_passes = 10`, `outer_iters = 2`; ages 10 km: `trust_local = 0.99`,
 `outer_iters = 10`, `inner_passes = 30`; raking tolerance 1e-11.
 
