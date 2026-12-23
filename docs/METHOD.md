@@ -162,6 +162,27 @@ zero.
 **Invariant:** after `downscale_topic`, `X.sum(axis=1) == t_i` exactly (row totals met)
 and `X.sum(axis=0) ≈ p_k` (column targets met to within rounding; validated to < 0.01 abs).
 
+### Two-level topics
+
+`Geburtsland` and `Pers_StaatsangGruppen` have two levels: Deutschland and Ausland, and inside
+Ausland four groups (EU27, other Europe, other world, other). Fitting the six columns side by
+side counts every foreign-born person twice (once in Ausland, once in a group), so all six
+values shrink until they sum to the person count. With `two_level_topics = true` (default) the
+kernel above runs twice per topic and level (`hierarchy.downscale_topics`):
+
+1. Deutschland and Ausland against the adjusted total.
+2. The four groups against the harmonized Ausland of step 1, with the groups' own parent
+   margins. Cells with Ausland above 0 but no group value get groups from the parent shares.
+
+Where the first step meets its column margins only approximately, the group margins of a parent are
+rescaled to the harmonized foreign count of its cells (a remainder below 1e-9 is carried
+proportionally); both cases are logged.
+
+Orphan 100 m cells are imputed in the same order, and sanity check 1 tests both levels
+(Deutschland + Ausland = adjusted total, groups = Ausland). All other topics are untouched.
+`two_level_topics = false` restores the single six-column fit; the output is then identical
+to the former one.
+
 ---
 
 ## 4. Orphan imputation (`impute_orphan_rows_100m`)

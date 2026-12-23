@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+from cleancensus.consistency import report_consistency
+from cleancensus.hierarchy import fitting_specs
 from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import report_person_household_conflicts
 from cleancensus.stages import load_frame
@@ -77,16 +79,20 @@ def run_sanity(cfg) -> int:
     log.info(f"rows: {n:,}")
 
     # 1) per-topic: sum(categories) == *_adj total (core harmonization invariant)
-    for s in specs:
-        adj = s.child_row_total_col + "_adj"
+    # Two-level topics: the first step against the adjusted total, the groups against the
+    # foreign count (their total column is that category, so it carries no _adj).
+    for i, s in enumerate(fitting_specs(specs, two_level=cfg.two_level_topics)):
+        groups = i >= len(specs)
+        adj = s.child_row_total_col if groups else s.child_row_total_col + "_adj"
+        label = f"{s.name}: sum(groups)==foreign" if groups else f"{s.name}: sum(cats)==adj"
         missing_topic_cols = [c for c in s.child_cat_cols + [adj] if c not in df.columns]
         if missing_topic_cols:
-            check(f"{s.name}: sum(cats)==adj", False, f"missing columns: {missing_topic_cols}")
+            check(label, False, f"missing columns: {missing_topic_cols}")
             continue
         cats = df[s.child_cat_cols].sum(axis=1)
         d = (cats - df[adj]).abs()
         check(
-            f"{s.name}: sum(cats)==adj",
+            label,
             int((d > 0.5).sum()) == 0,
             f"max|d|={d.max():.4f} cells>0.5={(d > 0.5).sum()}",
         )
@@ -163,6 +169,10 @@ def run_sanity(cfg) -> int:
 
     # 7) persons vs. household sizes: a report, never a failure
     report_person_household_conflicts(cfg)
+
+    # 8) accounting rules of the finished files: a report, never a failure
+    if cfg.consistency_report:
+        report_consistency(cfg)
 
     log.info(f"\n{fail} failures")
     return fail

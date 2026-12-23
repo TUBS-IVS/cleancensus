@@ -455,3 +455,21 @@ def test_denoise_rejects_impossible_values(tmp_path, body):
 def test_denoise_model_path_is_relative_to_config(tmp_path):
     cfg = load_config(_write(tmp_path, '[denoise]\nmodel_path = "m/model.json"\n'))
     assert cfg.denoise.model_path == (tmp_path / "m" / "model.json").resolve()
+
+
+def test_two_level_topics_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).two_level_topics is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        two_level_topics = false
+    """))
+    assert cfg.two_level_topics is False
+
+
+def test_consistency_report_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).consistency_report is True
+    cfg = load_config(_write(tmp_path, """
+        [run]
+        consistency_report = false
+    """))
+    assert cfg.consistency_report is False

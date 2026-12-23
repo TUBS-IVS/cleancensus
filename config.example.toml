@@ -39,6 +39,7 @@ version_tag = "v2"             # suffix for output files, e.g. zensus2022_grid_1
 topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"] # explicit topic names
 derived_tenure = true          # owner/renter households derived from Eigentuemerquote
 derived_vacancy = false        # occupied/vacant dwellings derived from Leerstandsquote (universe A anchor, ~3% below official B)
+two_level_topics = true        # country of birth / citizenship groups: domestic vs. foreign first, then the foreign groups; false = former single six-way fit
 
 [scope]
 mode = "national"              # "national" or "subset"
@@ -46,4 +47,5 @@ mode = "national"              # "national" or "subset"
 
 [run]
 sanity = "fail"                # "fail" = abort on invariant violation | "warn" | "skip"
+consistency_report = true    # sanity ends with consistency_<version_tag>.csv (findings never fail the run)
 write_manifest = true          # write run_manifest_<version_tag>.json next to the outputs

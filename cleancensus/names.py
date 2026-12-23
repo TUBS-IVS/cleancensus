@@ -46,6 +46,12 @@ def conflicts(tag: str, *, subset: bool = False) -> str:
     return f"person_household_conflicts_{tag}{suffix}.parquet"
 
 
+def consistency(tag: str, *, subset: bool = False) -> str:
+    """Report of the accounting rules that hold in the finished cell files."""
+    suffix = "_SUBSET" if subset else ""
+    return f"consistency_{tag}{suffix}.csv"
+
+
 def output(level, tag: str, *, subset: bool = False) -> str:
     """Final output filename. Schema is fixed; subset gets a ``_subset`` suffix."""
     suffix = "_subset" if subset else ""

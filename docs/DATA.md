@@ -155,6 +155,7 @@ In addition, `cleancensus/harmonization.py` contains the original 8 topics
 (Familienstand, Energietraeger, Heizungsart, Haushaltsgroesse, Lebensform, Raeume,
 Wohnflaeche, Geburtsland) that were harmonized in the notebook era;
 their adjusted columns are present in `cells_1km_with_binneds.parquet` as inputs.
+In `Geburtsland` and `Pers_StaatsangGruppen`, `Ausland_Sonstige_*` is the sum of the four group columns (`EU27_Land_*`, `Sonstiges_Europa_*`, `Sonstige_Welt_*`, `Sonstige_*`), and `Deutschland_*` plus `Ausland_Sonstige_*` give the adjusted total (`two_level_topics = true`).
 
 ### Destatis-CSV supplement columns (7 tables, all gated EXACT)
 
@@ -209,6 +210,28 @@ perturbed and many small contradictions are expected.
 | `persons_needed` | persons that the household sizes need; 6 for a household of 6 and more |
 | `missing_persons` | `persons_needed` above `persons` |
 | `surplus_persons` | `persons` above `persons_needed`, only in cells with less than half a household of 6 and more; residents outside private households count here too |
+
+### Consistency report
+
+The `sanity` stage ends by writing `consistency_<version_tag>.csv` (subset runs: `..._SUBSET.csv`) next
+to the outputs: one row per accounting rule of the finished files, 100 m cells against their
+1 km square and 1 km against itself, without cell ids. It is a report and never fails a run
+(`[run] consistency_report = false` switches it off). Rules without data or of topics the file does
+not hold are left out and counted in the log. A subset run checks the topics its file holds.
+
+| Column | Description |
+|---|---|
+| `level`, `topic`, `rule` | where the rule applies: `100m` or `1km`; for example `row_total` (categories add up to the adjusted total), `foreign_subgroups` (the four groups add up to `Ausland`), `child_total` and `child_category/...` (100 m cells add up to their square) |
+| `guaranteed` | `true` if the rule must hold after the fitting; `false` for contradictions between separately published tables |
+| `status` | `pass`, `fail`, or `error` (a column the rule needs is missing or invalid) |
+| `checked`, `violations` | cells (or squares) compared, and those beyond a tolerance of 1e-5 plus 1e-6 relative |
+| `at_least_one`, `absolute_sum`, `maximum` | cells with a deviation of at least 1, and the sum and maximum of the deviations |
+
+Read it by `guaranteed` first. A `fail` on a guaranteed rule is a defect and is logged as a warning, one
+per topic and level. A `fail` with `guaranteed = false` is expected: the published tables disagree
+with each other (for example dwellings in cells without buildings), and the fitting does not
+resolve that. With `two_level_topics = false`, `foreign_subgroups` and `row_total` of `Geburtsland`
+fail by design.
 
 ### Vacancy columns (when `derived_vacancy = true`)
 
@@ -335,7 +358,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `two_level_topics`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |

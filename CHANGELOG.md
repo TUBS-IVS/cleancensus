@@ -33,6 +33,24 @@ Dates are the date the run was validated or the version was released.
 - **Several denoised tags:** `denoise` and the stages behind it are redone when the `[denoise]` values
   differ from those of the shared work files; `--from` refuses to build on foreign values.
 
+### Country of birth values change
+
+- `Geburtsland` (and `Pers_StaatsangGruppen` when requested) are now fitted in two steps:
+  Deutschland/Ausland against the adjusted total, then the four groups inside Ausland
+  (`[harmonize] two_level_topics`, default `true`; method in `docs/METHOD.md`). Before, all six
+  columns were fitted side by side, so persons born abroad counted twice and every value shrank.
+- Share born in Germany, national run of this topic alone from the official table: published
+  81.15 % (10 km); before 69.04 % at 1 km and at 100 m; now 81.15 % at both levels. Deutschland +
+  Ausland equal the adjusted total and the four groups equal Ausland in every cell, and cells with
+  foreign-born persons but no published group get groups.
+- All other columns are unchanged. `two_level_topics = false` reproduces the former output exactly.
+- Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
+  only compute the additional topics on top of a finished file carry the old values over.
+- The built-in sanity check tests both levels of these topics.
+- The `sanity` stage writes a consistency report, `consistency_<version_tag>.csv`: which accounting rules
+  hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
+  (`[run] consistency_report`, default `true`).
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**

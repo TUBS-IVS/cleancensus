@@ -45,6 +45,7 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 | `tiers` | list of integers | *(omit for default)* | Values must be from `{1, 2, 3}`; mutually exclusive with `topics` | Selects all topics belonging to the given tiers |
 | `derived_tenure` | bool | `false` | — | When `true`, runs `run_tenure` after the harmonization stages and appends tenure checks to `run_sanity`. Tenure anchors to the harmonized household total and reads the harmonized dwelling total of the rooms table; both are already present in the 100 m INPUT file. It does **not** require any specific topic in `[harmonize].topics`. |
 | `derived_vacancy` | bool | `false` | — | When `true`, runs `run_vacancy` after the harmonization stages and adds `BewohntWhg_Leerstand_*` (occupied) and `LeerstehendWhg_Leerstand_*` (vacant) dwelling columns to both the 1 km and 100 m outputs. Anchored to the universe-A dwelling total (Wohnungen nach Zahl der Raeume ≈ 41.8 M). Signal: `Leerstandsquote > 0`; zero-quote cells receive parent-share fill. National vacancy rate ≈ 4.26 % (official Zensus 2022 ≈ 4.3 %). |
+| `two_level_topics` | bool | `true` | — | Fits `Geburtsland` and `Pers_StaatsangGruppen` in two steps: Deutschland/Ausland first, then the four groups inside Ausland (see `docs/METHOD.md`, "Two-level topics"). `false` restores the former single six-column fit. Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). |
 
 ### `[scope]`
 
@@ -60,6 +61,7 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 | Key | Type | Default | Validation | Effect |
 |---|---|---|---|---|
 | `sanity` | `"fail"`, `"warn"`, or `"skip"` | `"fail"` | Exactly one of the three values | `"fail"` — exit code 1 if any invariant check fails; `"warn"` — print failures but exit 0; `"skip"` — omit sanity stage entirely |
+| `consistency_report` | bool | `true` | — | When `true`, the sanity stage ends by writing `consistency_<version_tag>.csv` (see `docs/DATA.md`, "Consistency report"). Findings are logged and never fail a run |
 | `write_manifest` | bool | `true` | — | When `true`, writes `run_manifest_<version_tag>.json` to `outputs_dir` on completion |
 
 ### `[stages]`

@@ -11,9 +11,13 @@ from cleancensus.harmonization import (
     TopicSpec,
     build_topic_specs_for_level,
     downscale_topic,
+    downscale_topics_parallel,
     make_child_totals_adj,
 )
+from cleancensus.logsetup import get_logger
 from cleancensus.topics import build_new_topic_specs
+
+log = get_logger("hierarchy")
 
 
 HIERARCHICAL_TOPICS = ("Geburtsland", "Pers_StaatsangGruppen")
@@ -35,6 +39,120 @@ def split_hierarchy(spec: TopicSpec) -> tuple[TopicSpec, TopicSpec]:
         child_row_total_col=upper.child_cat_cols[1],
     )
     return upper, lower
+
+
+def fitting_specs(specs: Sequence[TopicSpec], *, two_level: bool = True) -> list[TopicSpec]:
+    """Return the specs in fitting order: first steps, then the foreign-group steps.
+
+    Every topic comes first with its first step, in the given order (hierarchical topics
+    as domestic/foreign, all others unchanged). The group specs of the hierarchical
+    topics follow. ``two_level=False`` returns the specs unchanged.
+    """
+    specs = list(specs)
+    if not two_level:
+        return specs
+    first, groups = [], []
+    for spec in specs:
+        if spec.name in HIERARCHICAL_TOPICS:
+            upper, lower = split_hierarchy(spec)
+            first.append(upper)
+            groups.append(lower)
+        else:
+            first.append(spec)
+    return first + groups
+
+
+_TINY_MARGIN = 1e-9   # the kernel rejects a parent whose margins sum to less (but not zero)
+_DRIFT = 5e-5         # the kernel rejects a parent whose margins differ from its children's total by 1e-4
+
+
+def _prepare_group_margins(parent, child, groups, parent_id_col, child_parent_id_col):
+    """Make the foreign-group margins of every parent acceptable to the kernel (edits ``parent``).
+
+    The first step meets its column margins only approximately, so the foreign counts of a
+    parent's children can differ from the parent's group margins by more than the kernel
+    allows, and the first step can leave a remainder below 1e-9. Two cases, both logged:
+
+    * Margins that differ from the children's foreign total by more than ``_DRIFT``
+      (relative) are rescaled to that total. The cells keep their exact foreign count.
+    * Margins that sum to a positive amount below ``_TINY_MARGIN`` are zeroed, and the
+      children get the parent's shares times their own foreign count instead.
+
+    Returns ``{topic: (child row mask, values)}`` for the second case.
+    """
+    parent_ids = parent[parent_id_col].astype(str).str.strip().to_numpy()
+    child_ids = child[child_parent_id_col].astype(str).str.strip().to_numpy()
+    carried = {}
+    for lower in groups:
+        cols = lower.parent_cat_cols
+        margins = parent[cols].astype(float).groupby(parent_ids).sum()
+        sums = margins.sum(axis=1)
+        wanted = child[lower.child_row_total_col].astype(float).groupby(child_ids).sum().reindex(sums.index)
+        drifted = (sums >= _TINY_MARGIN) & ((sums - wanted).abs() / np.maximum(sums, 1.0) > _DRIFT)
+        tiny = sums.index[(sums > 0) & (sums < _TINY_MARGIN)]
+        log.info("%s foreign groups: %d of %d parents rescaled to the foreign count of their cells, "
+                 "%d carried proportionally (margins below %.0e)",
+                 lower.name, int(drifted.sum()), len(sums), len(tiny), _TINY_MARGIN)
+        if drifted.any():
+            factor = (wanted / sums)[drifted]
+            rows = pd.Series(parent_ids).isin(factor.index).to_numpy()
+            parent.loc[rows, cols] = parent.loc[rows, cols].mul(
+                pd.Series(parent_ids[rows]).map(factor).to_numpy(), axis=0)
+        if len(tiny):
+            shares = margins.loc[tiny].div(sums.loc[tiny], axis=0)
+            rows = pd.Series(child_ids).isin(tiny).to_numpy()
+            totals = child.loc[rows, lower.child_row_total_col].to_numpy(float)
+            carried[lower.name] = (rows, shares.reindex(child_ids[rows]).to_numpy() * totals[:, None])
+            parent.loc[np.isin(parent_ids, tiny.to_numpy()), cols] = 0.0
+    return carried
+
+
+def downscale_topics(
+    parent_df: pd.DataFrame,
+    child_df: pd.DataFrame,
+    *,
+    parent_id_col: str,
+    child_parent_id_col: str,
+    specs: Sequence[TopicSpec],
+    two_level: bool = True,
+    **kw,
+) -> dict[str, pd.DataFrame]:
+    """Like ``downscale_topics_parallel``, fitting hierarchical topics in two steps.
+
+    Step one fits every topic (domestic/foreign for the hierarchical ones). Step two
+    fits the foreign groups of the hierarchical topics inside the harmonized foreign
+    count of step one, which replaces the raw one in a narrow table. ``child_df`` is not
+    modified. Each result carries all categories of its topic in catalog order.
+    """
+    specs = list(specs)
+    ordered = fitting_specs(specs, two_level=two_level)
+    first, groups = ordered[:len(specs)], ordered[len(specs):]
+    common = dict(parent_id_col=parent_id_col, child_parent_id_col=child_parent_id_col)
+    results = downscale_topics_parallel(parent_df, child_df, specs=first, **common, **kw)
+    if not groups:
+        return results
+
+    narrow = {child_parent_id_col: child_df[child_parent_id_col]}
+    for lower in groups:
+        narrow.update({c: child_df[c] for c in lower.child_cat_cols})
+        narrow[lower.child_row_total_col] = results[lower.name][lower.child_row_total_col]
+    narrow = pd.DataFrame(narrow, index=child_df.index)
+    parent_cols = list(dict.fromkeys(c for lower in groups for c in lower.parent_cat_cols))
+    narrow_parent = parent_df[[parent_id_col, *parent_cols]].copy()
+    carried = _prepare_group_margins(narrow_parent, narrow, groups, parent_id_col, child_parent_id_col)
+    second = downscale_topics_parallel(narrow_parent, narrow, specs=groups, **common, **kw)
+    for name, (rows, values) in carried.items():
+        filled = second[name].to_numpy(copy=True)
+        filled[rows] = values
+        second[name] = pd.DataFrame(filled, index=second[name].index, columns=second[name].columns)
+
+    out = {}
+    for spec in specs:
+        if spec.name in second:
+            out[spec.name] = pd.concat([results[spec.name], second[spec.name]], axis=1)[spec.child_cat_cols]
+        else:
+            out[spec.name] = results[spec.name]
+    return out
 
 
 def _read_counts(frame, cols):
