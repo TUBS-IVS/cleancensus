@@ -174,7 +174,8 @@ uv run cleancensus --config config_full.toml
 The `merge` stage downloads the 480 z22data Parquet files automatically. See
 [**Getting the data**](#getting-the-data) for all source details, including the manual
 GENESIS export. To run a smaller scope, copy `config_full.toml` and restrict `[harmonize]`
-(for example, `tiers = [1, 2]` as in `config_tier1_2.toml`) or disable stages in `[stages]`.
+(for example, `tiers = [1, 2]` as in `config_tier1_2.toml`). To run only some of the raw stages, disable
+the others in `[stages]` and set `extend = false`.
 
 **Workers.** Parallel stages use available CPU cores minus 2, respecting CPU affinity and
 cgroup CPU quotas. Set `CLEANCENSUS_MAX_WORKERS=N` to limit worker processes on a shared
@@ -296,7 +297,9 @@ and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrentl
 `ages_100m` and the 100 m chain. Concurrent stages run in separate `forkserver` processes;
 log lines interleave and progress prints as plain lines. Config keys remain `ages`,
 `topics8`, and `extend`, and `--from ages|topics8|extend` starts at the first sub-stage.
-`--from <stage>` runs that stage and every later stage in the table order, as on `main`.
+`--from <stage>` skips the stages before it in the table order. From there on, stages whose
+output is missing run; add `--force` to recompute finished ones (for `tenure` and `vacancy`:
+`--from extend --force`).
 Scripts that call `run_pipeline` directly must place the call inside an
 `if __name__ == "__main__":` block.
 
@@ -353,7 +356,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 | `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
 | `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
 | `[denoise]` | `enabled`, `noise_sd`, … | see [`docs/CONFIG.md`](docs/CONFIG.md#denoise) | off | Census denoising; needs a `version_tag` ending in `_dn` |
-| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N) |
+| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N); never more than 61 on Windows |
 
 ### CLI flags
 
@@ -361,10 +364,10 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 |---|---|
 | `--config PATH` | Path to the TOML config (required) |
 | `--dry-run` | Print the resolved plan and exit without writing any files |
-| `--force` | Re-run enabled stages even if their output already exists |
-| `--from STAGE` | Run from this stage onward; treat earlier enabled stages as cached |
+| `--force` | Re-run enabled stages even if their output already exists. If the run breaks off, the next one names the command that computes the rest |
+| `--from STAGE` | Skip the stages before this one; from here on, stages whose output is missing run (with `--force`: all of them) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level control parquets; skips all pipeline stages |
-| `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (requires `--gemeinde-controls`) |
+| `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (an error without `--gemeinde-controls`) |
 | `--verbose`, `-v` | Increase log verbosity to DEBUG (default: INFO) |
 | `--quiet`, `-q` | Reduce log verbosity to WARNING and above |
 
@@ -507,7 +510,7 @@ missing (the rate is never published as zero for inhabited cells).
 | `zensus2022_grid_1km_de_<version_tag>.parquet` | 212 758 | 1 km harmonized cell table |
 | `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
 | `person_household_conflicts_<version_tag>.parquet` | varies | Cells whose persons and household sizes contradict each other (written by `sanity`) |
-| `run_manifest_<version_tag>.json` | — | Provenance: config hash, stage timestamps, output row counts |
+| `run_manifest_<version_tag>.json` | — | Provenance: resolved config, package version and commit, stage timings, output file sizes |
 | `denoise_model_<version_tag>.npz`, `denoise_report_<version_tag>.json` | — | Only with `[denoise]`: the learned model and the report of the denoising, see [`docs/DATA.md`](docs/DATA.md) |
 
 ### Licence and attribution
@@ -566,8 +569,8 @@ match counts, max absolute differences, and any documented systematic deviations
 **Sanity invariants:** the five invariants in [`run_sanity`](#-method-invariants) are checked
 after every run. A run that violates any invariant exits with code 1 by default.
 
-The `run_manifest_<version_tag>.json` records the config hash, stage timestamps, and output
-row counts for provenance tracking.
+The `run_manifest_<version_tag>.json` records the resolved config, package version and
+commit, stage timings, and output file sizes for provenance tracking.
 
 ---
 

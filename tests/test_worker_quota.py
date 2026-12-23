@@ -8,6 +8,8 @@ may use that many workers, also when stages run at the same time.
 from __future__ import annotations
 
 import os
+import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import pytest
 
@@ -61,3 +63,19 @@ def test_env_override_is_a_per_pool_limit(monkeypatch):
                z22._read_threads):
         with pytest.raises(ValueError):
             fn()
+
+
+@pytest.mark.parametrize("platform,expected", [("win32", 61), ("linux", 126)])
+@pytest.mark.parametrize("override", [False, True])
+def test_windows_limit_of_a_process_pool_caps_the_default(monkeypatch, platform, expected, override):
+    _machine(monkeypatch, cpus=128, quota=None)
+    if override:
+        monkeypatch.setenv(par.ENV_MAX_WORKERS, "126")
+    monkeypatch.setattr(sys, "platform", platform)
+    assert par.default_workers() == ages_stage._default_workers() == expected
+    assert ("at most 61 on Windows" in par.describe_workers(expected)) == (platform == "win32")
+
+
+def test_a_pool_accepts_the_most_workers_there_can_be(monkeypatch):
+    _machine(monkeypatch, cpus=128, quota=None)
+    ProcessPoolExecutor(max_workers=par.default_workers()).shutdown()   # starts no process

@@ -6,18 +6,26 @@ Tests cover:
 - Config: derived_vacancy defaults to False
 - Stage order: vacancy appears after tenure, before sanity in STAGE_NAMES
 """
+import logging
 import textwrap
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from cleancensus.config import load_config
 from cleancensus.vacancy import (
     build_parent_vacancy,
+    check_vacancy,
+    run_vacancy,
     QUOTE_1,
+    QUOTE_100,
     DWG_ADJ_1,
+    DWG_ADJ_100,
     OCC_1,
+    OCC_100,
     VAC_1,
+    VAC_100,
 )
 
 
@@ -154,3 +162,36 @@ def test_registry_includes_vacancy():
         "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m", "tenure", "vacancy",
         "sanity",
     )
+
+
+# ---------------------------------------------------------------------------
+# The stage on a small national file
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def finished(tmp_path, monkeypatch):
+    """Config of a national run whose vacancy stage is finished."""
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    (tmp_path / "c.toml").write_text('[data]\noutputs_dir = "out"\n', encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    cfg.outputs_dir.mkdir()
+    _make_df1([4.0, 5.0], [100.0, 60.0]).assign(GITTER_ID_1km=["A", "B"]).to_parquet(
+        cfg.out_1, index=False)
+    pd.DataFrame({
+        "GITTER_ID_100m": ["a1", "a2", "b1", "b2"], "GITTER_ID_1km": ["A", "A", "B", "B"],
+        "is_orphan": False, QUOTE_100: [5.0, 0.0, 0.0, 10.0],
+        DWG_ADJ_100: [70.0, 30.0, 40.0, 20.0]}).to_parquet(cfg.out_100, index=False)
+    run_vacancy(cfg)
+    return cfg
+
+
+@pytest.mark.parametrize("column", [DWG_ADJ_100, OCC_100, VAC_100])
+def test_missing_value_fails_the_checks_by_name(finished, caplog, monkeypatch, column):
+    assert check_vacancy(finished) == 0
+    cells = pd.read_parquet(finished.out_100)
+    cells.loc[1, column] = np.nan
+    cells.to_parquet(finished.out_100, index=False)
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_vacancy(finished) > 0
+    assert f"[FAIL] no NaN {column}: 1" in caplog.text

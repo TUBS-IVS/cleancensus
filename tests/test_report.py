@@ -68,3 +68,11 @@ def test_stage_frame_colours_name_by_phase():
 def test_report_uses_no_local_palette():
     # _PAL must be gone — colours come from theme now.
     assert not hasattr(report, "_PAL")
+
+
+def test_summary_does_not_claim_checks_that_were_skipped():
+    cfg = _cfg()
+    cfg.sanity = "skip"
+    out = report.render_summary(cfg, {"merge": 1.0}, 0, [], 1.0, color=False)
+    assert "all checks passed" not in out
+    assert "completed, sanity checks skipped" in out

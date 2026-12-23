@@ -134,7 +134,9 @@ def _row_token(prefix: str, token_plain: str, color: bool, paint: str) -> str:
 
 def render_summary(cfg, timings: dict, failures: int, outputs, total_elapsed: float,
                    *, color: bool) -> str:
-    if failures == 0:
+    if failures == 0 and cfg.sanity == "skip":
+        status_plain, paint = "✓ completed, sanity checks skipped", "warn"
+    elif failures == 0:
         status_plain, paint = "✓ completed, all checks passed", "ok"
     else:
         status_plain, paint = f"✗ {failures} sanity failure(s)", "err"

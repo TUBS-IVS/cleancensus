@@ -19,6 +19,7 @@ import pytest
 
 from cleancensus import ages_stage
 from cleancensus.ages_stage import load_national_single_years
+from cleancensus.gender_stage import load_age_csv_to_matrices
 
 AGES = range(101)
 LABELS = ["Unter 1 Jahr", "1 Jahr"] + [f"{a} Jahre" for a in range(2, 100)] + ["100 Jahre und älter"]
@@ -225,6 +226,25 @@ def test_national_column_is_found_by_header_in_any_order(tmp_path, monkeypatch, 
     good, out = _preflight(monkeypatch, raw, capsys)
     assert good, out
     assert f"total {sum(nat):,}" in out
+
+
+@pytest.mark.parametrize("area_above_flags,accepted", [(False, True), (True, False)])
+def test_flag_columns_called_anzahl_matter_only_below_an_area(
+        tmp_path, monkeypatch, capsys, area_above_flags, accepted):
+    """The gender parser skips columns without an area; below one, the flag counts as a value."""
+    gem = _gemeinde()
+    areas = ["Deutschland", FLENSBURG, KIEL, "010030000000 Lübeck, Hansestadt"]
+    _, raw, path = _genesis_root(tmp_path, {a: gem for a in areas} | {"Deutschland": _national_counts()})
+    lines = path.read_text(encoding="utf-8").splitlines()
+    lines[4] = ";;" + ";".join(["Anzahl;Anzahl;%;%"] * 4)
+    if not area_above_flags:
+        lines[2] = ";;" + ";".join(f"{a};;;" for a in areas)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    total, _, _ = load_age_csv_to_matrices(path)
+    assert (total[FLENSBURG.split()[0]].iloc[:101].sum() == sum(gem)) == accepted
+    good, out = _preflight(monkeypatch, raw, capsys)
+    assert good == accepted, out
 
 
 def test_missing_national_column_is_refused(tmp_path, monkeypatch, capsys):

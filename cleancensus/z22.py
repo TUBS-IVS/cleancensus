@@ -67,6 +67,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.logsetup import get_logger
 
 if TYPE_CHECKING:
@@ -512,7 +513,8 @@ def download_z22(
     dest_dir : Path
         Directory to save files; created if it does not exist.
     force : bool
-        Re-download even if the file already exists.
+        Re-download even if the file already exists. A cached file that is not a
+        readable parquet file is always downloaded again.
     base_url : str
         Base URL of the z22data raw GitHub mirror.
 
@@ -534,7 +536,7 @@ def download_z22(
         fname = f"{feat}_{cat}.parquet"
         dest_path = dest_dir / fname
         all_paths.append(dest_path)
-        if not (dest_path.exists() and not force):
+        if force or not _is_parquet(dest_path):
             url = f"{base_url}/z22_data_{level}/{fname}"
             to_download.append((url, dest_path))
 
@@ -549,15 +551,36 @@ def download_z22(
     return all_paths
 
 
+def _is_parquet(path: Path) -> bool:
+    """True if the file exists and its parquet footer can be read."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    if not path.exists():
+        return False
+    try:
+        pq.read_metadata(path)
+    except PermissionError:   # another program holds the file; that says nothing about its content
+        raise
+    except (pa.ArrowInvalid, OSError) as exc:
+        log.warning("%s is not a readable parquet file (%s), downloading it again", path, exc)
+        return False
+    return True
+
+
 def _download_file(url: str, dest: Path, retries: int = 3) -> None:
-    """Download *url* to *dest* with retry logic."""
+    """Download *url* to *dest* with retry logic. *dest* only ever holds a readable parquet."""
+    import pyarrow.parquet as pq
+
     req = urllib.request.Request(url, headers={"User-Agent": "cleancensus/z22 (+https://github.com/JsLth/z22data)"})
     last_exc: Exception | None = None
     for attempt in range(retries):
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 data = resp.read()
-            dest.write_bytes(data)
+            with replacing(dest) as tmp:
+                tmp.write_bytes(data)
+                pq.read_metadata(tmp)
             return
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
@@ -714,7 +737,7 @@ def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
 def run_merge_z22(cfg) -> None:
     """Merge stage: download z22data parquets and build per-level wide tables.
 
-    Additionally ingests the 6 Destatis-CSV ZIP supplements (if present in
+    Additionally ingests the Destatis-CSV ZIP supplements (if present in
     cfg.destatis_raw_dir) and left-joins them onto the z22 table.
 
     Writes ``work_dir/merged_{level}_gitter.parquet`` for each level.
@@ -729,7 +752,13 @@ def run_merge_z22(cfg) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from cleancensus.destatis_csv import merge_destatis_tables
+    from cleancensus.destatis_csv import DESTATIS_TABLES, DESTATIS_TOTALS_ONLY, merge_destatis_tables
+
+    zips = [*DESTATIS_TABLES, *DESTATIS_TOTALS_ONLY]
+    if cfg.destatis_dir is not None and not any((cfg.destatis_dir / z).exists() for z in zips):
+        # Without their columns the merged tables would still count as finished.
+        raise FileNotFoundError(f"[data] destatis_raw_dir in the config holds none of the {len(zips)} "
+                                f"Destatis ZIPs: {cfg.destatis_dir}")
 
     features = list(FEATURE_MAP.keys())
 
@@ -787,7 +816,7 @@ def run_merge_z22(cfg) -> None:
             log.warning(
                 f"level={level}: {destatis_dir} not found — "
                 "Destatis supplement skipped (z22-only mode). "
-                "Copy the 6 ZIPs there to include the 6 missing topics."
+                f"Copy the {len(zips)} ZIPs there to include their topics."
             )
         # ----------------------------------------------------------------------
 
@@ -803,7 +832,8 @@ def run_merge_z22(cfg) -> None:
 
         out_path = cfg.work_dir / names.work("merge", level)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(pa.Table.from_pandas(df), out_path)
+        with replacing(out_path) as tmp:
+            pq.write_table(pa.Table.from_pandas(df), tmp)
         log.info(f"level={level}: wrote {out_path} ({len(df):,} rows, {df.shape[1]} cols)")
 
 

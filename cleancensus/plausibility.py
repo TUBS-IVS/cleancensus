@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
+from cleancensus.atomic import replacing
 from cleancensus.config import DenoiseConfig
 from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.logsetup import get_logger
@@ -98,5 +99,6 @@ def report_person_household_conflicts(cfg) -> None:
     lost = found[(found["households_published"] > 0) & (found["households"] == 0)]
     log.info(f"[INFO] published households set to 0 by the scaling: {len(lost):,} cells "
              f"({lost['persons'].sum():,.0f} persons)")
-    found.to_parquet(path, index=False)
+    with replacing(path) as tmp:
+        found.to_parquet(tmp, index=False)
     log.info(f"wrote {path} ({len(found):,} cells)")

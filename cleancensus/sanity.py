@@ -144,9 +144,12 @@ def run_sanity(cfg) -> int:
             adj_col = adj_of(s.name)
             log.info(f"[SKIP] national mass check for {s.name} (subset mode)")
 
-    # 4) hygiene: no NaN/negative in new category columns
+    # 4) hygiene: no NaN in the harmonized columns, no negatives in the new categories.
+    #    Comparisons with NaN are false, so the checks above do not notice a missing value.
+    nan = df.drop(columns=[s.child_row_total_col for s in specs], errors="ignore").isna().sum()
+    check("no NaN in *_adj totals and categories", not nan.any(),
+          ", ".join(f"{c}: {n}" for c, n in nan[nan > 0].items()))
     sub = df[[c for s in specs for c in s.child_cat_cols if c in df.columns]]
-    check("no NaN in new categories", int(sub.isna().sum().sum()) == 0)
     check("no negatives in new categories", float(sub.min().min()) >= 0)
 
     # 5) tenure checks (optional)

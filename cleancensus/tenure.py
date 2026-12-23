@@ -19,12 +19,12 @@ rather than writing separate v3 outputs.
 """
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 
+from cleancensus.atomic import replacing
 from cleancensus.harmonization import (
     TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
@@ -216,9 +216,11 @@ def run_tenure(cfg) -> None:
             df100[c] = df_src[c].values
 
         df1 = _add_tenure(df1, df100, inside)
-        df1.to_parquet(cfg.out_1, index=False)
+        with replacing(cfg.out_1) as tmp:
+            df1.to_parquet(tmp, index=False)
         log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
-        df100.to_parquet(subset_path, index=False)
+        with replacing(subset_path) as tmp:
+            df100.to_parquet(tmp, index=False)
         log.info(f"wrote subset {subset_path} (+2 cols, {len(df100):,} rows)")
         return
 
@@ -233,36 +235,32 @@ def run_tenure(cfg) -> None:
     df100["is_orphan"] = df100["is_orphan"].astype(bool)
 
     df1 = _add_tenure(df1, df100, _inside_by_square(df100))
-    df1.to_parquet(cfg.out_1, index=False)
+    with replacing(cfg.out_1) as tmp:
+        df1.to_parquet(tmp, index=False)
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
-    tmp_path = cfg.out_100.with_suffix(".tmp.parquet")
     dataset = ds.dataset(cfg.out_100, format="parquet")
     keep_cols = list(dataset.schema.names)
     full_schema = pa.schema(
         list(dataset.schema)
         + [pa.field(OWN_100, pa.float32()), pa.field(RENT_100, pa.float32())]
     )
-    writer, pos = None, 0
+    pos = 0
     scanner = dataset.scanner(columns=keep_cols, batch_size=1_000_000)
-    for rb in scanner.to_reader():
-        tbl = pa.Table.from_batches([rb])
-        n = tbl.num_rows
-        for c in (OWN_100, RENT_100):
-            tbl = tbl.append_column(
-                c,
-                pa.array(df100[c].iloc[pos : pos + n].to_numpy(), type=pa.float32()),
-            )
-        tbl = tbl.select([f.name for f in full_schema])
-        if writer is None:
-            writer = pq.ParquetWriter(tmp_path, full_schema)
-        writer.write_table(tbl)
-        pos += n
-    if writer:
-        writer.close()
-    assert pos == len(df100), f"row mismatch: streamed {pos} vs frame {len(df100)}"
-    os.replace(tmp_path, cfg.out_100)
+    with replacing(cfg.out_100) as tmp, pq.ParquetWriter(tmp, full_schema) as writer:
+        for rb in scanner.to_reader():
+            tbl = pa.Table.from_batches([rb])
+            n = tbl.num_rows
+            for c in (OWN_100, RENT_100):
+                tbl = tbl.append_column(
+                    c,
+                    pa.array(df100[c].iloc[pos : pos + n].to_numpy(), type=pa.float32()),
+                )
+            tbl = tbl.select([f.name for f in full_schema])
+            writer.write_table(tbl)
+            pos += n
+        assert pos == len(df100), f"row mismatch: streamed {pos} vs frame {len(df100)}"
     log.info(f"wrote {cfg.out_100} (+2 cols, {pos:,} rows)")
 
 
@@ -349,7 +347,9 @@ def check_tenure(cfg) -> int:
         )
 
     sub = df[[OWN_100, RENT_100]]
-    chk("no NaN", int(sub.isna().sum().sum()) == 0)
+    # Comparisons with NaN are false, so the checks above do not notice a missing value.
+    nan = df[[OWN_100, RENT_100, HH_ADJ_100, DWG_ADJ_100] + [senior_col] * has_senior].isna().sum()
+    chk("no NaN", not nan.any(), ", ".join(f"{c}: {n}" for c, n in nan[nan > 0].items()))
     chk("no negatives", float(sub.min().min()) >= 0)
 
     # 1km margin echo (read cfg.out_1 which already has tenure cols)

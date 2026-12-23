@@ -5,6 +5,8 @@ import pytest
 
 from cleancensus.config import load_config
 
+REPO = Path(__file__).resolve().parent.parent
+
 
 def _write(tmp_path, body):
     p = tmp_path / "config.toml"
@@ -393,6 +395,57 @@ def test_resolved_path_100_ignores_work_when_stage_disabled(tmp_path):
     assert cfg.resolved_path_100 == cfg.path_100
 
 
+# ---------------------------------------------------------------------------
+# Optional source paths, unknown keys, on/off switches
+# ---------------------------------------------------------------------------
+
+def test_optional_source_paths_are_read(tmp_path):
+    cfg = load_config(_write(tmp_path, """
+        [data]
+        destatis_raw_dir = "zips"
+        regionaltabellen_xlsx = "tables/regional.xlsx"
+    """))
+    assert cfg.destatis_raw_dir == (tmp_path / "zips").resolve()
+    assert cfg.regionaltabellen_xlsx == (tmp_path / "tables" / "regional.xlsx").resolve()
+
+
+def test_optional_source_paths_keep_their_defaults(tmp_path):
+    cfg = load_config(_write(tmp_path, ""))
+    assert cfg.destatis_raw_dir == cfg.inputs_dir.parent / "raw" / "destatis"
+    assert cfg.regionaltabellen_xlsx is None    # gemeinde_controls uses data/raw/regionaltabellen
+
+
+@pytest.mark.parametrize("body,unknown,valid", [
+    ("[harmonise]\ntopics = 'all'\n", "harmonise", "harmonize"),
+    ("version_tag = 'x'\n", "version_tag", "data"),
+    ("[data]\nversiontag = 'x'\n", "versiontag", "version_tag"),
+    ("[harmonize]\nderived_tenur = true\n", "derived_tenur", "derived_tenure"),
+    ("[scope]\nars = ['03101']\n", "ars", "ars_prefixes"),
+    ("[run]\nmanifest = false\n", "manifest", "write_manifest"),
+    ("[denoise]\nsd = 1.0\n", "sd", "noise_sd"),
+])
+def test_unknown_names_are_refused(tmp_path, body, unknown, valid):
+    with pytest.raises(ValueError, match="unknown") as error:
+        load_config(_write(tmp_path, body))
+    assert f"'{unknown}'" in str(error.value) and f"'{valid}'" in str(error.value)
+
+
+def test_section_must_be_a_table(tmp_path):
+    with pytest.raises(ValueError, match="'data' must be a section"):
+        load_config(_write(tmp_path, "data = 'data/inputs'\n"))
+
+
+@pytest.mark.parametrize("section,key", [
+    ("harmonize", "derived_tenure"), ("harmonize", "derived_vacancy"),
+    ("run", "write_manifest"), ("stages", "merge"), ("stages", "extend"),
+    ("denoise", "enabled"),
+])
+@pytest.mark.parametrize("value", ['"false"', "0"])
+def test_switches_must_be_real_booleans(tmp_path, section, key, value):
+    with pytest.raises(ValueError, match=rf"\[{section}\] {key} must be true or false"):
+        load_config(_write(tmp_path, f"[{section}]\n{key} = {value}\n"))
+
+
 RAW_TO_PREPARED = ("merge", "totals", "ages", "gemeinde", "gender", "topics8", "aggs", "regiostar")
 ALL_STAGES_ON = "[stages]\n" + "".join(f"{s} = true\n" for s in RAW_TO_PREPARED)
 
@@ -431,8 +484,7 @@ def test_denoise_needs_the_raw_to_prepared_stages(tmp_path):
     load_config(_write(tmp_path, body + ALL_STAGES_ON + "extend = false\n"))
 
 
-@pytest.mark.parametrize("path", sorted(Path(__file__).resolve().parent.parent.glob("config*.toml")),
-                         ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(REPO.glob("config*.toml")), ids=lambda p: p.name)
 def test_shipped_configs_load(path):
     cfg = load_config(path)
     assert cfg.denoise.enabled == cfg.version_tag.endswith("_dn") == (path.name == "config_denoise.toml")

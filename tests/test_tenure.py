@@ -151,3 +151,16 @@ def test_parent_fill_uses_households_in_dwellings_as_weights():
     # Square C has no quote: (100 % x 10 + 20 % x 30) / 40 = 40 %.
     np.testing.assert_allclose(out[OWN_1], [10.0, 6.0, 20.0], atol=1e-4)
     np.testing.assert_allclose(out[RENT_1], [990.0, 24.0, 30.0], atol=1e-4)
+
+
+@pytest.mark.parametrize("column", [HH_ADJ_100, DWG_ADJ_100, OWN_100, SENIOR])
+def test_missing_value_fails_the_checks_by_name(result, caplog, monkeypatch, column):
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    cells, _, cfg = result
+    national = cfg.mode == "national"
+    path = cfg.out_100 if national else cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
+    cells.loc["normal", column] = np.nan
+    cells.reset_index().to_parquet(path, index=False)
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert check_tenure(cfg) > (1 if national else 0)
+    assert f"[FAIL] no NaN {column}: 1" in caplog.text

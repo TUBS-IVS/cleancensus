@@ -251,7 +251,8 @@ def cmd_download(
     manifest: dict[str, Any],
     topics: list[dict[str, Any]],
     out_dir: Path,
-) -> None:
+) -> int:
+    """Download the topics and return how many failed."""
     base = manifest["base"]
     blob = manifest["blob"]
     zip_dir = out_dir / "zips"
@@ -288,10 +289,10 @@ def cmd_download(
 
     print(f"\nUnzipped CSVs are in: {csv_dir.resolve()}")
     print(
-        "The merge stage expects *_<level>-Gitter*.csv files in the directory\n"
-        "pointed to by raw_dir in your config (e.g. data/raw/csv)."
+        "The merge stage does not read them, see docs/RAW_DOWNLOAD.md."
     )
     print(ATTRIBUTION)
+    return len(failed)
 
 
 def main() -> int:
@@ -338,7 +339,7 @@ def main() -> int:
     if args.probe:
         cmd_probe(manifest, topics)
     else:
-        cmd_download(manifest, topics, args.out)
+        return 1 if cmd_download(manifest, topics, args.out) else 0
 
     return 0
 

@@ -20,6 +20,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from cleancensus.atomic import replacing
 from cleancensus.config import DenoiseConfig
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
@@ -111,7 +112,8 @@ def run_topics8_1km(df10_path: str | Path, df1_path: str | Path, out_1_path: str
             df1[c] = res[c].values
 
     out_1_path.parent.mkdir(parents=True, exist_ok=True)
-    df1.to_parquet(out_1_path, index=False)
+    with replacing(out_1_path) as tmp:
+        df1.to_parquet(tmp, index=False)
     log.info(f"wrote {out_1_path} ({len(df1):,} rows, {len(df1.columns)} cols)")
 
 
@@ -252,7 +254,8 @@ def run_topics8_100m(
 
     if parents is not None:
         # Subset mode: write in-memory directly
-        df100_min.to_parquet(out_100_path, index=False)
+        with replacing(out_100_path) as tmp:
+            df100_min.to_parquet(tmp, index=False)
         log.info(f"subset wrote {out_100_path} ({len(df100_min):,} rows, {len(df100_min.columns)} cols)")
         return
 
@@ -281,43 +284,38 @@ def run_topics8_100m(
     extra_fields = [pa.field(c, pa.float32()) for c in new_cols if c not in keep_cols_100]
     full_schema = pa.schema(list(base_fields) + extra_fields)
 
-    writer = None
     pos = 0
     batch_size = 1_000_000
 
     scanner = dataset.scanner(columns=keep_cols_100, batch_size=batch_size)
-    for rb in scanner.to_reader():
-        tbl = pa.Table.from_batches([rb])
-        n = tbl.num_rows
+    with replacing(out_100_path) as tmp, pq.ParquetWriter(tmp, full_schema) as writer:
+        for rb in scanner.to_reader():
+            tbl = pa.Table.from_batches([rb])
+            n = tbl.num_rows
 
-        combined = tbl
-        for c in new_cols:
-            if c in combined.schema.names:
-                expected_type = combined.schema.field(c).type
-            else:
-                expected_type = pa.float32()
+            combined = tbl
+            for c in new_cols:
+                if c in combined.schema.names:
+                    expected_type = combined.schema.field(c).type
+                else:
+                    expected_type = pa.float32()
 
-            arr = pa.array(df100_min[c].iloc[pos : pos + n].to_numpy(), type=expected_type)
+                arr = pa.array(df100_min[c].iloc[pos : pos + n].to_numpy(), type=expected_type)
 
-            if c in combined.schema.names:
-                idx = combined.schema.get_field_index(c)
-                combined = combined.set_column(idx, c, arr)
-            else:
-                combined = combined.append_column(c, arr)
+                if c in combined.schema.names:
+                    idx = combined.schema.get_field_index(c)
+                    combined = combined.set_column(idx, c, arr)
+                else:
+                    combined = combined.append_column(c, arr)
 
-        combined = combined.select([f.name for f in full_schema])
+            combined = combined.select([f.name for f in full_schema])
 
-        if writer is None:
-            writer = pq.ParquetWriter(out_100_path, full_schema)
-        writer.write_table(combined)
-        pos += n
+            writer.write_table(combined)
+            pos += n
 
-    if writer:
-        writer.close()
-
-    assert pos == len(df100_min), (
-        f"[topics8-100m] row mismatch: streamed {pos} vs frame {len(df100_min)}"
-    )
+        assert pos == len(df100_min), (
+            f"[topics8-100m] row mismatch: streamed {pos} vs frame {len(df100_min)}"
+        )
     log.info(f"wrote {out_100_path} (+{len(extra_fields)} new cols, {pos:,} rows)")
 
 
