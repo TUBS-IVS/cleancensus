@@ -117,7 +117,11 @@ def _listed_with_dash(cfg, level: str, ids: pd.Series, quote: pd.Series) -> np.n
     listed, raw = dash_cells(cfg, level, QUOTE_FEATURE), raw_dir(cfg, level) / "owner_occupier_0.parquet"
     dash = ids.astype(str).str.strip().isin(listed).to_numpy()
     way_out = "or set [harmonize] owner_quote_dash_as_zero = false"
-    if len(listed) and not dash.any():
+    if not len(listed):
+        raise ValueError(
+            f"{raw} lists no cell with a dash. The published table has many of them, so this file has lost which "
+            f"cells have no owner. Download it again (delete it and start the run again), {way_out}")
+    if not dash.any():
         raise ValueError(
             f"none of the {len(listed):,} cells that {raw} lists with a dash is in the table at {level}: the names "
             f"of the cells do not fit together ({listed[0]!r} there, {ids.iloc[0]!r} in the table). "

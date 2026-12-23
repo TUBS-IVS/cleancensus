@@ -192,6 +192,18 @@ def test_names_that_do_not_fit_together_are_refused(tmp_path, monkeypatch, level
         run_tenure(cfg)
 
 
+@pytest.mark.parametrize("level", ["1km", "100m"])
+def test_a_raw_table_without_any_dash_is_refused(tmp_path, level):
+    """Otherwise the run would be the one with the switch off, without a word."""
+    _, _, cfg = _run(tmp_path / "on")
+    path = z22.raw_dir(cfg, level) / "owner_occupier_0.parquet"
+    table = pq.read_table(path)
+    pq.write_table(table.filter(table["value"].is_valid()), path)
+    with pytest.raises(ValueError, match=r"no cell with a dash.*owner_quote_dash_as_zero = false") as error:
+        run_tenure(cfg)
+    assert str(path) in str(error.value) and "delete it" in str(error.value)
+
+
 def test_dash_cells_reads_numbers_and_text(tmp_path):
     (tmp_path / "c.toml").write_text('[data]\ninputs_dir = "in"\n', encoding="utf-8")
     cfg = load_config(tmp_path / "c.toml")
