@@ -15,6 +15,8 @@ tables for synthetic-population generation.
 
 *3.15 million 100 m cells, harmonized by cleancensus*
 
+> **Known error in the right-hand map:** home ownership is drawn too high. The old formula left out cells with a suppressed ownership rate and weighted by residents, which gives 56 % nationally instead of the official 44 %. `tools/make_hero_figure.py` is corrected; the image will be redrawn with the next national run.
+
 ```mermaid
 flowchart LR
     subgraph RI["raw ingest"]

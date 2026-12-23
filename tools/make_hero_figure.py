@@ -1,14 +1,17 @@
 """Generate the hero figure for the cleancensus README.
 
-Two-panel matplotlib figure from the prepared 100 m parquet:
+Two-panel matplotlib figure from the harmonized 100 m output:
   Panel 1 — Population density (log scale), dark background, magma colormap
-  Panel 2 — Home-ownership rate (Eigentuemerquote), viridis colormap
+  Panel 2 — Home-ownership rate (owner / all households from the tenure stage), viridis colormap
 
-Usage:
-    .venv/Scripts/python tools/make_hero_figure.py
+The published Eigentuemerquote is missing in many cells, so it cannot be averaged directly.
+
+Usage (the output file needs ``derived_tenure = true``):
+    .venv/Scripts/python tools/make_hero_figure.py --parquet <100 m output file>
 """
 from __future__ import annotations
 
+import argparse
 import re
 import time
 from pathlib import Path
@@ -20,8 +23,13 @@ import matplotlib.colors as mcolors
 import numpy as np
 import pyarrow.parquet as pq
 
-PARQUET = Path("data/inputs/cells_100m_with_gender_backf_binneds_happyorphans_with_aggs_regiostar.parquet")
+# Same default input as tools/make_attribute_gallery.py.
+PARQUET = Path(
+    "data/outputs/"
+    "cells_100m_with_gender_backf_binneds_happyorphans_with_aggs_regiostar_v3.parquet"
+)
 OUT = Path("docs/assets/hero_grids.png")
+MAX_MB = 3.0  # larger files are saved again at a lower resolution
 
 BG = "#0d1117"
 TITLE_COLOR = "#c9d1d9"
@@ -29,7 +37,8 @@ ATTR_COLOR = "#8b949e"
 ATTR_TEXT = "© Statistische Ämter des Bundes und der Länder, Zensus 2022"
 
 POP_COL = "Einwohner_Bevoelkerungszahl_100m-Gitter"
-EIQ_COL = "Eigentuemerquote_Eigentuemerquote_100m-Gitter"
+OWNER_COL = "EigentuemerHH_Tenure_100m-Gitter"
+RENTER_COL = "MieterHH_Tenure_100m-Gitter"
 GID_COL = "GITTER_ID_100m"
 
 # GITTER_ID format: CRS3035RES100mN<easting_cm>E<northing_cm>
@@ -87,11 +96,14 @@ def bin_to_grid(x, y, values, bin_m=1000, agg="sum", weights=None):
     return grid, extent
 
 
-def main():
+def main(parquet=PARQUET):
     t0 = time.time()
-    print(f"Reading columns from {PARQUET} ...")
+    print(f"Reading columns from {parquet} ...")
 
-    table = pq.read_table(PARQUET, columns=[GID_COL, POP_COL, EIQ_COL])
+    missing = {OWNER_COL, RENTER_COL} - set(pq.read_schema(parquet).names)
+    if missing:
+        raise ValueError(f"{parquet} has no {sorted(missing)}; run the pipeline with derived_tenure = true")
+    table = pq.read_table(parquet, columns=[GID_COL, POP_COL, OWNER_COL, RENTER_COL])
     df = table.to_pandas()
     print(f"  {len(df):,} rows loaded in {time.time()-t0:.1f}s")
 
@@ -101,24 +113,20 @@ def main():
     print(f"  Coordinates parsed in {time.time()-t1:.1f}s")
 
     pop = df[POP_COL].fillna(0).values.astype(np.float64)
-    eiq = df[EIQ_COL].fillna(0).values.astype(np.float64)
-
-    # Mask cells with no population for owner-occupancy weighted mean
-    pop_mask = pop > 0
-    eiq_nonzero = np.where(pop_mask & (eiq > 0), eiq, np.nan)
+    owners = df[OWNER_COL].values.astype(np.float64)
+    households = owners + df[RENTER_COL].values.astype(np.float64)
+    owner_pct = 100 * np.divide(owners, households, out=np.zeros_like(owners), where=households > 0)
 
     # Bin to 1 km grid (641x859 for Germany - very manageable)
     print("  Binning to 1 km grid ...")
     t2 = time.time()
     pop_grid, extent = bin_to_grid(x, y, pop, bin_m=1000, agg="sum")
-    eiq_grid, _ = bin_to_grid(x, y, np.where(np.isfinite(eiq_nonzero), eiq_nonzero, 0),
-                               bin_m=1000, agg="wmean",
-                               weights=np.where(np.isfinite(eiq_nonzero), pop, 0))
+    eiq_grid, _ = bin_to_grid(x, y, owner_pct, bin_m=1000, agg="wmean", weights=households)
     print(f"  Binning done in {time.time()-t2:.1f}s")
 
     # Mask zero-pop cells
     pop_grid = np.where(pop_grid > 0, pop_grid, np.nan)
-    # eiq_grid already has NaN for no-signal cells
+    # eiq_grid already has NaN for bins without households
 
     # Build figure
     fig, axes = plt.subplots(1, 2, figsize=(16, 10),
@@ -152,7 +160,7 @@ def main():
     ax2 = axes[1]
     ax2.set_facecolor(BG)
 
-    # Eigentuemerquote is ALREADY in percent (0-100) — do not rescale.
+    # eiq_grid is ALREADY in percent (0-100) — do not rescale.
     im2 = ax2.imshow(
         eiq_grid,
         origin="lower",
@@ -179,8 +187,8 @@ def main():
 
     size_mb = OUT.stat().st_size / 1_000_000
     print(f"Saved {OUT} ({size_mb:.2f} MB) in {time.time()-t0:.1f}s total")
-    if size_mb > 3.0:
-        print("WARNING: file > 3 MB — re-saving at dpi=100 ...")
+    if size_mb > MAX_MB:
+        print(f"WARNING: file > {MAX_MB:g} MB — re-saving at dpi=100 ...")
         fig2, axes2 = plt.subplots(1, 2, figsize=(16, 10),
                                    facecolor=BG, gridspec_kw={"wspace": 0.04})
         fig2.patch.set_facecolor(BG)
@@ -193,7 +201,7 @@ def main():
         ax1b.text(0.99, 0.01, ATTR_TEXT, transform=ax1b.transAxes,
                   ha="right", va="bottom", color=ATTR_COLOR, fontsize=5)
         ax2b = axes2[1]; ax2b.set_facecolor(BG)
-        ax2b.imshow(eiq_grid * 100, origin="lower", extent=extent,
+        ax2b.imshow(eiq_grid, origin="lower", extent=extent,
                     vmin=0, vmax=100, cmap="viridis", aspect="equal",
                     interpolation="nearest")
         ax2b.text(0.99, 0.01, ATTR_TEXT, transform=ax2b.transAxes,
@@ -207,4 +215,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Draw the README hero figure.")
+    parser.add_argument("--parquet", type=Path, default=PARQUET,
+                        help="100 m output file with tenure columns (default: %(default)s)")
+    main(parser.parse_args().parquet)

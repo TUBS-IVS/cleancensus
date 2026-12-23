@@ -21,6 +21,11 @@ Dates are the date the run was validated or the version was released.
   if a topic is not harmonised. The stored results are rescored: the gain of the Family arm
   over Repeat is 5.7 (MiD) and 7.1 (SynPop) percentage points instead of 9.2 and 11.0, and
   about 160 cells per start get worse. The Family arm itself still has to be rerun.
+- **Hero figure:** home ownership is now owner households over all households from the tenure
+  stage. The old formula dropped cells with a suppressed rate and weighted by residents (56 %
+  nationally instead of 44 %). The tool reads the harmonized output (`--parquet`) and no longer
+  multiplies percentages by 100 when it saves a large file again. The image in the README is
+  not redrawn yet.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
