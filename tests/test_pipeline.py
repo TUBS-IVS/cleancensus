@@ -13,6 +13,7 @@ from cleancensus.ages_stage import make_infr_bins
 from cleancensus.cli import main
 from cleancensus.config import load_config, PRODUCER_STAGES
 from cleancensus.denoise_stage import manifest_block
+from cleancensus.gemeinde_stage import ARS_SINCE_VG250
 from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, check_extend_inputs, plan, run_pipeline
 from cleancensus.stages import extend_fit, read_fit, write_frame
@@ -883,6 +884,69 @@ def test_the_way_out_of_old_municipal_keys_starts_where_they_come_from(tmp_path)
     plan(dataclasses.replace(cfg, stages={**cfg.stages, **dict.fromkeys(KEY_STAGES, False)}))  # prepared inputs
 
 
+@pytest.mark.parametrize("old, new", ARS_SINCE_VG250.items())
+def test_every_corrected_municipal_key_is_noticed(tmp_path, old, new):
+    cfg = _key_config(tmp_path)
+    for key in (new, old):
+        _put_keys(cfg)
+        path = cfg.work_dir / names.work("gemeinde", "100m")
+        pd.read_parquet(path).assign(**{"RegionalSchlüssel_ARS": ["031010000000", None, key]}).to_parquet(path)
+        if key == new:
+            plan(cfg)
+    assert str(path) in _refusal(cfg)
+
+
+def _put_finished(cfg, key):
+    """Finished output files; the 100 m file carries the municipal key as the extend stage leaves it (None: not)."""
+    for level, path in (("1km", cfg.out_1), ("100m", _files("extend_100m", cfg)[0])):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame = pd.DataFrame({"x": [1.0]})
+        if level == "100m" and key:
+            frame["RegionalSchlüssel_ARS"] = key
+        write_frame(frame, path, extend_fit(cfg, level))
+    return path
+
+
+@pytest.mark.parametrize("tenure", [True, False])
+def test_a_finished_output_with_old_municipal_keys_is_refused(tmp_path, tenure):
+    """The work files are corrected, the output is not: tenure or only the checks would build on it."""
+    cfg = dataclasses.replace(_key_config(tmp_path), derived_tenure=tenure)
+    _put_keys(cfg)
+    _put_finished(cfg, "120735051440")
+    plan(cfg)
+    path = _put_finished(cfg, "120735310440")
+    for options in ({}, {"from_stage": "sanity"}, {"from_stage": "vacancy"}):
+        message = _refusal(cfg, **options)
+        # extend needs the stage ages switched on as well, see test_extend_refuses_tables_from_two_sources
+        assert str(path) in message and "with ages = true in [stages] and --from gemeinde --force" in message
+    off = dataclasses.replace(cfg, stages={**cfg.stages, "gender": False, "extend": False})
+    assert "with ages = true, gender = true, extend = true in [stages] and --from gemeinde --force" in _refusal(off)
+    # what replaces the file is accepted, and so is a run that does not touch it
+    for start in ("gemeinde", "extend"):
+        plan(cfg, force=True, from_stage=start)
+    plan(dataclasses.replace(cfg, derived_tenure=False, sanity="skip"))
+
+
+def test_a_finished_output_whose_municipal_keys_no_stage_can_correct(tmp_path, caplog):
+    cfg = _key_config(tmp_path)
+    _put_keys(cfg)
+    path = _put_finished(cfg, None)
+    plan(cfg)
+    assert f"{path} has no column" in caplog.text
+    # extend read a prepared table: repeating the stages would not change it
+    prepared = _key_config(tmp_path, off=KEY_STAGES)
+    path = _put_finished(prepared, "120735310440")
+    caplog.clear()
+    plan(prepared)
+    assert f"{path} holds municipal keys of 1 January 2022" in caplog.text
+    # a subset file never carries the key
+    subset = _key_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["12073"]\n')
+    path = _put_finished(subset, None)
+    caplog.clear()
+    plan(subset)
+    assert path.name not in caplog.text
+
+
 # --- output files of another fit ---------------------------------------------------------------
 
 FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False}
@@ -1031,6 +1095,20 @@ def test_each_file_is_compared_with_the_settings_of_its_own_level(tmp_path, fine
     message = _refusal(subset)
     assert str(path) in message and "two_level_topics is false in the file" in message
     assert "fine_age_groups" not in message
+
+
+def test_a_setting_that_does_not_reach_the_1km_file_does_not_protect_it(tmp_path):
+    """The mirrored case: the 1 km table is a prepared one, so the run writes the same 1 km file with either setting."""
+    cfg = _cfg(tmp_path, '[harmonize]\nfine_age_groups = false\n[stages]\nregiostar = true\n'
+                         '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n')
+    assert extend_fit(cfg, "1km")["fine_age_groups"] is None and extend_fit(cfg, "100m")["fine_age_groups"] is False
+    national = dataclasses.replace(cfg, mode="national")
+    fit = {**extend_fit(cfg, "100m"), "fine_age_groups": True}
+    _put_output(national, "100m", fit)
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_1km"] == "run"
+    path = _put_output(national, "100m", {**fit, "two_level_topics": False})
+    message = _refusal(cfg)
+    assert str(path) in message and "two_level_topics is false" in message and "fine_age_groups" not in message
 
 
 def test_files_without_tenure_columns_yet_are_accepted(tmp_path):

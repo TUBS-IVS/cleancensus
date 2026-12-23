@@ -151,8 +151,8 @@ themselves are unaffected (158 EXACT out of 159 shared).
 
 ### T:-only features (NOT available in z22data)
 
-These features are in the T: notebook-era merged CSVs but **not in z22data**. Destatis publishes all of these
-tables as grid data of the 2022 census. `merge` reads most of them from the official archives
+These features are in the T: notebook-era merged CSVs but **not in z22data**. Destatis publishes the
+census tables below as grid data of the 2022 census. `merge` reads most of them from the official archives
 (`destatis_csv.py`, `DESTATIS_TABLES`):
 
 | T: feature topic | Where CleanCensus gets it |

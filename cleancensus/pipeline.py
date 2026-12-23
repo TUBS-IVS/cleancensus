@@ -667,13 +667,15 @@ _KEY_SOURCE = {"gemeinde": None, "gender": "gemeinde", "topics8_100m": "gender",
 
 
 def _check_municipal_keys(cfg: Config, actions: dict[str, str]) -> None:
-    """Refuse a run that would build on municipal keys from before they were brought to the census date."""
-    def is_old(stage: str) -> bool:
+    """Refuse a run that would build on municipal keys from before they were brought to the census date.
+
+    That goes for the work files and for a finished national output. A subset output has no such column.
+    """
+    def is_old(path: Path) -> bool:
         import pandas as pd
 
         from cleancensus.gemeinde_stage import ARS_NEW_COLS, ARS_SINCE_VG250
 
-        path, = _outputs(stage, cfg)
         key = ARS_NEW_COLS[0]
         if not path.exists():
             return False
@@ -684,12 +686,21 @@ def _check_municipal_keys(cfg: Config, actions: dict[str, str]) -> None:
             keys = pd.read_parquet(path, columns=[key])[key]
         return bool(keys.astype(str).isin(ARS_SINCE_VG250).any())
 
-    found = _first_old_table(cfg, actions, _KEY_SOURCE, is_old)
+    found = _first_old_table(cfg, actions, _KEY_SOURCE, lambda stage: is_old(*_outputs(stage, cfg)))
     if found:
-        stage, repeat = found
-        raise ValueError(
-            f"{_outputs(stage, cfg)[0]} holds municipal keys of 1 January 2022 (Schwedt/Oder, Pinnow), which the "
-            f"municipal and RegioStaR tables of the census date do not know. Compute them again {repeat}")
+        path, repeat = _outputs(found[0], cfg)[0], found[1]
+    elif (cfg.mode == "national" and actions.get("extend_100m", "run") != "run"
+          and any(actions.get(s) == "run" for s in ("tenure", "vacancy", "sanity")) and is_old(cfg.out_100)):
+        path = cfg.out_100
+        repeat = f"{_switch_on(['ages_100m', *_KEY_SOURCE, 'extend_100m'], actions)}--from gemeinde --force"
+    else:
+        return
+    reason = (f"{path} holds municipal keys of 1 January 2022 (Schwedt/Oder, Pinnow), which the municipal and "
+              f"RegioStaR tables of the census date do not know")
+    if not found and actions["regiostar"] == "skip-disabled":
+        log.warning(f"{reason}. They come from {cfg.resolved_path_100}, which no stage of this config writes")
+        return
+    raise ValueError(f"{reason}. Compute them again {repeat}")
 
 
 def _extend_fit(cfg: Config, level: str) -> dict:
@@ -928,14 +939,18 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
 
 
 def command_from(cfg: Config, *starts: str) -> str:
-    """The way to compute output columns again: the first start that ``plan`` accepts, else what ``plan`` says."""
+    """The way to compute output columns again: the first start that ``plan`` accepts, else what ``plan`` says.
+
+    From extend on, extend itself has to run, so the command names the switch if it is off."""
     for start in starts:
+        switched = replace(cfg, stages={**cfg.stages, "extend": True}) if start == "extend" else cfg
         try:
-            plan(cfg, force=True, from_stage=start)
+            plan(switched, force=True, from_stage=start)
         except ValueError as exc:
             refusal = str(exc)
         else:
-            return f"Compute them with --from {start} --force"
+            off = {"extend_1km": "skip-disabled"} if switched.stages != cfg.stages else {}
+            return f"Compute them {_switch_on(['extend_1km'], off)}--from {start} --force"
     return refusal
 
 

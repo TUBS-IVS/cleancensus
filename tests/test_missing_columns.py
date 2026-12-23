@@ -70,6 +70,17 @@ def test_a_file_without_the_columns_is_a_failed_check(tmp_path, caplog, monkeypa
     assert _follow(cfg, stage, text) == stage
 
 
+@pytest.mark.parametrize("extend", [True, False])
+@pytest.mark.parametrize("stage, column", [("tenure", tenure.HH_100), ("vacancy", vacancy.DWG_ADJ_100)])
+def test_a_column_that_the_stage_does_not_write_comes_from_extend(tmp_path, caplog, monkeypatch, stage, column, extend):
+    cfg = _files(tmp_path, set(), without=(column,))
+    cfg = replace(cfg, stages={**cfg.stages, "extend": extend})
+    text = _failed_check(cfg, stage, caplog, monkeypatch)
+    assert column in text
+    assert ("with extend = true in [stages]" in text) is not extend
+    assert _follow(replace(cfg, stages={**cfg.stages, "extend": True}), "extend_100m", text) == "extend"
+
+
 @pytest.mark.parametrize("stage", STAGES)
 def test_the_command_covers_what_an_interrupted_forced_run_left(tmp_path, caplog, monkeypatch, stage):
     cfg = _files(tmp_path, {(stage, "1km")})
