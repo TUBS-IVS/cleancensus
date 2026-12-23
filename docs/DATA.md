@@ -193,6 +193,28 @@ perturbed and many small contradictions are expected.
 | `missing_persons` | `persons_needed` above `persons` |
 | `surplus_persons` | `persons` above `persons_needed`, only in cells with less than half a household of 6 and more; residents outside private households count here too |
 
+### Consistency report
+
+The `sanity` stage ends by writing `consistency_<version_tag>.csv` (subset runs: `..._SUBSET.csv`) next
+to the outputs: one row per accounting rule of the finished files, 100 m cells against their
+1 km square and 1 km against itself, without cell ids. It is a report and never fails a run
+(`[run] consistency_report = false` switches it off). Rules without data or of topics the file does
+not hold are left out and counted in the log. A subset run checks the topics its file holds.
+
+| Column | Description |
+|---|---|
+| `level`, `topic`, `rule` | where the rule applies: `100m` or `1km`; for example `row_total` (categories add up to the adjusted total), `foreign_subgroups` (the four groups add up to `Ausland`), `child_total` and `child_category/...` (100 m cells add up to their square) |
+| `guaranteed` | `true` if the rule must hold after the fitting; `false` for contradictions between separately published tables |
+| `status` | `pass`, `fail`, or `error` (a column the rule needs is missing or invalid) |
+| `checked`, `violations` | cells (or squares) compared, and those beyond a tolerance of 1e-5 plus 1e-6 relative |
+| `at_least_one`, `absolute_sum`, `maximum` | cells with a deviation of at least 1, and the sum and maximum of the deviations |
+
+Read it by `guaranteed` first. A `fail` on a guaranteed rule is a defect and is logged as a warning, one
+per topic and level. A `fail` with `guaranteed = false` is expected: the published tables disagree
+with each other (for example dwellings in cells without buildings), and the fitting does not
+resolve that. With `two_level_topics = false`, `foreign_subgroups` and `row_total` of `Geburtsland`
+fail by design.
+
 ### Vacancy columns (when `derived_vacancy = true`)
 
 Two columns are added to both the 1 km and 100 m output files:

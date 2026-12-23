@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                 "topics": cfg.topics,
                 "derived_tenure": cfg.derived_tenure,
                 "two_level_topics": cfg.two_level_topics,
+                "consistency_report": cfg.consistency_report,
                 "mode": cfg.mode,
                 "ars_prefixes": cfg.ars_prefixes,
                 "sanity": cfg.sanity,
@@ -129,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
                 for p in (cfg.out_1, cfg.out_100,
                           cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
                           cfg.outputs_dir / names.conflicts(
+                              cfg.version_tag, subset=cfg.mode == "subset"),
+                          cfg.outputs_dir / names.consistency(
                               cfg.version_tag, subset=cfg.mode == "subset"))
                 if p.exists()
             },

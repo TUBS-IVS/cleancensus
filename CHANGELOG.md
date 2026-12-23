@@ -27,6 +27,9 @@ Dates are the date the run was validated or the version was released.
 - Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
   only compute the additional topics on top of a finished file carry the old values over.
 - The built-in sanity check tests both levels of these topics.
+- The `sanity` stage writes a consistency report, `consistency_<version_tag>.csv`: which accounting rules
+  hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
+  (`[run] consistency_report`, default `true`).
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 

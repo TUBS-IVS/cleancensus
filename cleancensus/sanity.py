@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+from cleancensus.consistency import report_consistency
 from cleancensus.hierarchy import fitting_specs
 from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import report_person_household_conflicts
@@ -168,6 +169,10 @@ def run_sanity(cfg) -> int:
 
     # 7) persons vs. household sizes: a report, never a failure
     report_person_household_conflicts(cfg)
+
+    # 8) accounting rules of the finished files: a report, never a failure
+    if cfg.consistency_report:
+        report_consistency(cfg)
 
     log.info(f"\n{fail} failures")
     return fail

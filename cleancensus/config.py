@@ -40,6 +40,8 @@ class Config:
     gemeinde_age_csv_path: Path | None = field(default=None, compare=False)
     # [harmonize] fit country of birth / citizenship groups as domestic-foreign, then groups.
     two_level_topics: bool = True
+    # [run] write the consistency report at the end of sanity.
+    consistency_report: bool = True
 
     # canonical input file names — prefer new clean names, fall back to legacy names.
     @property
@@ -274,4 +276,5 @@ def load_config(path: str | Path) -> Config:
         vg250_gpkg_path=vg250_gpkg_path,
         gemeinde_age_csv_path=gemeinde_age_csv_path,
         two_level_topics=bool(harmonize.get("two_level_topics", True)),
+        consistency_report=bool(run.get("consistency_report", True)),
     )

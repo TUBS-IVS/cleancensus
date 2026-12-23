@@ -47,4 +47,5 @@ mode = "national"              # "national" or "subset"
 
 [run]
 sanity = "fail"                # "fail" = abort on invariant violation | "warn" | "skip"
+consistency_report = true    # sanity ends with consistency_<version_tag>.csv (findings never fail the run)
 write_manifest = true          # write run_manifest_<version_tag>.json next to the outputs

@@ -399,3 +399,12 @@ def test_two_level_topics_default_on_and_switch(tmp_path):
         two_level_topics = false
     """))
     assert cfg.two_level_topics is False
+
+
+def test_consistency_report_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).consistency_report is True
+    cfg = load_config(_write(tmp_path, """
+        [run]
+        consistency_report = false
+    """))
+    assert cfg.consistency_report is False

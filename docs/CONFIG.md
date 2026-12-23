@@ -61,6 +61,7 @@ as PopulationSim controls for: building type via the geocoded `haustyp` variable
 | Key | Type | Default | Validation | Effect |
 |---|---|---|---|---|
 | `sanity` | `"fail"`, `"warn"`, or `"skip"` | `"fail"` | Exactly one of the three values | `"fail"` — exit code 1 if any invariant check fails; `"warn"` — print failures but exit 0; `"skip"` — omit sanity stage entirely |
+| `consistency_report` | bool | `true` | — | When `true`, the sanity stage ends by writing `consistency_<version_tag>.csv` (see `docs/DATA.md`, "Consistency report"). Findings are logged and never fail a run |
 | `write_manifest` | bool | `true` | — | When `true`, writes `run_manifest_<version_tag>.json` to `outputs_dir` on completion |
 
 ### `[stages]`

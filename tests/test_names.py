@@ -51,3 +51,8 @@ def test_unknown_level_raises():
     import pytest
     with pytest.raises(ValueError):
         names.canonical_input("5km")
+
+
+def test_consistency_report_name():
+    assert names.consistency("v2") == "consistency_v2.csv"
+    assert names.consistency("v2", subset=True) == "consistency_v2_SUBSET.csv"

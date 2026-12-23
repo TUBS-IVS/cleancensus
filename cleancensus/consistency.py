@@ -5,14 +5,19 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
+from cleancensus import names
 from cleancensus.ages_stage import age_cols, make_fiveclass_bins, make_tenyear_bins
 from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
+from cleancensus.logsetup import get_logger
 from cleancensus.tenure import SPEC as TENURE
 from cleancensus.topics import build_new_topic_specs
 from cleancensus.vacancy import SPEC as VACANCY
 
+
+log = get_logger("consistency")
 
 _LEVELS = ("100m", "1km", "10km")
 _ATOL = 1e-5
@@ -361,3 +366,162 @@ def audit(cells: pd.DataFrame, parents: pd.DataFrame, *, stage: str) -> pd.DataF
     _row_rules(parent_table, results)
     _spatial_rules(cell_table, parent_table, results)
     return pd.DataFrame(results)
+
+
+_LISTS = ["affected_ids", "differences", "missing_ids", "invalid_ids"]
+_SUMMED = ("checked", "missing", "violations", "at_least_one", "absolute_sum")
+
+
+def _unique_ids(frame, level):
+    ids = _identifier(frame, f"GITTER_ID_{level}")
+    if ids.duplicated().any() or ids.isna().any() or ids.eq("").any():
+        raise ValueError(f"GITTER_ID_{level} must contain unique, nonempty IDs")
+    return ids
+
+
+def _blocks(cells, parents, squares_per_block):
+    """Row positions of cells and parents per block of whole parent squares.
+
+    Cells without a known square all go into the last block, so every cell and every square
+    is in exactly one block, and every cell is with its square.
+    """
+    level = next(
+        (lv for lv in _LEVELS[:2]
+         if f"GITTER_ID_{lv}" in cells.columns or cells.index.name == f"GITTER_ID_{lv}"), "100m",
+    )
+    parent_level = _LEVELS[_LEVELS.index(level) + 1]
+    key = f"GITTER_ID_{parent_level}"
+    _unique_ids(cells, level)
+    parent_ids = _unique_ids(parents, parent_level) if len(parents) or key in parents.columns else pd.Series(
+        dtype="string")
+    count = max(1, -(-len(parent_ids) // squares_per_block))
+    parent_block = np.arange(len(parent_ids)) // squares_per_block
+    if key in cells.columns or cells.index.name == key:
+        links = _identifier(cells, key)
+        cell_block = links.map(pd.Series(parent_block, index=parent_ids.to_numpy())).fillna(count - 1)
+        cell_block = cell_block.to_numpy(dtype=int)
+    else:
+        cell_block = np.full(len(cells), count - 1)
+    cell_rows = np.argsort(cell_block, kind="stable")
+    cell_cuts = np.searchsorted(cell_block[cell_rows], np.arange(count + 1))
+    return [
+        (cell_rows[cell_cuts[i]:cell_cuts[i + 1]], np.flatnonzero(parent_block == i) if len(parent_ids) else
+         np.arange(0))
+        for i in range(count)
+    ]
+
+
+def summarize(cells: pd.DataFrame, parents: pd.DataFrame, *, stage: str = "candidate",
+              squares_per_block: int = 20_000) -> pd.DataFrame:
+    """The result of ``audit`` without the lists of cell ids, computed block by block.
+
+    A block holds whole parent squares and all their cells, so that the rules between the
+    grids see the same groups as in one call. Cells without a square form part of the last block.
+    The lists of ids are dropped as soon as a block is done: for the national 100 m file
+    they take most of the memory of one call. ``attrs`` of both inputs apply to every block.
+    """
+    if squares_per_block < 1:
+        raise ValueError("squares_per_block must be at least 1")
+    parts = []
+    for cell_rows, parent_rows in _blocks(cells, parents, squares_per_block):
+        block_cells = cells.iloc[cell_rows]
+        block_parents = parents.iloc[parent_rows]
+        block_cells.attrs = dict(cells.attrs)
+        block_parents.attrs = dict(parents.attrs)
+        result = audit(block_cells, block_parents, stage=stage).drop(columns=_LISTS)
+        parts.append(result.assign(position=range(len(result))))
+        del block_cells, block_parents
+    stacked = pd.concat(parts, ignore_index=True)
+    grouped = stacked.groupby("position", sort=True)
+    first = grouped.first()
+    out = first.drop(columns=["status", "coverage", *_SUMMED, "maximum"])
+    for column in ("checked", "missing"):
+        out[column] = grouped[column].sum()
+    for column in ("violations", "at_least_one", "absolute_sum"):
+        out[column] = grouped[column].sum(min_count=1)
+    out["maximum"] = grouped["maximum"].max()
+    total = out["checked"] + out["missing"]
+    out["coverage"] = np.where(total > 0, out["checked"] / total.where(total > 0, 1), np.nan)
+    states = grouped["status"].agg(set)
+    out["status"] = [
+        "inactive" if s == {"inactive"} else "error" if "error" in s
+        else "unavailable" if not checked else "fail" if violations else "pass"
+        for s, checked, violations in zip(states, out["checked"], out["violations"].fillna(0))
+    ]
+    out["violations"] = out["violations"].where(out["checked"] > 0)
+    out["at_least_one"] = out["at_least_one"].where(out["checked"] > 0)
+    return out.reset_index(drop=True)[list(parts[0].drop(columns="position").columns)]
+
+
+def _guaranteed(topic, rule):
+    """Rules that hold after the fitting, unlike the contradictions between published tables."""
+    return (rule in ("row_total", "foreign_subgroups", "child_total")
+            or rule.startswith("child_category/") or topic in ("Alter", "Geschlecht"))
+
+
+def _used_columns(level, available):
+    """The columns of a file at ``level`` that any rule of ``audit`` reads."""
+    suffix = f"_{level}-Gitter"
+    used = {f"GITTER_ID_{level}", f"GITTER_ID_{_LEVELS[_LEVELS.index(level) + 1]}",
+            f"POP_TOTAL_{level}", f"POP_TOTAL_{level}_adj", "M_TOTAL", "F_TOTAL"}
+    for cats, total in _catalog(level).values():
+        used.update(cats, (total, total + "_adj"))
+    for age in age_cols():
+        used.update((age, f"M_{age}", f"F_{age}"))
+    for spec in (TENURE, VACANCY):
+        used.update(spec.child_cat_cols if level == "100m" else spec.parent_cat_cols)
+    for label in ("FreiEFH", "EFH_DHH", "EFH_Reihenhaus", "Freist_ZFH", "ZFH_DHH", "ZFH_Reihenhaus",
+                  "MFH_3bis6Wohnungen", "MFH_7bis12Wohnungen", "MFH_13undmehrWohnungen",
+                  "AndererGebaeudetyp"):
+        used.update((f"{label}_Geb_Gebaeudetyp_Groesse{suffix}", f"{label}_Wohnung_Gebaeudetyp_Groesse{suffix}"))
+    return [c for c in available if c in used]
+
+
+def _active(level, available):
+    """Topics whose adjusted total is in the file."""
+    return [topic for topic, (_, total) in _catalog(level).items() if total + "_adj" in available]
+
+
+def report_consistency(cfg) -> None:
+    """Write the consistency report next to the output files and log its summary.
+
+    One row per rule that could be checked, without cell ids. A subset run reads the subset
+    file of 100 m cells and the 1 km squares they belong to; it checks what the file holds.
+    Findings are logged, never raised: a failing rule does not fail the run.
+    """
+    subset = cfg.mode == "subset"
+    path_100 = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet") if subset else cfg.out_100
+    schemas = {level: set(pq.ParquetFile(path).schema_arrow.names)
+               for level, path in (("100m", path_100), ("1km", cfg.out_1))}
+    cells = pd.read_parquet(path_100, columns=_used_columns("100m", schemas["100m"]))
+    parents = pd.read_parquet(cfg.out_1, columns=_used_columns("1km", schemas["1km"]))
+    if "GITTER_ID_100m" not in cells.columns:
+        # The extend stage writes no cell id; rules between the grids need the 1 km id only.
+        log.info("[INFO] consistency report: no GITTER_ID_100m in %s, cells are numbered by row", path_100.name)
+        cells.insert(0, "GITTER_ID_100m", pd.RangeIndex(len(cells)).astype(str))
+    squares = _identifier(cells, "GITTER_ID_1km").dropna().unique() if "GITTER_ID_1km" in cells else ()
+    if subset:
+        parents = parents[_identifier(parents, "GITTER_ID_1km").isin(set(squares)).to_numpy()]
+    # Both run modes write whole squares.
+    cells.attrs["complete_parent_ids"] = tuple(squares)
+    cells.attrs["active_topics"] = _active("100m", schemas["100m"])
+    parents.attrs["active_topics"] = _active("1km", schemas["1km"])
+    summary = summarize(cells, parents, stage="candidate")
+    del cells, parents
+
+    found = summary[~summary["status"].isin(["inactive", "unavailable"])]
+    report = found.assign(guaranteed=[_guaranteed(t, r) for t, r in zip(found["topic"], found["rule"])])
+    report = report[["level", "topic", "rule", "guaranteed", "status", "checked",
+                     "violations", "at_least_one", "absolute_sum", "maximum"]]
+    report = report.astype({"violations": "Int64", "at_least_one": "Int64"})
+    path = cfg.outputs_dir / names.consistency(cfg.version_tag, subset=subset)
+    report.to_csv(path, index=False)
+    log.info(f"[INFO] consistency report: {len(report):,} rules, "
+             f"{int(report['violations'].fillna(0).gt(0).sum()):,} with deviations "
+             f"({len(summary) - len(report):,} inactive or without data left out), wrote {path}")
+    bad = report[report["guaranteed"] & ((report["at_least_one"].fillna(0) >= 1) | (report["status"] == "error"))]
+    for (level, topic), rules in bad.groupby(["level", "topic"], sort=False):
+        log.warning(
+            f"[WARN] {topic} at {level}: {len(rules)} guaranteed rule(s) broken "
+            f"({', '.join(rules['rule'].head(3))}{', ...' if len(rules) > 3 else ''}), "
+            f"largest deviation {rules['maximum'].max():,.2f}; see {path.name}")
