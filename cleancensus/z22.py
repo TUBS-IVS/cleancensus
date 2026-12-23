@@ -739,7 +739,8 @@ def run_merge_z22(cfg) -> None:
 
     Additionally ingests the 6 Destatis-CSV ZIP supplements (if present in
     cfg.destatis_raw_dir) and left-joins them onto the z22 table. With
-    ``cfg.fine_age_groups`` the archive of the fine age groups must be there.
+    ``cfg.fine_age_groups`` the archive of the fine age groups must be there, and the groups
+    must hold about the population.
 
     Writes ``work_dir/merged_{level}_gitter.parquet`` for each level.
     Downloads go to ``inputs_dir.parent / "raw" / "z22" / {level}`` (gitignored).
@@ -753,7 +754,7 @@ def run_merge_z22(cfg) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from cleancensus.destatis_csv import merge_destatis_tables, require_fine_ages
+    from cleancensus.destatis_csv import check_fine_ages_total, merge_destatis_tables, require_fine_ages
 
     if cfg.fine_age_groups:
         require_fine_ages(cfg.destatis_raw_dir)
@@ -816,6 +817,8 @@ def run_merge_z22(cfg) -> None:
                 "Destatis supplement skipped (z22-only mode). "
                 "Copy the 6 ZIPs there to include the 6 missing topics."
             )
+        if cfg.fine_age_groups:
+            check_fine_ages_total(df, level, f"{FEATURE_MAP['population', 0]}_{level}-Gitter")
         # ----------------------------------------------------------------------
 
         # fail fast on non-numeric data columns (a stray object column would

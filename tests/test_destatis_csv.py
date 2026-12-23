@@ -576,10 +576,14 @@ FINE_AGES_ROWS = ("ID_A;1;2;66;1;2;3;4;5;6;7;8;9;10;11", "ID_B;3;4;30;–;3;–;
 
 
 def write_fine_ages(directory, folder="", header=FINE_AGES_HEADER, rows=FINE_AGES_ROWS, extra=()):
-    """The archive of the fine age groups with one CSV per level, at the root or in ``folder``."""
+    """The archive of the fine age groups with one CSV per level, at the root or in ``folder``.
+
+    ``rows``: the same for all levels, or a dict by level.
+    """
     with zipfile.ZipFile(directory / FINE_AGES_ZIP, "w") as z:
         for level in ("10km", "1km", "100m"):
-            text = "\n".join([header.format(level=level), *rows]) + "\n"
+            lines = rows.get(level, ()) if isinstance(rows, dict) else rows
+            text = "\n".join([header.format(level=level), *lines]) + "\n"
             z.writestr(f"{folder}Zensus2022_Alter_INFR_{level}-Gitter.csv", text.encode("utf-8"))
         for name in extra:
             z.writestr(name, "x")
@@ -602,6 +606,8 @@ class TestFineAges:
         assert df[f"GITTER_ID_{level}"].tolist() == ["ID_A", "ID_B"]
         assert df[fine].iloc[0].tolist() == list(range(1, 12))
         assert df[fine].iloc[1].fillna(-1).tolist() == [-1, 3, -1, 3, 4, -1, 5, 6, 3, -1, 6]
+        assert df[fine].dtypes.astype(str).tolist() == [  # whole numbers unless the column has a dash
+            "float64" if c == "–" else "int64" for c in FINE_AGES_ROWS[1].split(";")[4:]]
 
     def test_none_or_several_matching_members_are_refused(self, tmp_path):
         name = "Zensus2022_Alter_INFR_1km-Gitter.csv"
@@ -611,6 +617,28 @@ class TestFineAges:
         with zipfile.ZipFile(path, "w") as z:
             z.writestr(f"x{name}", "x")
         with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*no file.*{name}"):
+            destatis_csv.read_fine_ages_zip(path, "1km")
+
+    @pytest.mark.parametrize("value", ["1.234", "1,5", "-3", "+3", "inf", "1e3", "12.0", "", " 5", "-", "nan", "²"])
+    def test_only_whole_numbers_and_the_dash_are_accepted(self, tmp_path, value):
+        """A dot between thousands would make 1.2 persons of 1234."""
+        path = write_fine_ages(tmp_path, rows=[*FINE_AGES_ROWS, f"ID_C;1;2;66;1;2;3;4;{value};6;7;8;9;10;11",
+                                               "ID_D;1;2;66;1;2;3;4;later;6;7;8;9;10;11"])
+        with pytest.raises(ValueError) as error:
+            destatis_csv.read_fine_ages_zip(path, "1km")
+        for part in (str(path), "Zensus2022_Alter_INFR_1km-Gitter.csv", "a16bis18", "ID_C", repr(value)):
+            assert part in str(error.value)
+        assert "later" not in str(error.value)
+
+    def test_row_that_was_cut_off_is_refused(self, tmp_path):
+        path = write_fine_ages(tmp_path, rows=[*FINE_AGES_ROWS, "ID_C;1;2;66;1;2;3;4;5"])
+        with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*a19bis24.*ID_C"):
+            destatis_csv.read_fine_ages_zip(path, "1km")
+
+    @pytest.mark.parametrize("again", ["ID_A", " ID_A "])
+    def test_duplicate_squares_are_refused(self, tmp_path, again):
+        path = write_fine_ages(tmp_path, rows=[*FINE_AGES_ROWS, FINE_AGES_ROWS[0].replace("ID_A", again)])
+        with pytest.raises(ValueError, match=f"{FINE_AGES_ZIP}.*ID_A.*more than once"):
             destatis_csv.read_fine_ages_zip(path, "1km")
 
     def test_missing_column_or_text_instead_of_a_number_is_refused(self, tmp_path):

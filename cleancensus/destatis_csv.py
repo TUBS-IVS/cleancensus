@@ -376,7 +376,7 @@ def build_col_name(data_col: str, csv_filename: str) -> str:
 # ZIP reader
 # ---------------------------------------------------------------------------
 
-def _read_csv_from_zip(zip_path: Path, member_name: str) -> "pd.DataFrame":
+def _read_csv_from_zip(zip_path: Path, member_name: str, na_values=(_SUPPRESSED, "")) -> "pd.DataFrame":
     """Read a semicolon-separated CSV from inside a ZIP, handling encoding."""
     import io
     import pandas as pd
@@ -391,7 +391,7 @@ def _read_csv_from_zip(zip_path: Path, member_name: str) -> "pd.DataFrame":
                 io.StringIO(text),
                 sep=";",
                 dtype=str,
-                na_values=[_SUPPRESSED, ""],
+                na_values=list(na_values),
                 keep_default_na=False,
             )
             df.columns = df.columns.str.strip()
@@ -539,24 +539,32 @@ def _member_named(zip_path: Path, basename: str) -> str:
 def read_fine_ages_zip(zip_path: str | Path, level: str) -> "pd.DataFrame":
     """Read GITTER_ID and the eleven age groups of a level ("10km" or "1km").
 
-    Stricter than the readers above: a missing column and a value that is neither a number
-    nor a dash are errors, because the age fit must not run on a part of the table.
+    Stricter than the readers above, because the age fit must not run on a part of the table:
+    a missing column, a square that is there twice and a value that is neither plain digits nor
+    the dash are errors. A dot could separate thousands, and "1.234" would become 1.2 persons.
     """
     import pandas as pd
 
     zip_path = Path(zip_path)
     info = DESTATIS_FINE_AGES[zip_path.name]
     csv_name, gid_col = info["csv_names"][level], f"GITTER_ID_{level}"
-    df = _read_csv_from_zip(zip_path, _member_named(zip_path, csv_name))
+    df = _read_csv_from_zip(zip_path, _member_named(zip_path, csv_name), na_values=())
     missing = [c for c in (gid_col, *info["data_cols"]) if c not in df.columns]
     if missing:
         raise ValueError(f"{csv_name} in {zip_path} has no column {', '.join(missing)} (it has {list(df.columns)})")
+    again = df[gid_col].str.strip().duplicated()
+    if again.any():
+        raise ValueError(f"{csv_name} in {zip_path} holds {df.loc[again, gid_col].iloc[0].strip()} more than once "
+                         f"({again.sum()} rows too many)")
     out = df[[gid_col]].copy()
     for col in info["data_cols"]:
-        try:
-            out[build_col_name(col, csv_name)] = pd.to_numeric(df[col])
-        except ValueError as exc:
-            raise ValueError(f"{csv_name} in {zip_path}, column {col}: {exc}") from exc
+        dash = df[col] == _SUPPRESSED
+        wrong = ~(dash | df[col].str.fullmatch("[0-9]+", na=False))
+        if wrong.any():
+            gid, value = df.loc[wrong, [gid_col, col]].iloc[0]
+            raise ValueError(f"{csv_name} in {zip_path}, column {col}, {gid}: {value!r} is neither a whole number "
+                             f"in plain digits nor the dash")
+        out[build_col_name(col, csv_name)] = pd.to_numeric(df[col].mask(dash))
     return out
 
 
@@ -569,6 +577,25 @@ def require_fine_ages(raw_dir: str | Path) -> None:
                 f"{path} not found. The age fit needs its eleven fine age groups at 10 km and 1 km. Get it with "
                 f"tools/download_raw_data.sh (from https://www.destatis.de/static/DE/zensus/gitterdaten/{zip_name}), "
                 f"or go without it with [harmonize] fine_age_groups = false")
+
+
+# The census changes every published number a little, so the groups do not add up to the population
+# exactly. A table that did not find its squares is far below it.
+_MAX_FINE_AGES_GAP = 0.05
+
+
+def check_fine_ages_total(table: "pd.DataFrame", level: str, population: str) -> None:
+    """Raise if the fine age groups of a merged table do not hold about the persons of its column ``population``."""
+    for zip_name, info in DESTATIS_FINE_AGES.items():
+        if level not in info["csv_names"]:
+            continue
+        groups = table[[build_col_name(c, info["csv_names"][level]) for c in info["data_cols"]]].sum().sum()
+        persons = table[population].sum()
+        if not groups or abs(groups - persons) > _MAX_FINE_AGES_GAP * persons:
+            raise ValueError(
+                f"level={level}: the fine age groups of {zip_name} hold {groups:,.0f} persons, the population is "
+                f"{persons:,.0f}. Likely causes: the ids in the archive are not those of the grid "
+                f"(GITTER_ID_{level}), or its CSV is empty or cut off")
 
 
 # ---------------------------------------------------------------------------
