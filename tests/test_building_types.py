@@ -55,8 +55,10 @@ def _one_worker(monkeypatch):
 
 @pytest.mark.parametrize("level", ["1km", "100m"])
 @pytest.mark.parametrize("kind, homes, expected", [
-    (MIDDLE, 18, 18 / 8.75), (LARGE, 3, 1), ("EFH_DHH", 4, 4), ("Freist_ZFH", 6, 3), (OTHER, 3, 3 / 2.79),
-    (SMALL, 3, 1), (OTHER, 2, 1), ("Freist_ZFH", 1, 0.5)])
+    (ONE, 5, 5), ("EFH_DHH", 4, 4), ("EFH_Reihenhaus", 3, 3),
+    ("Freist_ZFH", 6, 3), ("ZFH_DHH", 8, 4), ("ZFH_Reihenhaus", 10, 5),
+    (SMALL, 10.1, 2.5), (MIDDLE, 18, 18 / 8.75), (LARGE, 44, 2), (OTHER, 3, 3 / 2.79),
+    (SMALL, 3, 1), (MIDDLE, 3, 1), (LARGE, 3, 1), (OTHER, 2, 1), ("Freist_ZFH", 1, 0.5)])
 def test_a_type_without_buildings_gets_them_from_its_dwellings(level, kind, homes, expected):
     filled = fill_from_dwellings(table([(9, {}, {kind: homes})], level), level).iloc[0]
     assert filled[buildings(kind, level)] == pytest.approx(expected)
@@ -284,3 +286,22 @@ def test_sanity_accepts_the_estimated_totals_and_still_finds_wrong_ones(tmp_path
         cells.to_parquet(cfg.out_100, index=False)
         assert run_sanity(cfg) > 0
     assert "[FAIL] Gebaeude adj: Typ==AnzWhg" in caplog.text
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_sanity_adds_up_the_cells_of_every_square(tmp_path, monkeypatch, caplog, switch):
+    """The other building tables say nothing about a cell without a published total. Its square does."""
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    cfg, _, _ = _run(tmp_path / "x", switch, scope=SUBSET)   # with the cells whose square the 1 km table lacks
+    with caplog.at_level("INFO", logger="cleancensus"):
+        assert run_sanity(cfg) == 0
+        assert len([m for m in caplog.messages if m.startswith("[OK ]") and "cells==square" in m]) == len(TOPICS)
+        path = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
+        cells = pd.read_parquet(path)
+        cells.loc[[*CELLS].index(("k1", "hidden")), [total() + "_adj", buildings(SMALL)]] += 0.4
+        cells.to_parquet(path, index=False)
+        caplog.clear()
+        assert run_sanity(cfg) == 1
+    (message,) = [m for m in caplog.messages if m.startswith("[FAIL]")]
+    assert "Insgesamt_Gebaeude_Geb_Gebaeudetyp_Groesse: cells==square" in message
+    assert "max|d|=0.4000 squares>0.1=1" in message

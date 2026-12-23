@@ -530,13 +530,16 @@ dwelling, see [docs/DATA.md](docs/DATA.md#vacancy-columns-when-derived_vacancy--
 The following properties hold for every cell in the produced output (verified by `run_sanity`):
 
 1. `sum(categories) == Insgesamt_*_adj` per cell, per topic (max abs deviation < 0.5)
-2. Topics sharing a universe have identical `_adj` totals per cell
+2. Topics sharing a universe have identical `_adj` totals per cell (except `Geb_Gebaeudetyp`:
+   [hidden totals are estimated](docs/METHOD.md#3-trust-blended-downscaling-downscale_topic))
 3. National mass per topic is within 2% of the corresponding 10 km raw total
 4. No NaN values and no negative values in produced category columns
 5. Owner + renter household counts equal the harmonized household total per cell
+6. The cells of every 1 km square add up to its `_adj` total, in every table (max abs deviation 0.1)
 
 Algorithm parameters (fixed, not config-exposed): TrustBlend `w_min = 0.40`, `t_pc = 5.0`
-(dwellings by building type: 0.999 in every cell, switch `full_weight_dwelling_types`);
+(dwellings by building type: 0.999 in every cell, switch `full_weight_dwelling_types`;
+buildings by type: the same, switch `building_types_from_dwellings`);
 IPF `inner_passes = 10`, `outer_iters = 2`; ages 10 km: `trust_local = 0.99`,
 `outer_iters = 10`, `inner_passes = 30`; raking tolerance 1e-11.
 

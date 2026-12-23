@@ -15,7 +15,7 @@ Dates are the date the run was validated or the version was released.
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
-- `config_mid_controls.toml` (`version_tag = "v5_midctrl"`) and `config_denoise.toml` now harmonize
+- `config_mid_controls.toml` (`version_tag = "v6_midctrl"`) and `config_denoise.toml` now harmonize
   `Geb_Gebaeudetyp` together with `Whg_Gebaeudetyp`. Before, only the dwellings were matched to the 1 km cells, so a
   cell could have apartments but no apartment building in the building table.
 - New test: no `config_*.toml` may harmonize `Whg_Gebaeudetyp` without `Geb_Gebaeudetyp`.
@@ -79,7 +79,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
   (`[run] consistency_report`, default `true`).
 - **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
-  `v5_midctrl` and `v5_midctrl_dn`. The values change, so the old names stay with the old files.
+  `v6_midctrl` and `v6_midctrl_dn`. The values change, so the old names stay with the old files.
 
 ### Ages change
 
@@ -115,14 +115,16 @@ These fixes change output values. Files of earlier runs still have the errors.
 - `Geb_Gebaeudetyp` is now fitted to the published values of the cell itself, and hidden numbers come from the
   dwellings by type of the same cell (`[harmonize] building_types_from_dwellings`, default `true`; method in
   `docs/METHOD.md`, section 3). A block of flats is one building, which the census hides, but its dwellings stay visible.
-- Germany at 100 m: 917,769 cells publish dwellings of a type but no building of it. 253,405 cells with 1.74 M dwellings
-  by type have no published total and got no building at all; now they get one or two before the scaling.
+- Germany at 100 m: 1,171,174 cells publish dwellings of a type but no building of it. 253,405 of them, with 1.74 M
+  dwellings by type, have no published building total either and got no building at all; now they get one or two
+  before the scaling.
 - Test with known buildings around Braunschweig: the share of buildings in the wrong class (one- and two-family,
   multi-family, other) falls from 13.6 % to 4.7 %.
 - Only the ten type columns and the adjusted total of `Geb_Gebaeudetyp` change, at 1 km and at 100 m. The published
   total stays. `building_types_from_dwellings = false` reproduces the former output exactly.
 - `sanity` compares the adjusted building totals with those of the other building tables in the cells with a published
-  total only, scaled per square, because the other tables have no estimated totals.
+  total only, scaled per square, because the other tables have no estimated totals. New for all tables: `sanity`
+  fails if the cells of a square miss its adjusted total by more than 0.1.
 - `extend` stops if the 1 km or 100 m input lacks the dwellings by type or is the output of an earlier run.
 - Existing files keep the old values until `extend` runs again (`--from extend --force`).
 

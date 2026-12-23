@@ -13,7 +13,7 @@
 
 [data]
 # [denoise] enabled requires a version_tag ending in "_dn"
-version_tag = "v5_midctrl_dn"
+version_tag = "v6_midctrl_dn"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]

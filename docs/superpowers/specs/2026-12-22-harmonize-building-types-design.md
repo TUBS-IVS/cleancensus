@@ -56,7 +56,8 @@ Produktionsdatei angefasst wird oder wenn der Gewinn nur daher kommt, dass Häus
 **CleanCensus**
 
 - `Geb_Gebaeudetyp` kommt in die Themenliste von `config_mid_controls.toml`. **Festlegung:** neue
-  Kennung `v5_midctrl`, weil `v4_midctrl_dn` schon für die entrauschte Datei ohne Gebäude vergeben ist.
+  Kennung `v5_midctrl`, weil `v4_midctrl_dn` schon für die entrauschte Datei ohne Gebäude vergeben ist
+  (seit 23.12. `v6_midctrl`, weil es Dateien `v5_midctrl*` mit anderen Werten schon gibt).
 - Die hier gemessene Datei heißt `v3_midctrl_geb`: alle Spalten der bisherigen Datei, dazu die
   angeglichenen Gebäude. Ein voller Lauf mit dem neuen Rezept hat einen anderen Inhalt und deshalb
   einen anderen Namen.
