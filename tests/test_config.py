@@ -452,6 +452,18 @@ def test_denoise_rejects_impossible_values(tmp_path, body):
         load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
 
 
+@pytest.mark.parametrize("body", ["noise_max_shift = 0", "noise_max_shift = 2", "noise_sd = 2.9",
+                                  "noise_sd = 1.8\nnoise_max_shift = 3"])
+def test_denoise_rejects_noise_without_a_table(tmp_path, body):
+    with pytest.raises(ValueError, match=r"\[denoise\] noise_sd, noise_max_shift: .*average 0"):
+        load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
+
+
+@pytest.mark.parametrize("body", ["noise_max_shift = 3", "noise_sd = 2.8"])
+def test_denoise_accepts_noise_with_a_table(tmp_path, body):
+    load_config(_write(tmp_path, f"[denoise]\n{body}\n"))
+
+
 def test_denoise_model_path_is_relative_to_config(tmp_path):
     cfg = load_config(_write(tmp_path, '[denoise]\nmodel_path = "m/model.json"\n'))
     assert cfg.denoise.model_path == (tmp_path / "m" / "model.json").resolve()

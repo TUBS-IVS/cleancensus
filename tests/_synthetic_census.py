@@ -23,6 +23,8 @@ from cleancensus.denoise import (
     SIZES,
     TEN_YEAR,
     YARDSTICK_BASES,
+    Noise,
+    _small_count_noise,
     column,
 )
 
@@ -60,14 +62,24 @@ def rmse(values, truth) -> float:
     return float(np.sqrt(np.mean((np.asarray(values, float) - np.asarray(truth, float)) ** 2)))
 
 
+def publish(true: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """Published value of each true count from a uniform random number, 0 if unpublished."""
+    shift = np.searchsorted(_SHIFT_LIMITS, u) - 4
+    value = np.where(true < 3, np.where(u < true / 3, 3, 0), true + shift)
+    for count in range(3, 7):  # some shifts would end at 1 or 2
+        values, probabilities = _small_count_noise(count, Noise())
+        at = true == count
+        value[at] = values[np.searchsorted(np.cumsum(probabilities)[:-1], u[at])]
+    return value
+
+
 def _published(true: np.ndarray, key: np.ndarray) -> np.ndarray:
     """Published value of each true count, NaN where nothing is published."""
     # splitmix64 turns the key sum into a uniform number.
     h = (key ^ (key >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
     h = (h ^ (h >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
     u = (h ^ (h >> np.uint64(31))) / 2.0**64
-    shift = np.searchsorted(_SHIFT_LIMITS, u) - 4
-    value = np.where(true < 3, np.where(u < true / 3, 3, 0), np.maximum(true + shift, 3))
+    value = publish(true, u)
     return np.where(value > 0, value, np.nan)
 
 
@@ -207,6 +219,13 @@ def make_census(seed, n_squares=300, cells_per_square=12):
     for groups, home in ((persons, cell[household]), (households, cell), (families, cell),
                          (buildings, cell_of_building), (dwellings, cell)):
         keys = rng.integers(0, 2**64, len(home), dtype=np.uint64)
+        while groups is persons:  # a cell whose population is published as 0 is not in the census
+            key = np.zeros(n, dtype=np.uint64)
+            np.add.at(key, home, keys)
+            again = np.isnan(_published(np.bincount(home, minlength=n), key))[home]
+            if not again.any():
+                break
+            keys[again] = rng.integers(0, 2**64, again.sum(), dtype=np.uint64)
         for base, inside in groups.items():
             count = np.bincount(home[inside], minlength=n)
             key = np.zeros(n, dtype=np.uint64)

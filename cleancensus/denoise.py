@@ -18,6 +18,8 @@ from typing import Iterator, NamedTuple, Sequence
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import root
+from scipy.special import logsumexp
 
 from .logsetup import get_logger
 
@@ -169,7 +171,10 @@ def _norm_cdf(x: float) -> float:
 
 
 def _shift_probabilities(noise: Noise) -> np.ndarray:
-    """P(shift) for the shifts -max_shift..max_shift of a true count from 3 on."""
+    """P(shift) for the shifts -max_shift..max_shift of a large true count.
+
+    Large means from 3 + max_shift on, where no shift leads to 1 or 2.
+    """
     m = noise.max_shift
     cdf = [_norm_cdf((k + 0.5) / noise.sd) for k in range(-m - 1, m + 1)]
     probabilities = np.diff(cdf)
@@ -178,25 +183,75 @@ def _shift_probabilities(noise: Noise) -> np.ndarray:
     return probabilities
 
 
+def _possible_shifts(true: int, noise: Noise) -> np.ndarray:
+    """Shifts of a true count from 3 on; 1 and 2 are never published."""
+    shifts = np.arange(-noise.max_shift, noise.max_shift + 1)
+    return shifts[(true + shifts == 0) | (true + shifts >= 3)]
+
+
+def _small_count_noise(true: int, noise: Noise) -> tuple[np.ndarray, np.ndarray]:
+    """Published values of a small true count from 3 on and their probabilities.
+
+    The mean shift is 0 and the variance that of the noise model.  Of all such
+    distributions over the possible shifts k it is the one with the largest
+    entropy, exp(a k + b k^2) up to a factor: it assumes nothing further.
+    """
+    shifts = _possible_shifts(true, noise)
+    powers = np.stack([shifts, shifts**2]).astype(np.float64)
+    wanted = np.array([0.0, noise.variance])
+
+    def probabilities(ab):
+        exponent = ab @ powers
+        return np.exp(exponent - logsumexp(exponent))
+
+    def covariance(ab):  # of the powers: the slope of their means
+        p = probabilities(ab)
+        centred = powers - (powers @ p)[:, None]
+        return (centred * p) @ centred.T
+
+    solution = root(lambda ab: powers @ probabilities(ab) - wanted, (0.0, 0.0),
+                    jac=covariance, method="lm", tol=1e-15)
+    p = probabilities(solution.x)
+    if np.abs(powers @ p - wanted).max() > 1e-9:
+        raise ValueError(f"no noise found for the true count {true} with sd {noise.sd} and "
+                         f"max_shift {noise.max_shift}: {solution.message}")
+    return true + shifts, p
+
+
 def published_given_true(noise: Noise) -> np.ndarray:
     """P(published | true), shape (gauss_from, grid_max + 1): row published, column true.
 
     True 0 stays 0.  True 1 and 2 are published as 3 with probability 1/3 and
-    2/3, else 0.  From true 3 the shift is round(N(0, sd)) clipped to
-    +-max_shift, and a result below 3 appears as 3.
+    2/3, else 0.  From true 3 the published values are 0, 3, 4, ... at most
+    max_shift away, with a mean shift of 0.  Where 1 or 2 would be in reach,
+    ``_small_count_noise`` gives the probabilities; farther up nothing is
+    excluded and the shift is round(N(0, sd)) clipped to +-max_shift.
+
+    Raises ValueError if no such distribution exists for ``noise``.
     """
-    shifts = range(-noise.max_shift, noise.max_shift + 1)
-    p_shift = _shift_probabilities(noise)
+    first_large = 3 + noise.max_shift
+    # Shifts from -low to high with the mean 0 have a variance of at most low * high.
+    reach = [_possible_shifts(true, noise) for true in range(3, first_large + 1)]
+    highest = min(-int(k.min()) * int(k.max()) for k in reach)
+    if noise.variance >= highest:
+        raise ValueError(
+            f"no noise table for sd {noise.sd} (variance {noise.variance:.2f}) and max_shift "
+            f"{noise.max_shift}: 1 and 2 are never published, so the shifts of small counts "
+            f"can only average 0 with max_shift >= 3 and, here, a variance below {highest}"
+        )
 
     table = np.zeros((noise.gauss_from, noise.grid_max + 1))
     table[0, 0] = 1.0
     table[0, 1], table[3, 1] = 2 / 3, 1 / 3
     table[0, 2], table[3, 2] = 1 / 3, 2 / 3
+    large = _shift_probabilities(noise)
     for true in range(3, noise.grid_max + 1):
-        for k, p in zip(shifts, p_shift):
-            pub = max(true + k, 3)
-            if pub < noise.gauss_from:
-                table[pub, true] += p
+        if true < first_large:
+            values, p = _small_count_noise(true, noise)
+        else:
+            values, p = true + _possible_shifts(true, noise), large
+        shown = values < noise.gauss_from
+        table[values[shown], true] = p[shown]
     return table
 
 

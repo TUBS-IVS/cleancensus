@@ -45,6 +45,7 @@ from tests._synthetic_census import (
     U10,
     U18,
     make_census,
+    publish,
     rmse,
 )
 
@@ -81,9 +82,54 @@ def test_small_true_values_become_zero_or_three():
     assert t[0, 0] == 1.0
     assert t[[0, 3], 1] == pytest.approx([2 / 3, 1 / 3])
     assert t[[0, 3], 2] == pytest.approx([1 / 3, 2 / 3])
+    assert t[:, :3].sum(axis=0) == pytest.approx([1, 1, 1])
     assert t[1].sum() == 0 and t[2].sum() == 0
-    assert t[3, 3] == pytest.approx(0.6410, abs=1e-4)
+
+
+def test_true_three_and_four_can_become_zero():
+    t = published_given_true(Noise())
+    assert t[[0, 3, 4], 3] == pytest.approx([0.147, 0.511, 0.255], abs=1e-3)
+    assert t[[0, 3, 4], 4] == pytest.approx([0.0455, 0.3215, 0.303], abs=1e-3)
+    assert (t[0, 5:] == 0).all()  # farther from 0 than the largest shift
     assert t[8, 8] == pytest.approx(0.2819, abs=1e-4)
+
+
+# sd, max_shift and how closely the clipped normal of the large counts keeps the variance
+@pytest.mark.parametrize("sd, max_shift, closely", [
+    (1.385, 4, 0.01), (0.6, 4, 0.01), (1.0, 3, 0.01), (1.385, 6, 0.01), (2.0, 7, 0.01),
+    (1.7, 3, None), (2.5, 4, None), (2.81, 4, None),  # narrow limits, up to just solvable
+])
+def test_noise_from_three_on_has_mean_zero_and_the_variance_of_the_model(sd, max_shift, closely):
+    noise = Noise(sd=sd, max_shift=max_shift, gauss_from=40)  # a row for every published value
+    t = published_given_true(noise)
+    np.testing.assert_allclose(t.sum(axis=0), 1, rtol=1e-12)
+    assert (t >= 0).all() and (t[1:3] == 0).all()
+    for true in range(3, noise.grid_max + 1):
+        shift, p = np.arange(40) - true, t[:, true]
+        assert np.abs(shift[p > 0]).max() == max_shift
+        assert p @ shift == pytest.approx(0, abs=1e-9)
+        if true < 3 + max_shift:
+            assert p @ shift**2 == pytest.approx(noise.variance, abs=1e-9)
+            # as spread out as the conditions allow: ln p is a parabola over all possible shifts
+            possible = (np.abs(shift) <= max_shift) & ((shift == -true) | (shift >= 3 - true))
+            assert (p[possible] > 0).all() and (p[~possible] == 0).all()
+            fitted = np.polyval(np.polyfit(shift[possible], np.log(p[possible]), 2), shift[possible])
+            np.testing.assert_allclose(fitted, np.log(p[possible]), atol=1e-6)
+        elif closely:
+            assert p @ shift**2 == pytest.approx(noise.variance, rel=closely)
+
+
+def test_small_and_large_counts_have_the_same_kind_of_noise():
+    # At the first count without an excluded value both descriptions give the same column.
+    values, p = denoise._small_count_noise(7, Noise())
+    assert values.tolist() == list(range(3, 12))
+    np.testing.assert_allclose(p, denoise._shift_probabilities(Noise()), atol=0.002)
+
+
+@pytest.mark.parametrize("sd, max_shift", [(1.385, 0), (1.385, 1), (0.1, 2), (1.71, 3), (2.82, 4)])
+def test_noise_that_cannot_average_to_zero_is_an_error(sd, max_shift):
+    with pytest.raises(ValueError, match=rf"sd {sd} .*max_shift {max_shift}\b"):
+        published_given_true(Noise(sd=sd, max_shift=max_shift))
 
 
 def test_noise_variance_is_two():
@@ -224,9 +270,7 @@ UNITS = ("persons", "persons", "persons", "households", "households", "buildings
 
 def _publish(rng, truth):
     """Published values of true counts under the noise model."""
-    shift = np.clip(np.rint(rng.normal(0, Noise().sd, truth.shape)), -4, 4)
-    small = np.where(rng.random(truth.shape) < truth / 3, 3, 0)
-    return np.where(truth < 3, small, np.maximum(truth + shift, 3)).astype(float)
+    return publish(truth, rng.random(truth.shape)).astype(float)
 
 
 def _synthetic_cells(seed=0, n=6000):
@@ -723,8 +767,8 @@ def test_combine_small_values_stay_possible():
     assert 0 <= out[0, 0] < 1 and 1 < out[0, 1] < 3
 
 
-def test_unpublished_never_exceeds_two():
-    assert combine(np.array([[9.0]]), np.array([[4.0]]), np.array([[0.0]]), Noise())[0, 0] <= 2
+def test_unpublished_value_can_stand_for_up_to_four():
+    assert 3 < combine(np.array([[9.0]]), np.array([[4.0]]), np.array([[0.0]]), Noise())[0, 0] <= 4
 
 
 def test_combine_matches_the_written_out_formula():
@@ -749,7 +793,7 @@ def test_combine_is_finite_far_from_the_published_value():
     prediction = np.array([[5000.0, 5000.0, 0.0, 0.0]])
     out = combine(prediction, np.zeros((1, 4)), np.array([[0.0, 8.0, 8.0, 5000.0]]), Noise())
     assert np.isfinite(out).all()
-    assert out[0, 0] == pytest.approx(2, abs=0.01) and out[0, 1] == pytest.approx(12, abs=0.2)
+    assert out[0, 0] == pytest.approx(4, abs=0.01) and out[0, 1] == pytest.approx(12, abs=0.2)
 
 
 def test_combine_rejects_values_that_are_never_published():

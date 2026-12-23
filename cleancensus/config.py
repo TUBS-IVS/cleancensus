@@ -223,6 +223,12 @@ def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
         raise ValueError(f"[denoise] noise_sd must be > 0, got {d.noise_sd}")
     if d.noise_max_shift < 0:
         raise ValueError(f"[denoise] noise_max_shift must be >= 0, got {d.noise_max_shift}")
+    if denoise:
+        from cleancensus.denoise import Noise, published_given_true
+        try:
+            published_given_true(Noise(sd=d.noise_sd, max_shift=d.noise_max_shift))
+        except ValueError as error:
+            raise ValueError(f"[denoise] noise_sd, noise_max_shift: {error}") from error
     if not 0 < d.learn_share <= 1:
         raise ValueError(f"[denoise] learn_share must be in (0, 1], got {d.learn_share}")
     if d.enabled and not version_tag.endswith("_dn"):
