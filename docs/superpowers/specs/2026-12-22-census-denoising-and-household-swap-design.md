@@ -144,23 +144,24 @@ Durchschnittsalter der Zielwerte (`AGE_0` bis `AGE_100`) mit dem veröffentlicht
 Rechenschritt eingeht. Gemessen wird M1 nach der Definition für Zielwerte, also an allen Zellen mit
 veröffentlichtem Durchschnittsalter.
 
-**Datenstand.** Commit `ad77101`, gerechnet am 23.12.2026, Ausgaben `v5_midctrl` und
-`v5_midctrl_dn`. Die feinen Altersgruppen (`fine_age_groups`) gab es in diesem Stand noch nicht.
+**Datenstand.** Commit `617d907`, gerechnet am 23.12.2026, Ausgaben `v6_midctrl` und
+`v6_midctrl_dn`, einschließlich der feinen Altersgruppen (`fine_age_groups`). Der Stand davor ohne diese
+Gruppen (`ad77101`) ergab für Deutschland ohne Niedersachsen gerundet dieselben Werte.
 
 | M1 der Zielwerte in Jahren | Zellen | ohne Entrauschen | mit Entrauschen | Änderung | M1-klein |
 |---|---:|---:|---:|---:|---:|
-| Deutschland ohne Niedersachsen | 2.671.801 | 2,33 | **1,58** | −31,9 % | 4,61 → 3,26 |
-| Niedersachsen | 416.047 | 3,29 | **2,23** | −32,2 % | 4,78 → 3,37 |
+| Deutschland ohne Niedersachsen | 2.671.801 | 2,33 | **1,58** | −32,0 % | 4,61 → 3,25 |
+| Niedersachsen | 416.047 | 3,28 | **2,22** | −32,3 % | 4,78 → 3,36 |
 
 - Der Gewinn ist außerhalb Niedersachsens praktisch so groß wie in Niedersachsen. Er hängt also nicht an
   den Gebieten, an denen das Verfahren ausgewählt wurde.
-- M1 sinkt in allen 15 anderen Ländern (um 28,5 bis 38,4 %) und in allen 355 Kreisen außerhalb
-  Niedersachsens (um 17,8 bis 40,1 %, Median 32,4 %).
+- M1 sinkt in allen 15 anderen Ländern (um 28,6 bis 38,4 %) und in allen 355 Kreisen außerhalb
+  Niedersachsens (um 17,9 bis 40,1 %, Median 32,5 %).
 - Das Entrauschen ebnet die Unterschiede zwischen den Zellen nicht ein. Die Steigung des
   veröffentlichten auf das Durchschnittsalter der Zielwerte sinkt außerhalb Niedersachsens von 1,12
   auf 1,03 (Zellen ab 30 Einwohnern). Über 1 sind die Unterschiede in den Zielwerten zu klein.
 - Mit der engeren Zellauswahl, die für fertige Bevölkerungen gilt, sind es 2.196.196 Zellen und
-  2,11 → 1,41 Jahre (−33,2 %), ebenfalls mit einem Gewinn in allen 355 Kreisen.
+  2,11 → 1,41 Jahre (−33,3 %), ebenfalls mit einem Gewinn in allen 355 Kreisen.
 
 **Grenzen.**
 
@@ -178,8 +179,8 @@ das Skript als `age_check.py` speichern und im Projektordner starten. Es liest n
 
 ```bash
 uv run python age_check.py \
-  data/outputs/zensus2022_grid_100m_de_v5_midctrl.parquet \
-  data/outputs/zensus2022_grid_100m_de_v5_midctrl_dn.parquet
+  data/outputs/zensus2022_grid_100m_de_v6_midctrl.parquet \
+  data/outputs/zensus2022_grid_100m_de_v6_midctrl_dn.parquet
 ```
 
 <details>
