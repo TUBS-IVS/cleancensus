@@ -5,6 +5,7 @@ import pytest
 
 from cleancensus import config
 from cleancensus.config import load_config
+from cleancensus.pipeline import plan
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -72,11 +73,20 @@ def test_unknown_topic_raises(tmp_path):
         """))
 
 
-@pytest.mark.parametrize("path", sorted(REPO.glob("config_*.toml")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted(REPO.glob("config*.toml")), ids=lambda p: p.name)
 def test_dwellings_and_buildings_by_type_are_harmonized_together(path):
     """Harmonizing only the dwellings leaves cells with apartments but no apartment building."""
     topics = load_config(path).topics
     assert "Whg_Gebaeudetyp" not in topics or "Geb_Gebaeudetyp" in topics
+
+
+def test_the_example_plans_on_prepared_inputs(tmp_path):
+    """A copy, so that no file of this checkout has a say."""
+    example = tmp_path / "config.toml"
+    example.write_text((REPO / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    actions = {stage["name"]: stage["action"] for stage in plan(load_config(example))}
+    assert [name for name, action in actions.items() if action == "run"] == [
+        "extend_1km", "extend_100m", "tenure", "sanity"]
 
 
 def test_subset_requires_prefixes(tmp_path):

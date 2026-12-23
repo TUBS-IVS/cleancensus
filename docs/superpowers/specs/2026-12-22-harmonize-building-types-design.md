@@ -137,20 +137,13 @@ Vorgezogen wird stattdessen
 Erfüllt keine Variante alle fünf Punkte, bleibt es bei der heutigen Datei. Über die Umstellung
 entscheidet der Projektverantwortliche.
 
-## 6. Randbedingungen
-
-- Der Projektserver wird geteilt. Der laufende Vergleich mit entrauschtem Zensus hat Vorrang.
-- MiD-Einzeldaten bleiben auf dem Server, zurück kommen nur Summen und Anteile.
-- Geschrieben wird dort nur in einen eigenen Laufordner, nie in den Ordner der Produktionsdatei.
-- Kein Push, kein Pull Request und kein Issue ohne ausdrückliches Ja.
-
-## 7. Danach offen
+## 6. Danach offen
 
 - Umstellung von `cells_100m_path` in der Produktion samt Entscheidungsvermerk.
 - Dieselbe Ergänzung für die entrauschte Datei. Sie ist unabhängig vom Entrauschen, weil das Thema
   nur seine eigenen Spalten liest.
 
-## 8. Nachtrag vom 23.12.: Runden je Kilometerquadrat
+## 7. Nachtrag vom 23.12.: Runden je Kilometerquadrat
 
 Festgelegt, bevor mit dieser Rundung gerechnet wurde. Bekannt waren die vier Varianten aus Abschnitt 5
 und der Zwischenbericht ihrer Prüfung.
@@ -186,7 +179,7 @@ Bestehen mehrere, entscheidet der kleinere Abstand bei den Mehrfamilienhäusern,
 Unterschied die neue Tabelle ohne Mischung. Der Ausgang der alten Regel bleibt stehen: Mit der heutigen
 Rundung wird keine Variante empfohlen.
 
-## 9. Nachtrag vom 23.12.: Lücken aus der Wohnungstabelle füllen
+## 8. Nachtrag vom 23.12.: Lücken aus der Wohnungstabelle füllen
 
 Auf die Frage, ob sich die Haustypen mit unseren Gebäuden oder anderen Daten ergänzen lassen, wurden in
 Zellen mit vollständigen Typen die Angaben verdeckt und zurückgeschätzt. Die Mischung des
@@ -203,7 +196,7 @@ stehen dort Wohnungen in Mehrfamilienhäusern, in der Gebäudetabelle aber kein 
 veröffentlicht sind, wird die Zahl der Häuser daraus geschätzt (Wohnungen durch Wohnungen je Haus,
 mindestens 1, höchstens 2). Der Rest der Gebäudezahl gilt als Ein- oder Zweifamilienhaus. Danach dieselbe
 Rundung je Kilometerquadrat und in der Zelle wie bisher die größten Häuser zuerst. Die Regel aus
-Abschnitt 8 gilt unverändert. Ihr Punkt 1 ist hier kein unabhängiger Beleg, weil die Vorgabe für die
+Abschnitt 7 gilt unverändert. Ihr Punkt 1 ist hier kein unabhängiger Beleg, weil die Vorgabe für die
 Haushalte aus derselben Wohnungstabelle kommt.
 
 Besteht die Variante, gehört das Füllen in CleanCensus: Die Tabellen gelten bundesweit und liegen dort

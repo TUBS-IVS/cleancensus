@@ -197,7 +197,6 @@ def run_sanity(cfg) -> int:
             )
     else:
         for s in build_new_topic_specs("1km", names=cfg.topics):
-            adj_col = adj_of(s.name)
             log.info(f"[SKIP] national mass check for {s.name} (subset mode)")
 
     # 4) hygiene: no NaN in the harmonized columns, no negatives in the new categories.

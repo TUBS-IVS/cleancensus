@@ -156,7 +156,7 @@ file names). Only **extend**, **tenure**, **vacancy** (optional), and **sanity**
 raw→prepared chain is skipped. This is what `config.example.toml` enables by default.
 
 **Hardware:** the 100 m stage streams the 7.7 GB input in 1 M-row batches; peak RAM ~4–6 GB;
-a national run with the 2 default topics + tenure takes approximately 2–4 h on a desktop CPU.
+a national run with 2 topics + tenure takes approximately 2–4 h on a desktop CPU.
 
 ### (b) Full mode — raw→final (all 12 stages)
 
@@ -284,7 +284,7 @@ with the next national run.
 | 7 | **aggs** | Decade-binned gendered age aggregates (M_AGE_0_9_agg … F_AGE_80_plus_agg) and undifferentiated AGE_*_agg columns. |
 | 8 | **regiostar** | Joins 7 BBSR RegioStaR 2022 classification columns onto 100 m cells via 8-digit AGS derived from the ARS key. Uses BBSR Gebietsstand 31.12.2022 (10 990 Gemeinden). |
 | 9 | **extend** (`extend_1km`, `extend_100m`) | Harmonizes additional topics from the catalog (see Topic catalog below) at 10 km → 1 km (stage_a, `extend_1km`) and 1 km → 100 m streamed (stage_b, `extend_100m`); controlled by `[harmonize].topics`. |
-| 10 | **tenure** *(optional)* | Derives owner/renter household counts from `Eigentuemerquote`, anchored to the harmonized household total chain; fills from 10 km group mean or national mean for cells without a local signal. |
+| 10 | **tenure** *(optional)* | Derives owner/renter household counts from `Eigentuemerquote`, anchored to the harmonized household total chain; a dash in the published quote counts as no owner, and 1 km squares that are not listed get the mean of their 10 km group or of Germany. |
 | 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
 | 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
 
@@ -484,7 +484,7 @@ See [`docs/RAW_DOWNLOAD.md`](docs/RAW_DOWNLOAD.md) for detailed download instruc
 
 Place these three canonical input files in `data/inputs/` and run `uv run cleancensus --config config.example.toml`.
 Only the **extend**, **tenure** (optional), **vacancy** (optional), and **sanity** stages run — the raw→prepared chain is skipped.
-A national run with the 2 default topics + tenure takes approximately **2–4 hours** on a desktop CPU; peak RAM ~4–6 GB.
+A national run with 2 topics + tenure takes approximately **2–4 hours** on a desktop CPU; peak RAM ~4–6 GB.
 The cell file for eqasim-bs is built with `config_mid_controls.toml`. `config_tier1_2.toml` is a wider scope: `tiers = [1, 2]` resolves to 9 topics (6 building/dwelling + 3 household/citizenship), and sanity auto-validates all 9.
 
 | File | Shape | Content |
@@ -540,7 +540,8 @@ The following properties hold for every cell in the produced output (verified by
 Algorithm parameters (fixed, not config-exposed): TrustBlend `w_min = 0.40`, `t_pc = 5.0`
 (dwellings by building type, switch `full_weight_dwelling_types`, and buildings by type, switch
 `building_types_from_dwellings`: 0.999 in every cell; owners and renters at 100 m, switch
-`owner_quote_dash_as_zero`: `w_min = 0.80`, `t_pc = 10.0`, at most 0.999);
+`owner_quote_dash_as_zero`: `w_min = 0.80`, `t_pc = 10.0`, at most 0.999; vacant dwellings at 100 m, switch
+`vacancy_gaps_from_households`: at most 0.999);
 IPF `inner_passes = 10`, `outer_iters = 2`; ages 10 km: `trust_local = 0.99`,
 `outer_iters = 10`, `inner_passes = 30`; raking tolerance 1e-11.
 

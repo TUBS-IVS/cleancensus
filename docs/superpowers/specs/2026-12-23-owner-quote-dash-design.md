@@ -61,54 +61,21 @@ von A und B in W1 und in W2 um mindestens 3 % schlägt und bei Punkt 3 vorn lieg
 Bekannt war beim Festlegen: erster Lauf mit W1 und einem gröberen Rauschen der Strichzellen (heute 9,2 %, A ohne Obergrenze 6,8 %,
 B 6,8 %) und die Schätzung der verdeckten Eigentümer über alle Quadrate (rund 2,4 bis 3,8 mal Quote je Strichzelle).
 
-## Ergebnis: A
+## Erste Messung: A
 
-Überholt, siehe „Nachtrag: Gewicht der eigenen Quote" am Ende.
+Region, W1 und W2 wie oben, Mittel aus je drei Ziehungen. Beim falschen Wohnstatus lagen A und B 0,3 % auseinander (6,75 / 6,89 % gegen
+6,73 / 6,87 %, vorher 9,36 / 8,63 %). Nach der Regel oben gewann damit A. C (`a = 0,7`, `b = 5`) schlug B in W2 um 4,6 %, in W1 nur um
+2,0 %, verlangt waren 3 % in beiden. Alle drei hielten die Grenzen.
 
-| | heute | A | B | C |
-|---|---:|---:|---:|---:|
-| falscher Wohnstatus, % der Haushalte, W1 / W2 | 9,36 / 8,63 | 6,75 / 6,89 | 6,73 / 6,87 | 6,59 / 6,55 |
-| … in Strichzellen | 16,0 / 16,0 | 4,2 / 5,8 | 5,8 / 7,8 | 5,0 / 5,4 |
-| … in Zellen mit Zahl | 8,0 / 7,4 | 7,1 / 6,9 | 6,8 / 6,6 | 6,7 / 6,6 |
-| größte Abweichung einer Quadratsumme, Haushalte | 0,003 | 0,000 | 0,000 | 0,000 |
-| echte Quadrate der anderen Hälfte, mittlerer Fehler in Eigentümern | 13,6 | 4,2 | 4,9 | 4,2 |
+Zwei Annahmen dieses Tests treffen aber nicht zu:
 
-Mittel aus je drei Ziehungen. Geschätzt sind `a = 0,7` und `b = 5`. Alle drei halten die Grenzen. C schlägt B in W2 um 4,6 %, in
-W1 aber nur um 2,0 %, verlangt waren 3 % in beiden. A und B liegen 0,3 % auseinander, also gewinnt A.
-
-**Was A nicht kann.** Hinter den Strichen stecken in Deutschland nach der Schätzung rund 511.000 Eigentümerhaushalte. Mit A sind es
-291.000, bisher waren es 1.326.000. Die fehlenden sind nicht verloren, sondern stehen in anderen Zellen desselben Quadrats. Gut die
-Hälfte davon gehört in Zellen unter 10 Haushalten.
-
-## Abnahme mit der fertigen Stufe
-
-Ganz Deutschland, 23.12.2026, Stufe `tenure` auf der bisherigen Zelldatei. Schalter aus: jede Spalte gleich dem Stand davor. Schalter
-an: Nur die vier Spalten zu Eigentümern und Mietern ändern sich.
-
-| | bisher | neu |
-|---|---:|---:|
-| Eigentümer in Zellen mit Strich (7,3 Mio. Haushalte) | 1.326.000 | 291.000 |
-| Eigentümeranteil in Zellen mit Zahl, veröffentlicht 52,93 % | 49,69 % | 52,72 % |
-| Eigentümeranteil Deutschland | 43,90 % | 43,80 % |
-| größte Abweichung einer Quadratsumme, Haushalte | 0,11 | 0,00 |
-
-2,05 Mio. Haushalte bekommen den anderen Wohnstatus. Der Anteil für Deutschland sinkt, weil Quadrate mit Strich nicht mehr die Quote
-ihrer 10-km-Gruppe bekommen.
-
-## Nicht Teil dieser Änderung
-
-Die Leerstandsquote (`vacancy`) hatte denselben Fehler. Sie hat eine [eigene Regel](2026-12-23-vacancy-gaps-design.md), weil leere
-Wohnungen viel seltener sind als Eigentümer und deshalb mehr davon hinter Strichen stecken.
+- **Jede Zahl hatte ihr eigenes Rauschen.** In der echten Tabelle ist die Quote das Verhältnis zweier ganzer Zahlen, Eigentümer und übrige
+  Haushalte. Jede ist für sich überlagert und nie 1 oder 2. 99,999 % der 988.364 Quoten passen dazu. Mit diesem Rauschen machte B 5 bis 7 %
+  weniger Fehler als A (ein Viertel Deutschlands, 662.155 Zellen, vier Annahmen über die verdeckten Eigentümer).
+- **Die veröffentlichten Eigentümer galten als Wahrheit.** In ihnen steckt das Rauschen schon. Zellen wirken dadurch verschiedener, als sie
+  sind, und die eigene Quote schneidet zu gut ab. Das trifft auch die Zahl im vorigen Punkt.
 
 ## Nachtrag: Gewicht der eigenen Quote
-
-Der Test hinter „Ergebnis: A" gab jeder veröffentlichten Zahl ein eigenes Rauschen und nahm die veröffentlichten Eigentümer als
-Wahrheit. Beides trifft nicht zu:
-
-- In der echten Tabelle ist die Quote das Verhältnis zweier ganzer Zahlen, Eigentümer und übrige Haushalte. Jede ist für sich
-  überlagert und nie 1 oder 2. 99,999 % der 988.364 Quoten passen dazu.
-- In den veröffentlichten Zahlen steckt das Rauschen schon. Zellen wirken dadurch verschiedener, als sie sind, und die eigene Quote
-  schneidet zu gut ab: Mit den veröffentlichten Zahlen als Wahrheit ist B 5 bis 7 % besser als A, sonst rund 1 %.
 
 Deshalb wurde zuerst die wahre Verteilung von Eigentümern und übrigen Haushalten geschätzt, aus Quote, Haushaltszahl, Quote des
 Quadrats und dem Rauschen des Zensus. Daran wurden die Gewichte gemessen: zwei verschiedene Viertel der Quadrate Deutschlands (je rund
@@ -123,24 +90,38 @@ Quadrats und dem Rauschen des Zensus. Daran wurden die Gewichte gemessen: zwei v
 | Erwartungswert aus Quote, Haushalten und Quote des Quadrats | 4,74 bis 4,90 | 0,0146 bis 0,0152 | 0,102 bis 0,108 | 95 bis 101 |
 | geschätzte Wahrheit | | | | 105 bis 114 |
 
-Gewählt ist `0,80 + 0,20 · min(1, n / 20)`, höchstens 0,999. Beim falschen Wohnstatus ist es so gut wie das beste einfache Gewicht. Im
-früheren Test, der die eigene Quote bevorzugt, liegt es näher an B als das Gewicht darüber (4,08 % gegen 4,19 %; A 4,25 %, B 3,96 %).
-Es hält also unter beiden Annahmen.
+**Gewählt ist `0,80 + 0,20 · min(1, n / 20)`, höchstens 0,999.** Maßstab ist wie oben der falsche Wohnstatus. Dort liegt es in allen vier
+Messungen 2 bis 4 % vor A und gleichauf mit dem besten einfachen Gewicht oder davor. Das spricht dagegen:
 
-Der Erwartungswert macht beim Wohnstatus 5 bis 8 % weniger Fehler. Er braucht das Rauschmodell und gehört damit zum Entrauschen. Er bleibt
-eine Möglichkeit für später, ebenso die Tabelle der vermieteten Wohnungen als zweite Quelle.
+- Die Wahl fiel nach der Messung. Mit der Grenze von oben (unter 3 % Abstand gewinnt A) wäre es in zwei der vier Messungen bei A geblieben.
+- Mit 0,70 ist der quadratische Fehler rund 4 % kleiner. 0,80 verliert dafür weniger, falls sich die Zellen in Wirklichkeit stärker
+  unterscheiden als geschätzt: Mit den veröffentlichten Zahlen als Wahrheit macht es 2 bis 4 % mehr Fehler als B, 0,70 dagegen 4 bis 7 % und
+  A 6 bis 8 %.
+- In Strichzellen ist A etwas genauer.
 
-**Was die Regel nicht kann.** In Strichzellen stehen weiter weniger Eigentümer als in Wirklichkeit. Die fehlenden stehen in anderen Zellen
-desselben Quadrats.
+**Was die Regel nicht kann.** In Strichzellen stehen weiter weniger Eigentümer als in Wirklichkeit: in Deutschland rund 226.000 statt
+geschätzt 420.000 bis 460.000 (eine frühere, gröbere Schätzung aus den Summen der Quadrate kam auf 511.000). Sie sind nicht verloren,
+sondern stehen in anderen Zellen desselben Quadrats. Der Erwartungswert löst das und macht beim Wohnstatus 5 bis 8 % weniger Fehler. Er
+braucht aber das Rauschmodell und gehört damit zum Entrauschen. Er bleibt eine Möglichkeit für später, ebenso die Tabelle der vermieteten
+Wohnungen als zweite Quelle.
 
-Fertige Stufe `tenure`, ganz Deutschland:
+## Abnahme mit der fertigen Stufe
 
-| | A | neu |
-|---|---:|---:|
-| Eigentümer in Strichzellen | 291.099 | 225.979 |
-| Eigentümeranteil in Zellen mit Zahl, veröffentlicht 52,93 % | 52,72 % | 52,92 % |
-| Eigentümeranteil Deutschland | 43,80 % | 43,80 % |
-| Abstand der Zellen unter 10 Haushalten zu ihrer veröffentlichten Quote, Punkte | 6,46 | 4,78 |
+Ganz Deutschland, 23.12.2026, Stufe `tenure` auf einer fertigen Zelldatei. Schalter aus: jede Spalte gleich dem Stand davor. Schalter
+an: Nur die vier Spalten zu Eigentümern und Mietern ändern sich.
 
-Die Zellen treffen jedes Quadrat auf 0,0001 Haushalte. 408.933 Haushalte bekommen gegenüber A den anderen Wohnstatus, 259.847 davon in
-Zellen unter 10 Haushalten.
+| | bisher | mit Gewicht A | jetzt |
+|---|---:|---:|---:|
+| Eigentümer in Zellen mit Strich (7,3 Mio. Haushalte) | 1.326.000 | 291.099 | 225.979 |
+| Eigentümeranteil in Zellen mit Zahl, veröffentlicht 52,93 % | 49,69 % | 52,72 % | 52,92 % |
+| Eigentümeranteil Deutschland | 43,90 % | 43,80 % | 43,80 % |
+| Abstand der Zellen unter 10 Haushalten zu ihrer veröffentlichten Quote, Punkte | nicht gemessen | 6,46 | 4,78 |
+| größte Abweichung einer Quadratsumme, Haushalte | 0,11 | 0,00 | 0,00 |
+
+Der Anteil für Deutschland sinkt, weil Quadrate mit Strich nicht mehr die Quote ihrer 10-km-Gruppe bekommen. Gegenüber dem Gewicht A
+bekommen 408.933 Haushalte den anderen Wohnstatus, 259.847 davon in Zellen unter 10 Haushalten.
+
+## Nicht Teil dieser Änderung
+
+Die Leerstandsquote (`vacancy`) hatte denselben Fehler. Sie hat eine [eigene Regel](2026-12-23-vacancy-gaps-design.md), weil leere
+Wohnungen viel seltener sind als Eigentümer und deshalb mehr davon hinter Strichen stecken.

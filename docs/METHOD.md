@@ -150,8 +150,9 @@ published dwellings: after a fit nearly every cell has a trace of every type, so
 refused as input. Test, numbers and rejected alternatives:
 [design](superpowers/specs/2026-12-23-building-types-from-dwellings-design.md).
 
-**Exception: owners and renters.** `HH_Tenure` at 100 m uses `w = 0.80 + 0.20 * min(1, t / 20)`, at most 0.999,
-as long as `[harmonize] owner_quote_dash_as_zero` is on (section 5, "100 m downscaling").
+**Exception: owners and renters, vacant dwellings.** `HH_Tenure` at 100 m uses `w = 0.80 + 0.20 * min(1, t / 20)`, at most 0.999,
+as long as `[harmonize] owner_quote_dash_as_zero` is on (section 5, "100 m downscaling"). `Whg_Leerstand` at 100 m
+keeps the standard weight, but at most 0.999 as long as `[harmonize] vacancy_gaps_from_households` is on.
 
 For each category `k`, a blended target is formed:
 

@@ -13,12 +13,17 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+To get all new values at once, fetch the new raw archive (`bash tools/download_raw_data.sh`) and run a config with all
+`[stages]` on, such as `config_mid_controls.toml`, with `--from merge --force`. The sections below name the shorter way
+for single changes.
+
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
 - `config_mid_controls.toml` (`version_tag = "v6_midctrl"`) and `config_denoise.toml` now harmonize
   `Geb_Gebaeudetyp` together with `Whg_Gebaeudetyp`. Before, only the dwellings were matched to the 1 km cells, so a
   cell could have apartments but no apartment building in the building table.
-- New test: no `config_*.toml` may harmonize `Whg_Gebaeudetyp` without `Geb_Gebaeudetyp`.
+- `config.example.toml` names both topics, too. New test: no `config*.toml` may harmonize `Whg_Gebaeudetyp` without
+  `Geb_Gebaeudetyp`.
 - Docs: `config_tier1_2.toml` is a wider scope (9 topics), not the basis of the eqasim-bs file;
   example "(f) Add one topic to an existing output" in `docs/CONFIG.md`; `docs/DATA.md` explains why zeros in
   non-harmonized topics stay ambiguous.
