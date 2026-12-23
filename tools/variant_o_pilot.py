@@ -46,7 +46,11 @@ def check_harmonised(frame):
 
 
 def harmonised_families():
-    """Fit the family topic from 10 km over 1 km to 100 m, which fills suppressed values."""
+    """Fit the family topic from 10 km over 1 km to 100 m, which fills suppressed categories.
+
+    A cell without a published family total keeps the target 0; its families go to the other
+    cells of the 1 km square.
+    """
     top, middle, fine = (frame.fillna(0) for frame in raw_levels(
         pd.read_parquet(TARGET / "cells.parquet"), pd.read_parquet(TARGET / "parents.parquet")))
     for source, child, key, level in ((top, middle, TOP, "1km"), (middle, fine, PARENT, "100m")):

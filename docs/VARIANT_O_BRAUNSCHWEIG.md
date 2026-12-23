@@ -64,7 +64,7 @@ Nur die beobachtbare **Zusammensetzung** lässt sich prüfen. Als Näherung steh
 
 ### Korrektur der Familienziele
 
-Bis zum 23.12.2026 stammten die Familienziele aus den nicht harmonisierten 100-m-Spalten. Unterdrückte Zensuswerte standen dort als 0. Die Ziele lagen deshalb rund 8 % zu niedrig, bei 4.782 Kernfamilien mit einem Elternteil und 15.959 Paaren mit minderjährigen Kindern. Jetzt wird das Merkmal wie die übrigen Zensusmerkmale von 10 km über 1 km auf 100 m angepasst. Die Zielwerte unterdrückter Zellen sind damit Schätzungen, deren Summe zu den höheren Ebenen passt.
+Bis zum 23.12.2026 stammten die Familienziele aus den nicht harmonisierten 100-m-Spalten. Unterdrückte Zensuswerte standen dort als 0. Die Ziele lagen deshalb rund 8 % zu niedrig, bei 4.782 Kernfamilien mit einem Elternteil und 15.959 Paaren mit minderjährigen Kindern. Jetzt wird das Merkmal wie die übrigen Zensusmerkmale von 10 km über 1 km auf 100 m angepasst. Fehlen einer Zelle nur einzelne Familientypen, sind ihre Zielwerte damit Schätzungen, deren Summe zu den höheren Ebenen passt. Steht schon die Familiensumme der Zelle auf 0 (703 von 5.132 Zellen), bleibt ihr Ziel 0. Ob sie unterdrückt ist oder dort keine Familie wohnt, geben die Daten nicht her. Fehlende Familien verteilen sich dann auf die übrigen Zellen des Kilometerquadrats.
 
 | Quelle | Ziele | Repeat | Natural | Family | Gewinn von Family gegenüber Repeat |
 |---|---|---:|---:|---:|---:|
