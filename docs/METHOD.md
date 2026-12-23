@@ -255,7 +255,7 @@ The published table knows three cases. Its description says "– = exactly zero 
 | Raw table | Meaning | 100 m cells with households | Treatment |
 |---|---|---|---|
 | number | owner share of the cell | 32.1 M households | own value |
-| listed with a dash | no owner, or so few that the census noise removed them | 400,055 cells, 7.2 M households | own value: 0 owners |
+| listed with a dash | no owner, or so few that the census noise removed them | 392,754 cells, 7.2 M households | own value: 0 owners |
 | not listed | no value | 49,233 cells, 0.3 M households | quote of the surrounding square |
 
 In the merged tables the last two look the same (first NaN, then 0). `tenure` therefore reads the raw
@@ -283,6 +283,9 @@ q_group = sum_{squares in group with a quote}( q * hh ) / sum_{squares in group 
 ```
 
 As a last resort (no cells in the group have a quote), the national HH-weighted mean is used.
+
+A square without a number, listed with a dash or not listed, holds at least the owners that its own cells
+publish. The noise can remove the few owners of a square and leave those of a cell.
 
 In the validated national run: 12,086 cells were filled from the 10 km group mean, 9 from the
 national mean (run before the rule for dashes and the rule of the next section).

@@ -243,6 +243,10 @@ the key or without one of the settings holds the former fit (`false`). Before a 
 settings of every output file it does not write again are compared with the config; if they differ, the run is
 refused, also when only `sanity` would run. Read them with `cleancensus.stages.read_fit(path)`.
 
+A national and a subset run of one `version_tag` share the 1 km file, and every run of `extend`, `tenure` or
+`vacancy` writes it again. If the 100 m file of the other mode already holds values of that stage from other
+settings, the run is refused. With `--force` it starts, and the other mode has to run again afterwards.
+
 ### Vacancy columns (when `derived_vacancy = true`)
 
 Two columns are added to both the 1 km and 100 m output files:
@@ -270,10 +274,12 @@ published counts show where (`[harmonize] vacancy_gaps_from_households`, default
 | as many households as dwellings | 0 |
 | dwellings and households differ | 0.8 in a 100 m cell, 0.5 in a 1 km square |
 
+A square holds at least the vacant dwellings that its own cells publish.
+
 The census counts one household per occupied dwelling, and its noise apparently shifts equal counts alike. Both
 values are estimates from the published rates one level up. Dwellings without a household need not be
 vacant (second and holiday homes), so the difference itself is not used. `false` gives these cells the rate of
-their square, as earlier versions did: cells with a rate then keep only 73 % of their published vacant
+their square, as earlier versions did: cells with a rate then keep only 81 % of their published vacant
 dwellings instead of 93 %. Evidence, test and limits:
 [design](superpowers/specs/2026-12-23-vacancy-gaps-design.md).
 

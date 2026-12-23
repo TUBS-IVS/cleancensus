@@ -48,6 +48,8 @@ Auf Quadraten ohne Quote gilt dasselbe, geprüft an den 10-km-Quoten: bisher 0,3
 - Zelle mit Quote: unverändert ihre Quote.
 - Zelle ohne Quote: 0 leere Wohnungen, wenn Wohnungen und Haushalte gleich sind, sonst 0,8. Quadrat ohne Quote: 0 oder 0,5.
   Die Werte sind auf der ersten Hälfte geschätzt (0,796 und 0,525) und gerundet.
+- Ein Quadrat ohne Quote hat mindestens die leeren Wohnungen, die seine Zellen veröffentlichen. Nachgetragen nach der Prüfung: In
+  631 Quadraten stehen so 2.040 veröffentlichte leere Wohnungen, die sonst verloren gingen.
 - Verglichen werden die veröffentlichten Zahlen (`Insgesamt_…` ohne `_adj`), nicht die angepassten.
 - Strich und „nicht gelistet" werden nicht unterschieden. In nicht gelisteten Zellen stehen 0,14 % der Wohnungen, deshalb braucht
   die Stufe die Rohtabelle nicht.
@@ -73,19 +75,18 @@ ersten Hälfte. Mit der hier festgelegten Regel ist noch keine Anpassung gerechn
 
 ## Ergebnis: Gewicht wie heute, höchstens 0,999
 
-Nachgerechnet für ganz Deutschland auf der bisherigen Zelldatei, noch nicht mit der fertigen Stufe:
+Ganz Deutschland, 23.12.2026, fertige Stufe `vacancy` auf der bisherigen Zelldatei. Schalter aus: jede Spalte gleich dem Stand
+davor. Schalter an: Nur die vier Spalten zu bewohnten und leeren Wohnungen ändern sich.
 
-| | heute | neu, Gewicht wie heute | neu, 0,999 |
-|---|---:|---:|---:|
-| Zellen mit Quote behalten, % ihrer veröffentlichten leeren Wohnungen | 73,2 | 93,2 | 94,8 |
-| mittlere Abweichung je Zelle mit Quote, Wohnungen | 1,28 | 0,47 | 0,44 |
-| bewohnte Wohnungen gegen Haushalte, Zellen mit Quote | 12,32 | 10,73 | 10,83 |
-| dasselbe in Zellen ohne Quote | 3,50 | 3,55 | 3,57 |
-| leere Wohnungen in Deutschland (10-km-Quoten: 1.813.000) | 1.909.000 | 1.812.000 | 1.812.000 |
-| größte Abweichung eines Quadrats, Wohnungen | 6,0 | 6,0 | 6,0 |
+| | bisher | neu |
+|---|---:|---:|
+| größte Abweichung eines Quadrats, Wohnungen | 0,64 | 0,00 |
+| Zellen mit Quote behalten, % ihrer veröffentlichten leeren Wohnungen | 80,6 | 93,3 |
+| mittlere Abweichung je Zelle mit Quote, Wohnungen | 0,93 | 0,47 |
+| bewohnte Wohnungen gegen Haushalte, Zellen mit Quote | 11,46 | 10,71 |
+| dasselbe in Zellen ohne Quote | 3,53 | 3,55 |
+| leere Wohnungen in Deutschland (10-km-Quoten: 1.813.000) | 1.909.000 | 1.814.000 |
 
-Die Grenzen 2 bis 4 sind gehalten. Grenze 1 ist so nicht erfüllt: Einzelne Quadrate weichen um bis zu 6 Wohnungen ab, in allen
-drei Fassungen gleich. Vermutlich fehlen dort schon in der Eingabe Wohnungen, denn die Zellen ergeben bis zu 10 Wohnungen weniger oder
-mehr als ihr Quadrat. In Zellen ohne Quote wird der Vergleich mit den Haushalten um 1,3 % schlechter.
-
-Offen: Abnahme mit der fertigen Stufe auf der Region (Schalter aus = gleiche Ausgabe) und die Ursache der 6 Wohnungen.
+Alle vier Grenzen sind gehalten. In Zellen ohne Quote wird der Vergleich mit den Haushalten um 0,5 % schlechter, über alle Zellen um
+1 % besser. Die zweite Fassung lag in einer Nachrechnung bei Grenze 3 hinten (10,83 gegen 10,73). 243 leere Wohnungen stehen in
+Quadraten, zu denen es keine 100-m-Zelle mit Wohnungen gibt. Sie fehlen dort in der 100-m-Tabelle, wie bisher.

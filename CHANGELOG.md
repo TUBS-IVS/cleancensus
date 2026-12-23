@@ -89,11 +89,10 @@ These fixes change output values. Files of earlier runs still have the errors.
 - A dash in the published owner quote is now read as "no owner" (`[harmonize] owner_quote_dash_as_zero`,
   default `true`; [docs/METHOD.md](docs/METHOD.md#quote-semantics)). Before, it counted as a missing value and
   the cell got the quote of its square: rental blocks got owners that the cells around them lost.
-- Eight districts around Braunschweig: 96,687 of 558,479 households live in cells with a dash. They held
-  18,413 owner households, now 2,718. In the cells with a published quote the owner share rises from 54.4 % to
-  57.8 % (published 58.1 %). The total of each square is kept.
-- Germany: the owner share falls from 44.19 % to 44.08 %, because 1 km squares with a dash no longer get the
-  quote of their 10 km group.
+- Germany: 7.3 M households live in cells with a dash. They held 1.33 M owner households, now 0.29 M. In the
+  cells with a published quote the owner share rises from 49.7 % to 52.7 % (published 52.9 %).
+- A 1 km square with a dash no longer gets the quote of its 10 km group. It holds the owners that its cells
+  publish, mostly none. The owner share of Germany falls from 43.9 % to 43.8 %.
 - Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.
   `owner_quote_dash_as_zero = false` reproduces the former values exactly.
 - `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
@@ -105,8 +104,8 @@ These fixes change output values. Files of earlier runs still have the errors.
   (`[harmonize] vacancy_gaps_from_households`, default `true`;
   [docs/DATA.md](docs/DATA.md#vacancy-columns-when-derived_vacancy--true)). They have no vacant dwelling where as
   many households as dwellings are published, otherwise a small fixed number.
-- Germany: cells with a rate keep 93 % of their published vacant dwellings, before 73 %. A cell without a
-  rate from 50 dwellings holds 0.5 on average, before 1.6. The total falls from 1.91 M to 1.81 M, as
+- Germany: cells with a rate keep 93 % of their published vacant dwellings, before 81 %. A cell without a
+  rate from 50 dwellings holds 0.5 on average, before 1.3. The total falls from 1.91 M to 1.81 M, as
   the published 10 km rates say.
 - Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
   `vacancy_gaps_from_households = false` reproduces the former values exactly.
@@ -122,8 +121,9 @@ These fixes change output values. Files of earlier runs still have the errors.
 - The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types`,
   `owner_quote_dash_as_zero` and `vacancy_gaps_from_households` in their parquet metadata
   ([docs/DATA.md](docs/DATA.md#settings-stored-in-the-output-files)). A run whose config differs from
-  the files it would build on or check is refused before it starts. Files from before this change count as
-  the former fit, so they need all four switches `false` or a new `extend` run.
+  the files it would build on or check is refused before it starts, and so is one that would change the
+  1 km file under a finished 100 m file of the other mode (national or subset). Files from before this
+  change count as the former fit, so they need all four switches `false` or a new `extend` run.
 - Values, columns and row groups are unchanged, but the hash of the output files is not: compare
   them with older files by content.
 

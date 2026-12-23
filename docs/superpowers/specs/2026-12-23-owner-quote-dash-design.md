@@ -11,7 +11,7 @@ Die Rohtabelle kennt drei Fälle:
 | 100-m-Zellen mit Haushalten, Deutschland | Haushalte |
 |---|---:|
 | mit Zahl | 32,1 Mio. |
-| gelistet, aber mit Strich (400.055 Zellen) | 7,2 Mio. |
+| gelistet, aber mit Strich (392.754 Zellen) | 7,2 Mio. |
 | nicht gelistet (49.233 Zellen) | 0,3 Mio. |
 
 Nach dem Zusammenführen sind Strich und „nicht gelistet" beide leer, später beide 0. CleanCensus gibt solchen Zellen die
@@ -29,6 +29,8 @@ Mietblöcke bekommen Eigentümer, die den Nachbarzellen fehlen.
 - Gelistet mit Strich: kein Eigentümer oder so wenige, dass das Zensusrauschen sie auf 0 gesetzt hat.
 - Nicht gelistet: keine Angabe, weiter die Quote des Quadrats (die Quote gilt nur für bewohnte Wohnungen in Wohngebäuden).
 - Gilt für 100-m-Zellen und für 1-km-Quadrate.
+- Ein Quadrat ohne Zahl hat mindestens die Eigentümer, die seine Zellen veröffentlichen. Nachgetragen nach der Prüfung: In 429
+  Quadraten stehen so 1.616 veröffentlichte Eigentümer, die sonst verloren gingen.
 - Strich und „nicht gelistet" unterscheidet nur die Rohtabelle. Die Stufe `tenure` liest sie deshalb selbst.
 - Schalter `[harmonize] owner_quote_dash_as_zero`, voreingestellt `true`. `false` stellt die bisherige Ausgabe her.
 
@@ -72,21 +74,26 @@ B 6,8 %) und die Schätzung der verdeckten Eigentümer über alle Quadrate (rund
 Mittel aus je drei Ziehungen. Geschätzt sind `a = 0,7` und `b = 5`. Alle drei halten die Grenzen. C schlägt B in W2 um 4,6 %, in
 W1 aber nur um 2,0 %, verlangt waren 3 % in beiden. A und B liegen 0,3 % auseinander, also gewinnt A.
 
-**Was A nicht kann.** Hinter den Strichen stecken in Deutschland nach der Schätzung rund 511.000 Eigentümerhaushalte. Bisher kamen
-1.795.000 dorthin, mit A sind es 190.000. Von den fehlenden 321.000 gehören 195.000 in Zellen unter 10 Haushalten. Sie sind nicht
-verloren, sondern stehen in anderen Zellen desselben Quadrats.
+**Was A nicht kann.** Hinter den Strichen stecken in Deutschland nach der Schätzung rund 511.000 Eigentümerhaushalte. Mit A sind es
+291.000, bisher waren es 1.326.000. Die fehlenden sind nicht verloren, sondern stehen in anderen Zellen desselben Quadrats. Gut die
+Hälfte davon gehört in Zellen unter 10 Haushalten.
 
 ## Abnahme mit der fertigen Stufe
 
-Region Braunschweig, 2.410 ganze Quadrate, 23.12.2026, Stufe `tenure` auf der bisherigen Zelldatei:
+Ganz Deutschland, 23.12.2026, Stufe `tenure` auf der bisherigen Zelldatei. Schalter aus: jede Spalte gleich dem Stand davor. Schalter
+an: Nur die vier Spalten zu Eigentümern und Mietern ändern sich.
 
-- Schalter aus: jede Spalte gleich dem Stand davor. Schalter an: Nur die vier Spalten zu Eigentümern und Mietern ändern sich.
-- Eigentümer in den 5.136 Strichzellen (96.687 Haushalte): 18.413 → 2.718.
-- Eigentümeranteil in Zellen mit Zahl: 54,4 % → 57,8 %, veröffentlicht 58,1 %.
-- 31.213 von 558.479 Haushalten bekommen den anderen Wohnstatus. Alle Quadratsummen stimmen auf 0,0001 Haushalte.
-- Deutschland bei 1 km: 44,19 % → 44,08 % Eigentümer, weil Quadrate mit Strich nicht mehr die Quote ihrer 10-km-Gruppe bekommen.
+| | bisher | neu |
+|---|---:|---:|
+| Eigentümer in Zellen mit Strich (7,3 Mio. Haushalte) | 1.326.000 | 291.000 |
+| Eigentümeranteil in Zellen mit Zahl, veröffentlicht 52,93 % | 49,69 % | 52,72 % |
+| Eigentümeranteil Deutschland | 43,90 % | 43,80 % |
+| größte Abweichung einer Quadratsumme, Haushalte | 0,11 | 0,00 |
+
+2,05 Mio. Haushalte bekommen den anderen Wohnstatus. Der Anteil für Deutschland sinkt, weil Quadrate mit Strich nicht mehr die Quote
+ihrer 10-km-Gruppe bekommen.
 
 ## Nicht Teil dieser Änderung
 
-Die Leerstandsquote (`vacancy`) hat denselben Fehler. Sie bekommt eine eigene Prüfung, weil leere Wohnungen viel seltener sind
-als Eigentümer und deshalb mehr davon hinter Strichen stecken.
+Die Leerstandsquote (`vacancy`) hatte denselben Fehler. Sie hat eine [eigene Regel](2026-12-23-vacancy-gaps-design.md), weil leere
+Wohnungen viel seltener sind als Eigentümer und deshalb mehr davon hinter Strichen stecken.
