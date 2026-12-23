@@ -128,17 +128,23 @@ denoised and raw values. Finished stages are skipped anyway, so they need not be
 finished only if its report names exactly the `[denoise]` values of the config. With other values a
 plain run redoes `denoise` and every stage behind it (`ages_100m`, `gemeinde`, `gender`, `topics8_100m`,
 `aggs`, `regiostar`, `extend_100m`, `tenure`, `vacancy`); switching between two tags with different
-values therefore costs a new calculation each time. A stage behind `denoise` is also redone when
-`denoise` or a stage in between runs or has a newer file.
+values therefore costs a new calculation each time. With the switch on, every finished stage is also
+redone when an enabled stage before it runs or has a newer file. `tenure` and `vacancy` only add columns
+to the output files and leave the file times as they are.
+
+**Subset runs** (`[scope] mode = "subset"`) use the 100 m tables a national run has left in
+`data/work_denoise/` and cannot rebuild them: if these are missing or outdated, or `--force` covers
+`topics8_100m`, the run is refused.
 
 **`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
 made with other values; `--from sanity` only reads and is always allowed. Otherwise `--from` takes the
 files of the skipped stages as they are, even if they are older than the denoised values. The next
 run without `--from` puts that right.
 
-**Interrupted `--force` runs.** They can be resumed without `--force` if `denoise` had finished or if
-`[denoise]` values were changed. After changed raw data that is not enough: if the run broke off
-before `denoise` had finished, `--force` is needed again.
+**Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
+changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
+broke off before that, `--force` is needed again. A stage that breaks off while it writes can leave an
+unreadable file that counts as finished; delete that file before resuming.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is

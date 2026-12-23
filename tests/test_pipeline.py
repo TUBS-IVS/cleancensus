@@ -107,73 +107,99 @@ def test_denoise_is_skipped_without_the_switch(tmp_path):
 AFTER_DENOISE = ("ages_100m", "gemeinde", "gender", "topics8_100m", "aggs", "regiostar", "extend_100m",
                  "tenure", "vacancy")
 FINAL = ("extend_100m", "tenure", "vacancy")
-# Stand-in stages: the files each one writes, and the 100 m stages whose values it takes over.
-WRITES = {"merge": names.LEVELS, "totals": names.LEVELS, "ages_1km": ("10km", "1km"), "topics8_1km": ("1km",)}
-READS = {"ages_100m": ("denoise",), "gemeinde": ("ages_100m",), "gender": ("gemeinde",),
-         "topics8_100m": ("gender", "denoise"), "aggs": ("topics8_100m",), "regiostar": ("aggs",),
-         "extend_100m": ("regiostar", "denoise"), "tenure": ("extend_100m",), "vacancy": ("extend_100m",)}
-COLUMNS = ["M_AGE_0_9_agg", "RegioStaR2", "EigentuemerHH_Tenure_100m-Gitter", "BewohntWhg_Leerstand_100m-Gitter"]
+# Stand-in stages: the work files each one writes and the stages whose files it reads. The extend
+# stages write the two output files; tenure and vacancy add columns to both, first at 1 km.
+WRITES = {"merge": names.LEVELS, "denoise": ("100m",), "totals": names.LEVELS, "ages_1km": ("10km", "1km"),
+          "ages_100m": ("100m",), "gemeinde": ("100m",), "gender": ("100m",), "topics8_1km": ("1km",),
+          "topics8_100m": ("100m",), "aggs": ("100m",), "regiostar": ("100m",)}
+READS = {"merge": (), "denoise": ("merge",), "totals": ("merge",), "ages_1km": ("totals",),
+         "ages_100m": ("totals", "ages_1km", "denoise"), "gemeinde": ("ages_100m",), "gender": ("gemeinde",),
+         "topics8_1km": ("ages_1km",), "topics8_100m": ("gender", "topics8_1km", "denoise"),
+         "aggs": ("topics8_100m",), "regiostar": ("aggs",), "extend_1km": ("ages_1km", "topics8_1km"),
+         "extend_100m": ("extend_1km", "regiostar", "denoise")}
+ADDS = {"tenure": "EigentuemerHH_Tenure_100m-Gitter", "vacancy": "BewohntWhg_Leerstand_100m-Gitter"}
 
 
-def _run_config(tmp_path, tag="a_dn", enabled=True, **denoise):
+def _files(name, cfg):
+    if name == "extend_1km":
+        return [cfg.out_1]
+    if name == "extend_100m":
+        return [cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet") if cfg.mode == "subset" else cfg.out_100]
+    return [cfg.work_dir / names.work(name.split("_")[0], level) for level in WRITES[name]]
+
+
+def _run_config(tmp_path, tag="a_dn", enabled=True, subset=False, **denoise):
     values = "".join(f"{k} = {v}\n" for k, v in denoise.items())
-    path = tmp_path / f"{tag}.toml"
+    scope = '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n' if subset else ""
+    path = tmp_path / f"{tag}{'_subset' if subset else ''}.toml"
     path.write_text(
         f'[data]\nversion_tag = "{tag}"\n[harmonize]\nderived_tenure = true\nderived_vacancy = true\n'
-        f"[denoise]\nenabled = {str(enabled).lower()}\n{values}[stages]\n"
+        f"[denoise]\nenabled = {str(enabled).lower()}\n{values}{scope}[stages]\n"
         + "".join(f"{s} = true\n" for s in PRODUCER_STAGES), encoding="utf-8")
     return load_config(path)
 
 
 @pytest.fixture
 def run(monkeypatch):
-    """``run(cfg, die_in=None, **plan options)`` gives the names of the stages that ran.
+    """``run(cfg, die_in=None, raw=1, **plan options)`` gives the names of the stages that ran.
 
-    Every file holds the set of noise_sd values that went into it (``_made_with``),
-    and is one second newer than the one written before.
+    Every file holds the noise_sd values (``_made_with``) and the versions of the raw data
+    (``_raw``) that went into it, and is one second newer than the one written before.
+    ``die_in``: this stage fails; with ``others_finish`` all stages not behind it still run.
     """
     clock = itertools.count(1_000_000)
 
-    def put(path, made_with=()):
+    def put(path, frame):
         path.parent.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame({"made_with": [sorted(made_with)], **{c: [1] for c in COLUMNS}}).to_parquet(path)
+        frame.to_parquet(path)
         os.utime(path, (next(clock),) * 2)
 
     def stage(name, cfg):
+        sources = [f for r in READS[name] for f in _files(r, cfg) if f.exists()]
+        noise = set().union(*map(_made_with, sources)) | ({cfg.denoise.noise_sd} if name == "denoise" else set())
+        raw = set().union(*map(_raw, sources)) | ({run.raw} if name == "merge" else set())
+        for path in _files(name, cfg):
+            put(path, pd.DataFrame({"made_with": [sorted(noise)], "raw": [sorted(raw)],
+                                    "M_AGE_0_9_agg": [1], "RegioStaR2": [1]}))
         if name == "denoise":
-            put(cfg.work_dir / "09_denoise_100m.parquet", {cfg.denoise.noise_sd})
             (cfg.work_dir / "09_denoise_model.npz").write_text(str(cfg.denoise.noise_sd))
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
-        elif name == "extend_1km":
-            put(cfg.out_1)
-        elif name in READS:
-            sources = [pipeline._output_100m(r, cfg) for r in READS[name]]
-            put(pipeline._output_100m(name, cfg), set().union(*(_made_with(p) for p in sources if p.exists())))
-        else:
-            for level in WRITES[name]:
-                put(cfg.work_dir / names.work(name.split("_")[0], level))
+
+    def add_columns(name, cfg):
+        for path in _files("extend_1km", cfg) + _files("extend_100m", cfg):
+            put(path, pd.read_parquet(path).assign(**{ADDS[name]: 1}))
+            if run.fail_between_files:
+                raise OSError("disk full")
 
     monkeypatch.setattr("cleancensus.stages.run_stage_b", lambda cfg: stage("extend_100m", cfg))
+    monkeypatch.setattr("cleancensus.tenure.run_tenure", lambda cfg: add_columns("tenure", cfg))
+    monkeypatch.setattr("cleancensus.vacancy.run_vacancy", lambda cfg: add_columns("vacancy", cfg))
+    real = {s.name: s.run for s in REGISTRY if s.name in FINAL}  # these do more than call the stage
 
-    def run(cfg, die_in=None, **kw):
+    def run(cfg, die_in=None, others_finish=False, raw=None, **kw):
+        run.raw = raw or run.raw
         ran = []
         for step in plan(cfg, **kw):
             name = step["name"]
             if step["action"] != "run" or name == "sanity":
                 continue
-            if name == die_in:
+            if name == die_in and not others_finish:
                 break
-            if name == "extend_100m":
-                pipeline._run_extend_100m(cfg)  # the real one, which also keeps the report
-            else:
-                stage(name, cfg)
+            if others_finish and (name == die_in or die_in in pipeline._ANCESTORS[name]):
+                continue
+            real[name](cfg) if name in real else stage(name, cfg)
             ran.append(name)
         return ran
+    run.raw, run.fail_between_files = 1, False
     return run
 
 
 def _made_with(path):
     return set(pd.read_parquet(path)["made_with"].iloc[0])
+
+
+def _raw(path):
+    return set(pd.read_parquet(path)["raw"].iloc[0])
 
 
 def _snapshot(tmp_path):
@@ -208,7 +234,10 @@ def test_two_tags_never_take_over_each_others_values(tmp_path, run, force):
     # only the check of A: its output is untouched and described by its own report
     assert run(a, from_stage="sanity") == []
     assert manifest_block(a) == a.denoise.parameters()
-    assert run(a) == ["denoise", *AFTER_DENOISE]
+    ran = run(a)
+    if force:  # B has also written the 1 km tables again
+        ran.remove("extend_1km")
+    assert ran == ["denoise", *AFTER_DENOISE]
     assert _made_with(a.out_100) == {1.385} and _made_with(b.out_100) == {2.5}
     assert manifest_block(a) == a.denoise.parameters() and manifest_block(b) == b.denoise.parameters()
 
@@ -254,7 +283,69 @@ def test_without_the_switch_nothing_of_this_is_looked_at(tmp_path, run, monkeypa
     cfg = _run_config(tmp_path, "a", enabled=False)
     ran = run(cfg)
     assert "denoise" not in ran and not list(cfg.outputs_dir.glob("denoise_*"))
+    regiostar = cfg.work_dir / names.work("regiostar", "100m")
+    assert cfg.out_1.stat().st_mtime > regiostar.stat().st_mtime  # the time vacancy wrote it
     os.utime(cfg.work_dir / names.work("ages", "100m"), (2_000_000,) * 2)
-    for name in ("_output_100m", "_denoise_complete"):
+    for name in ("_outputs", "_denoise_complete"):
         monkeypatch.setattr(pipeline, name, None)  # a call would fail
     assert run(cfg) == [] and run(cfg, from_stage="extend") == []
+
+
+def test_finished_runs_of_several_tags_and_scopes_stay_cached(tmp_path, run):
+    """Tenure and vacancy rewrite the 1 km file, which national and subset runs of a tag share."""
+    configs = [_run_config(tmp_path, "a_dn"), _run_config(tmp_path, "a_dn", subset=True),
+               _run_config(tmp_path, "b_dn"), _run_config(tmp_path, "s_dn", subset=True)]
+    for i, cfg in enumerate(configs):
+        assert run(cfg)
+        assert [run(c) for c in configs[:i + 1]] == [[]] * (i + 1)
+
+
+@pytest.mark.parametrize("others_finish", [False, True])
+@pytest.mark.parametrize("die_in", [s for s in STAGE_NAMES if s not in ("merge", "sanity")])
+def test_resumed_force_run_takes_over_changed_raw_data(tmp_path, run, die_in, others_finish):
+    cfg = _run_config(tmp_path)
+    run(cfg)
+    finished = run(cfg, force=True, raw=2, die_in=die_in, others_finish=others_finish)
+    assert not set(finished) & set(run(cfg))
+    for name in READS:
+        assert all(_raw(f) == {2} for f in _files(name, cfg)), name
+    assert run(cfg) == []
+
+
+def test_new_raw_data_of_one_tag_redo_the_1km_file_of_the_other(tmp_path, run):
+    a, b = _run_config(tmp_path, "a_dn"), _run_config(tmp_path, "b_dn")
+    run(a)
+    run(b, force=True, raw=2)
+    assert run(a) == ["extend_1km", *FINAL]
+    assert _raw(a.out_1) == _raw(a.out_100) == {2} and run(a) == run(b) == []
+
+
+def test_added_columns_do_not_hide_an_old_output(tmp_path, run):
+    cfg = _run_config(tmp_path)
+    run(cfg)
+    run(cfg, force=True, raw=2, die_in="extend_100m")
+    assert run(cfg, from_stage="tenure") == ["tenure", "vacancy"]
+    assert run(cfg) == [*FINAL] and _raw(cfg.out_100) == {2}
+
+
+def test_tenure_that_fails_between_its_files_is_the_only_stage_redone(tmp_path, run):
+    cfg = _run_config(tmp_path)
+    run(cfg, die_in="tenure")
+    run.fail_between_files = True
+    with pytest.raises(OSError):
+        run(cfg)
+    run.fail_between_files = False
+    assert run(cfg) == ["tenure", "vacancy"]
+
+
+def test_subset_run_never_rebuilds_the_shared_100m_tables(tmp_path, run):
+    """In subset mode topics8_100m writes a file of its own, and aggs would read the old one."""
+    run(_run_config(tmp_path))
+    changed = _run_config(tmp_path, "s_dn", subset=True, noise_sd=2.5)
+    before = _snapshot(tmp_path)
+    for options in ({}, {"force": True}):
+        with pytest.raises(ValueError, match="mode = .national."):
+            run_pipeline(changed, **options)
+    assert _snapshot(tmp_path) == before
+    run(_run_config(tmp_path, "b_dn", noise_sd=2.5))
+    assert run(changed) == ["extend_1km", *FINAL]

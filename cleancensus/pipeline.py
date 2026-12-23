@@ -53,6 +53,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 from cleancensus import names
@@ -74,6 +75,10 @@ class Stage:
 
 
 # --- helpers ---------------------------------------------------------------
+
+def _denoising(cfg: Config) -> bool:
+    return getattr(cfg, "denoise", DenoiseConfig()).enabled
+
 
 def _final_100m_path(cfg: Config):
     """Where the 100m output of the extend stage lands (subset writes a *_SUBSET file)."""
@@ -135,7 +140,7 @@ REGISTRY: tuple[Stage, ...] = (
     Stage("merge", "z22data parquets -> merged per-level tables (10km/1km/100m)",
           _producer_enabled("merge"), None),
     Stage("denoise", "denoised age and household counts of the 100m cells (switch [denoise])",
-          lambda cfg: getattr(cfg, "denoise", DenoiseConfig()).enabled, None, deps=("merge",)),
+          _denoising, None, deps=("merge",)),
     Stage("totals", "collapse pop totals + proportional adjustment across levels",
           _producer_enabled("totals"), None, deps=("merge",)),
     Stage("ages_1km", "single-year ages AGE_0..AGE_100: 10km fit + 10km->1km (trust-mixed IPF)",
@@ -286,19 +291,34 @@ def _run_extend_1km(cfg: Config):
 def _run_extend_100m(cfg: Config):
     from cleancensus.stages import run_stage_b
     run_stage_b(cfg)
-    if getattr(cfg, "denoise", DenoiseConfig()).enabled:
+    if _denoising(cfg):
         from cleancensus.denoise_stage import keep_with_outputs
         keep_with_outputs(cfg)
 
 
+def _add_columns(run, cfg: Config):
+    """Run tenure or vacancy, which only add columns to the two files of the extend stages.
+
+    With denoising the files keep their times, which tell ``_outdated`` when the extend
+    stages wrote them. The 1 km file is also shared by national and subset runs of a tag.
+    """
+    files = (cfg.out_1, _final_100m_path(cfg)) if _denoising(cfg) else ()
+    times = {f: (f.stat().st_atime_ns, f.stat().st_mtime_ns) for f in files}
+    try:
+        run(cfg)
+    finally:
+        for f, ns in times.items():
+            os.utime(f, ns=ns)
+
+
 def _run_tenure(cfg: Config):
     from cleancensus.tenure import run_tenure
-    run_tenure(cfg)
+    _add_columns(run_tenure, cfg)
 
 
 def _run_vacancy(cfg: Config):
     from cleancensus.vacancy import run_vacancy
-    run_vacancy(cfg)
+    _add_columns(run_vacancy, cfg)
 
 
 def _run_sanity(cfg: Config) -> int:
@@ -380,27 +400,33 @@ _ANCESTORS = _ancestors(REGISTRY)
 
 # --- planning & execution --------------------------------------------------
 
-def _output_100m(name: str, cfg: Config):
-    """The file whose existence the completeness check of ``denoise`` or a 100 m stage looks at."""
+_LEVELS_WRITTEN = {"merge": names.LEVELS, "totals": names.LEVELS, "ages_1km": ("10km", "1km"),
+                   "topics8_1km": ("1km",)}  # all other stages with work files: 100m
+
+
+def _outputs(name: str, cfg: Config) -> list[Path]:
+    """The files whose existence the completeness check of a stage looks at."""
+    if name == "extend_1km":
+        return [cfg.out_1]
     if name in ("extend_100m", "tenure", "vacancy"):
-        return _final_100m_path(cfg)
-    return names.resolve(cfg.work_dir, names.work(name.removesuffix("_100m"), "100m"))
+        return [_final_100m_path(cfg)]
+    return [names.resolve(cfg.work_dir, names.work(name.split("_")[0], level))
+            for level in _LEVELS_WRITTEN.get(name, ("100m",))]
 
 
 def _outdated(name: str, cfg: Config, actions: dict[str, str]) -> bool:
-    """Whether a finished stage rests on denoised values that have changed since.
+    """Whether a finished stage rests on files that have changed since.
 
-    That is so if ``denoise`` or a stage between it and this one runs in this plan or has
-    written its file after this stage did.  Never looked at while denoising is off.
+    That is so if an enabled stage before it runs in this plan or has a file newer than the
+    oldest one of this stage.  Never looked at while denoising is off.
     """
-    if actions.get("denoise", "skip-disabled") == "skip-disabled":
+    if not _denoising(cfg):
         return False
-    before = [a for a in _ANCESTORS.get(name, ()) if a == "denoise" or "denoise" in _ANCESTORS[a]]
+    before = [a for a in _ANCESTORS.get(name, ()) if actions.get(a, "skip-disabled") != "skip-disabled"]
     if any(actions[a] == "run" for a in before):
         return True
-    written = _output_100m(name, cfg).stat().st_mtime_ns if before else 0
-    return any(f.exists() and f.stat().st_mtime_ns > written
-               for f in (_output_100m(a, cfg) for a in before))
+    written = min(f.stat().st_mtime_ns for f in _outputs(name, cfg))
+    return any(f.exists() and f.stat().st_mtime_ns > written for a in before for f in _outputs(a, cfg))
 
 
 def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
@@ -414,6 +440,18 @@ def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
     if reason:
         raise ValueError(f"--from skips the stage denoise, but {reason}. "
                          f"Start without --from, or with --from denoise")
+
+
+def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a subset run with denoising that would have to rebuild the shared 100 m tables.
+
+    In subset mode topics8_100m writes a file of its own, so aggs would take over the old
+    national one, and topics8_100m would never count as up to date.
+    """
+    if _denoising(cfg) and cfg.mode == "subset" and actions.get("topics8_100m") == "run":
+        raise ValueError(f'the 100 m tables in {cfg.work_dir} are missing or outdated (or --force '
+                         f'covers them), and a subset run cannot rebuild them. Run the config with '
+                         f'mode = "national" first')
 
 
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
@@ -446,6 +484,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
         actions[s.name] = action
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     _check_denoised_input(cfg, actions)
+    _check_subset(cfg, actions)
     return out
 
 
