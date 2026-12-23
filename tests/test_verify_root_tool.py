@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import sys
+import tomllib
 from pathlib import Path
 
 import pandas as pd
@@ -182,3 +183,22 @@ def test_reference_unchanged_after_a_forced_run_with_links(tmp_path, golden, mon
     _fake_network_and_builder(monkeypatch)
     pl.run_pipeline(cfg, force=True)
     assert _tree_hashes(golden) == before
+
+
+def test_config_holds_the_paths_of_the_reference_as_they_are(tmp_path, monkeypatch):
+    """TOML reads a backslash as an escape and the file as UTF-8."""
+    monkeypatch.setattr(verify_root, "_build_raw", lambda raw, golden_raw: None)
+    gd = tmp_path / "Prüfdaten"
+    gd.mkdir()
+    assert _build(tmp_path, gd) == 0
+    path = tmp_path / "cand" / "config.toml"
+    data = tomllib.loads(path.read_text(encoding="utf-8"))["data"]
+    raw = gd.resolve() / "raw"
+    assert Path(data["vg250_gpkg_path"]) == raw / "vg250" / "DE_VG250.gpkg"
+    assert Path(data["gemeinde_age_csv_path"]).parent == raw / "genesis"
+    assert load_config(path).regiostar_ref == raw / "regiostar" / "bbsr-referenz-gebietsstand-2022.xlsx"
+
+
+@pytest.mark.parametrize("text", [r"C:\Users\new\data", 'with "quotes"', "Prüfdaten \U0001f4be"])
+def test_toml_string_escapes_what_toml_treats_specially(text):
+    assert tomllib.loads(f"key = {verify_root._toml_string(text)}") == {"key": text}
