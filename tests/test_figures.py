@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tools import make_attribute_gallery as gallery
 from tools import make_hero_figure as hero
 
 
@@ -51,3 +52,25 @@ def test_hero_stops_without_tenure_columns(hero_images):
     cells = tenure_cells().drop(columns=["MieterHH_Tenure_100m-Gitter"])
     with pytest.raises(ValueError, match="derived_tenure"):
         hero_images(cells)
+
+
+def test_macro_vacancy_uses_the_harmonised_counts():
+    cells = pd.DataFrame({
+        "Leerstandsquote_Leerstandsquote_100m-Gitter": [20., np.nan],
+        gallery.WHG_TOT: [10., 90.],
+        "BewohntWhg_Leerstand_100m-Gitter": [8., 87.],
+        "LeerstehendWhg_Leerstand_100m-Gitter": [2., 3.],
+    })
+    spec = gallery.MACRO_ATTRS["vacancy"]
+    grid, _ = gallery.bin_ratio_to_grid(np.array([50, 150]), np.array([50, 50]),
+                                        spec["num"](cells), spec["den"](cells), 1000)
+    # Reading the suppressed quote as zero would give 2 %.
+    np.testing.assert_allclose(grid, [[5.]])
+
+
+def test_macro_vacancy_stops_when_the_vacancy_stage_did_not_run(tmp_path):
+    path = tmp_path / "cells.parquet"
+    pd.DataFrame({c: [0.] for c in gallery.NEEDED_COLS}).to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="derived_vacancy"):
+        gallery.read_cells(path, ["vacancy", "mean_hh_size"])
+    assert len(gallery.read_cells(path, ["mean_hh_size"])) == 1

@@ -26,6 +26,10 @@ Dates are the date the run was validated or the version was released.
   nationally instead of 44 %). The tool reads the harmonized output (`--parquet`) and no longer
   multiplies percentages by 100 when it saves a large file again. The image in the README is
   not redrawn yet.
+- **National vacancy map:** `tools/make_attribute_gallery.py --macro` now uses the dwelling
+  counts of the vacancy stage and stops if the file has none. The old formula counted suppressed
+  rates as 0 (3.1 % nationally instead of 4.3 %). `--parquet` selects the output file. The
+  images are not redrawn yet.
 
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 

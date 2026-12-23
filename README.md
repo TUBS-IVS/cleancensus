@@ -123,7 +123,9 @@ Zoomed out to all of Germany (5 km bins), the same harmonized attributes reveal 
 
 ![Regional variation across Germany — vacant homes and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-*Regenerate via `python tools/make_attribute_gallery.py --macro`; pick other attributes with `--macro-attrs vacancy,home_ownership,senior_only,mfh,male_share,mean_hh_size` or focus on the north with `--macro-region north`.*
+> **Known error in the left-hand map:** vacancy is drawn too low and the regional contrast is distorted. The old formula counted suppressed vacancy rates as 0, which gives 3.1 % nationally instead of the official 4.3 %. `tools/make_attribute_gallery.py` is corrected; the image will be redrawn with the next national run.
+
+*Regenerate via `python tools/make_attribute_gallery.py --macro --parquet <100 m output file>` (the vacancy map needs `derived_vacancy = true`); pick other attributes with `--macro-attrs vacancy,home_ownership,senior_only,mfh,male_share,mean_hh_size` or focus on the north with `--macro-region north`.*
 
 ---
 
