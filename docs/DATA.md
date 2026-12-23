@@ -252,6 +252,11 @@ to the universe-A dwelling total (`Insgesamt_Wohnungen_Wohnungen_nach_Zahl_der_R
 universe A introduces a ~1.7 % universe difference, so `occupied + vacant` will sum to universe A
 (not B). National vacancy signal rate: 4.26 % (consistent with official ≈ 4.3 %).
 
+Limitation: a dash in the `Leerstandsquote` also means "exactly zero or changed to zero", but this stage
+still fills such cells with the share of their square, as `tenure` did before `owner_quote_dash_as_zero`.
+Large cells with a dash therefore get too many vacant dwellings and the cells with a published rate too
+few. The total of each square is right.
+
 ### Gemeinde-level control outputs (`--gemeinde-controls`)
 
 Running `uv run cleancensus --config config.toml --gemeinde-controls` writes three Parquet
@@ -289,8 +294,9 @@ mostly 0, but above 0 where no cell of the 1 km square has a published count, be
 the square is then split equally over its cells. In a marked cell with many residents it is
 more likely that nobody lives in a private household (institutions); the census does not tell.
 
-The `Eigentuemerquote` column is an exception: it is **never published as 0** for inhabited
-cells. A zero `Eigentuemerquote` therefore unambiguously means the value is missing.
+A zero in the `Eigentuemerquote` column has two meanings: the published table lists the cell with a
+dash (no owner), or it does not list the cell (no value). The tenure columns treat them differently,
+see [METHOD.md](METHOD.md#quote-semantics).
 
 ### Orphan cell tenure deviation
 
@@ -359,7 +365,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `two_level_topics`, `full_weight_dwelling_types`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `two_level_topics`, `full_weight_dwelling_types`, `owner_quote_dash_as_zero`, `consistency_report`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |

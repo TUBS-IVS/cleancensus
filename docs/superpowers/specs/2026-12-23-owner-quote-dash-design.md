@@ -58,3 +58,35 @@ von A und B in W1 und in W2 um mindestens 3 % schlägt und bei Punkt 3 vorn lieg
 
 Bekannt war beim Festlegen: erster Lauf mit W1 und einem gröberen Rauschen der Strichzellen (heute 9,2 %, A ohne Obergrenze 6,8 %,
 B 6,8 %) und die Schätzung der verdeckten Eigentümer über alle Quadrate (rund 2,4 bis 3,8 mal Quote je Strichzelle).
+
+## Ergebnis: A
+
+| | heute | A | B | C |
+|---|---:|---:|---:|---:|
+| falscher Wohnstatus, % der Haushalte, W1 / W2 | 9,36 / 8,63 | 6,75 / 6,89 | 6,73 / 6,87 | 6,59 / 6,55 |
+| … in Strichzellen | 16,0 / 16,0 | 4,2 / 5,8 | 5,8 / 7,8 | 5,0 / 5,4 |
+| … in Zellen mit Zahl | 8,0 / 7,4 | 7,1 / 6,9 | 6,8 / 6,6 | 6,7 / 6,6 |
+| größte Abweichung einer Quadratsumme, Haushalte | 0,003 | 0,000 | 0,000 | 0,000 |
+| echte Quadrate der anderen Hälfte, mittlerer Fehler in Eigentümern | 13,6 | 4,2 | 4,9 | 4,2 |
+
+Mittel aus je drei Ziehungen. Geschätzt sind `a = 0,7` und `b = 5`. Alle drei halten die Grenzen. C schlägt B in W2 um 4,6 %, in
+W1 aber nur um 2,0 %, verlangt waren 3 % in beiden. A und B liegen 0,3 % auseinander, also gewinnt A.
+
+**Was A nicht kann.** Hinter den Strichen stecken in Deutschland nach der Schätzung rund 511.000 Eigentümerhaushalte. Bisher kamen
+1.795.000 dorthin, mit A sind es 190.000. Von den fehlenden 321.000 gehören 195.000 in Zellen unter 10 Haushalten. Sie sind nicht
+verloren, sondern stehen in anderen Zellen desselben Quadrats.
+
+## Abnahme mit der fertigen Stufe
+
+Region Braunschweig, 2.410 ganze Quadrate, 23.12.2026, Stufe `tenure` auf der bisherigen Zelldatei:
+
+- Schalter aus: jede Spalte gleich dem Stand davor. Schalter an: Nur die vier Spalten zu Eigentümern und Mietern ändern sich.
+- Eigentümer in den 5.136 Strichzellen (96.687 Haushalte): 18.413 → 2.718.
+- Eigentümeranteil in Zellen mit Zahl: 54,4 % → 57,8 %, veröffentlicht 58,1 %.
+- 31.213 von 558.479 Haushalten bekommen den anderen Wohnstatus. Alle Quadratsummen stimmen auf 0,0001 Haushalte.
+- Deutschland bei 1 km: 44,19 % → 44,08 % Eigentümer, weil Quadrate mit Strich nicht mehr die Quote ihrer 10-km-Gruppe bekommen.
+
+## Nicht Teil dieser Änderung
+
+Die Leerstandsquote (`vacancy`) hat denselben Fehler. Sie bekommt eine eigene Prüfung, weil leere Wohnungen viel seltener sind
+als Eigentümer und deshalb mehr davon hinter Strichen stecken.

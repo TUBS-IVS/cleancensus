@@ -68,6 +68,21 @@ Dates are the date the run was validated or the version was released.
   reproduces the former output exactly.
 - Existing files keep the old values until `extend` runs again (`--from extend --force`).
 
+### Owner and renter households change
+
+- A dash in the published owner quote is now read as "no owner" (`[harmonize] owner_quote_dash_as_zero`,
+  default `true`; [docs/METHOD.md](docs/METHOD.md#quote-semantics)). Before, it counted as a missing value and
+  the cell got the quote of its square: rental blocks got owners that the cells around them lost.
+- Eight districts around Braunschweig: 96,687 of 558,479 households live in cells with a dash. They held
+  18,413 owner households, now 2,718. In the cells with a published quote the owner share rises from 54.4 % to
+  57.8 % (published 58.1 %). The total of each square is kept.
+- Germany: the owner share falls from 44.19 % to 44.08 %, because 1 km squares with a dash no longer get the
+  quote of their 10 km group.
+- Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.
+  `owner_quote_dash_as_zero = false` reproduces the former values exactly.
+- `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
+- Existing files keep the old values until `tenure` runs again (`--from extend --force`).
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**
