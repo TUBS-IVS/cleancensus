@@ -5,14 +5,15 @@ Run this before starting a long pipeline run:
 
     python tools/verify_raw_data.py
 
-A missing or misnamed Destatis ZIP is only ``log.warning``-ed and skipped by
-``merge`` (destatis_csv.py:536), so the run appears to succeed and then dies
+A missing or misnamed Destatis ZIP, except the one with the fine age groups, is only
+``log.warning``-ed and skipped by ``merge``, so the run appears to succeed and then dies
 hours later in ``extend`` with ``KeyError: Missing required parent total: ...``.
 ``--dry-run`` does not catch it either. This script does.
 
 Checks, per source:
-  destatis  — all 22 ZIPs from the code registry exist, open cleanly, and contain
-              the exact CSV member path for all three grid levels (66 paths)
+  destatis  — all 23 ZIPs from the code registry exist, open cleanly, and contain
+              the exact CSV member path for all three grid levels. The fine age
+              groups are found by file name, for 10 km and 1 km (68 paths in all)
   vg250     — GeoPackage has layer v_vg250_gem with Regionalschlüssel_ARS @ 25832
   regiostar — workbook has sheet "Gemeindereferenz (inkl. Kreise)" with the four
               RS* columns enrich.py:_normalize_bbsr2022 reads
@@ -43,7 +44,6 @@ from cleancensus.national_age import (  # noqa: E402
     NationalAgeVectorError,
     read_national_age_vector,
 )
-LEVELS = ("10km", "1km", "100m")
 
 GREEN, RED, YELLOW, DIM, RESET = "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[0m"
 if not sys.stdout.isatty():
@@ -67,13 +67,18 @@ def check_destatis() -> bool:
     print("destatis grid ZIPs")
     src = (REPO / "cleancensus" / "destatis_csv.py").read_text(encoding="utf-8")
     registry: dict[str, dict] = {}
+    any_folder: dict[str, dict] = {}  # members given by file name, without the folder
     for node in ast.parse(src).body:
         target = getattr(node, "target", None)
         if isinstance(node, ast.AnnAssign) and getattr(target, "id", "") in (
             "DESTATIS_TABLES",
             "DESTATIS_TOTALS_ONLY",
+            "DESTATIS_FINE_AGES",
         ):
-            registry.update(ast.literal_eval(node.value))
+            tables = ast.literal_eval(node.value)
+            registry.update(tables)
+            if target.id == "DESTATIS_FINE_AGES":
+                any_folder = tables
 
     if not registry:
         bad("could not parse the ZIP registry out of destatis_csv.py")
@@ -93,20 +98,24 @@ def check_destatis() -> bool:
                 bad(f"corrupt archive: {zname}")
                 problems += 1
                 continue
-            members = set(zf.namelist())
+            members = zf.namelist()
         except zipfile.BadZipFile:
             bad(f"not a valid ZIP (truncated download or HTML error page): {zname}")
             problems += 1
             continue
-        for level in LEVELS:
-            want = spec["csv_names"][level]
+        for level, want in spec["csv_names"].items():
             checked += 1
-            if want not in members:
+            if zname in any_folder:
+                found = sum(m.rsplit("/", 1)[-1] == want for m in members)
+                if found != 1:
+                    bad(f"{zname} [{level}] {found} members named {want}, expected 1")
+                    problems += 1
+            elif want not in members:
                 bad(f"{zname} [{level}] missing member: {want}")
                 problems += 1
 
     if problems == 0:
-        ok(f"{len(registry)}/22 ZIPs, {checked} member paths verified")
+        ok(f"{len(registry)} ZIPs, {checked} member paths verified")
     return problems == 0
 
 
