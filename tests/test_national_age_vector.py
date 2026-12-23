@@ -122,7 +122,7 @@ def test_only_the_data_root_is_searched(setup, tmp_path, monkeypatch):
     ages_stage._load_nat(cfg)
 
     assert looked_at
-    assert [p for p in looked_at if not p.is_relative_to(tmp_path)] == []
+    assert [p for p in looked_at if not p.is_relative_to(tmp_path / "data")] == []
 
 
 def test_fallback_is_announced(setup):

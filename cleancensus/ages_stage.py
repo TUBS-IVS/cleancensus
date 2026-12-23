@@ -758,15 +758,11 @@ def downscale_single_years(
 def _load_nat(cfg) -> pd.Series:
     """Locate and load the national age vector CSV."""
     # The notebook used:  raw/national_age_vector.csv relative to the raw CSVs dir.
-    # We look in work_dir/../raw and also in a cfg attribute if provided.
+    # We look in the raw folder next to work_dir and also in a cfg attribute if provided.
     candidates = []
     if hasattr(cfg, "national_age_csv"):
         candidates.append(cfg.national_age_csv)
-    work = cfg.work_dir
-    candidates += [
-        work.parent / "raw" / "national_age_vector.csv",
-        work.parent.parent / "raw" / "national_age_vector.csv",
-    ]
+    candidates.append(cfg.work_dir.parent / "raw" / "national_age_vector.csv")
     for p in candidates:
         from pathlib import Path
         pp = Path(p)
