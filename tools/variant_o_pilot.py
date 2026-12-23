@@ -15,11 +15,15 @@ import zipfile
 import numpy as np
 import pandas as pd
 
+from cleancensus.harmonization import (
+    apply_adj_for_all_topics, downscale_topic, normalize_parent_categories_for_specs,
+)
+from cleancensus.topics import build_new_topic_specs
 from tools import variant_m_pilot as m
 from tools import variant_n_pilot as n
 from tools import variant_o as o
-from tools.bs_extract import TARGET
-from tools.joint_pilot import ROOT
+from tools.bs_extract import CELL, PARENT, TARGET
+from tools.joint_pilot import ROOT, TOP, raw_levels
 from tools.synpop_pilot import AGE, SIZES, SOURCE
 from tools.variant_e_pilot import fingerprint
 from tools.variant_f_pilot import inputs
@@ -27,13 +31,44 @@ from tools.variant_f_pilot import inputs
 OUT = ROOT / "variant-o"
 
 
+FAMILY = "Fam_TypNachKindern"
+
+
+def check_harmonised(frame):
+    """Raw topics store suppressed values as gaps or zeros, so their sums are too low."""
+    spec, = build_new_topic_specs("100m", names=[FAMILY])
+    total = spec.child_row_total_col+"_adj"
+    if total not in frame:
+        raise ValueError(f"{FAMILY} is not harmonised: no column {total}")
+    gap = (frame[spec.child_cat_cols].sum(axis=1, skipna=False)-frame[total]).abs()
+    if not gap.le(.01+.001*frame[total]).all():
+        raise ValueError(f"{FAMILY} is not harmonised: categories miss {total}")
+
+
+def harmonised_families():
+    """Fit the family topic from 10 km over 1 km to 100 m, which fills suppressed values."""
+    top, middle, fine = (frame.fillna(0) for frame in raw_levels(
+        pd.read_parquet(TARGET / "cells.parquet"), pd.read_parquet(TARGET / "parents.parquet")))
+    for source, child, key, level in ((top, middle, TOP, "1km"), (middle, fine, PARENT, "100m")):
+        specs = build_new_topic_specs(level, names=[FAMILY])
+        if level == "1km":
+            for spec in specs:
+                source[spec.parent_cat_cols] = source[spec.parent_cat_cols].astype(float)
+            normalize_parent_categories_for_specs(source, specs=specs, child_level=level, verbose=False)
+        ids = dict(parent_id_col=key, child_parent_id_col=key)
+        for spec in apply_adj_for_all_topics(source, child, specs=specs, verbose=False, **ids):
+            fitted = downscale_topic(source, child, spec=spec, rake_max_iter=1000, **ids)
+            child[spec.child_cat_cols] = fitted[spec.child_cat_cols]
+    return fine
+
+
 def family_targets(cells):
     """Separate indicators for core families with at least one minor."""
     suffix = "_mind_1Kind_unter18_Typ_der_Kernfamilie_nach_Kindern_100m-Gitter"
     fields = [["Vater", "Mutter"], ["Ehep", "EingetrLP", "NichtehelLG"]]
-    data = pd.read_parquet(TARGET / "cells.parquet", columns=["GITTER_ID_100m"]
-                           + [k+suffix for group in fields for k in group])
-    data = data.set_index("GITTER_ID_100m", verify_integrity=True).loc[cells]
+    data = harmonised_families()
+    check_harmonised(data)
+    data = data.set_index(CELL, verify_integrity=True).loc[cells, [k+suffix for group in fields for k in group]]
     if not np.isfinite(data).all().all() or (data < 0).any().any():
         raise ValueError("Missing or negative family totals")
     return pd.DataFrame({name: data[[k+suffix for k in group]].sum(axis=1)
@@ -105,7 +140,7 @@ def execute(host, seeds, reuse):
             if list(counts.columns) != ["single", "multiple", "no_adult"] or (counts < 0).any().any():
                 raise ValueError("Invalid family aggregate")
             counts.to_parquet(OUT / (name+".parquet"))
-        meta.update(seconds=time.perf_counter()-start, digests=digests)
+        meta.update(seconds=time.perf_counter()-start, digests=digests, family_targets="harmonised")
         (OUT / ("run-"+"-".join(map(str, seeds))+".json")).write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(meta["folder"], meta["library"], round(meta["seconds"], 2), flush=True)
     print(pd.DataFrame(meta["runs"])[["seed", "source", "arm", "coverage", "person_coverage",
@@ -175,6 +210,10 @@ def evaluate():
         raise ValueError("Incomplete paired comparison")
     goal, _, _, ref, _, extra = inputs(1234, False)
     families = family_targets(goal.index)
+    current = meta.get("family_targets") == "harmonised"
+    if not current:
+        print("Family was optimised towards the old unharmonised targets and has to be rerun; "
+              "the scores below use the harmonised targets", flush=True)
     modes = ["walk", "bike", "transit", "motor"]
     # TU Dresden SrV 2023, city comparison v3, Table 14(a), Braunschweig, all trips.
     official = [28.9, 26.4, 8.8, 35.9]
@@ -215,9 +254,10 @@ def evaluate():
         if arm == "Family":
             before = pd.read_parquet(OUT / f"{seed}_{source}_Repeat.parquet")
             delta = err.sum(axis=1)-(before[families.columns]-families).abs().sum(axis=1)
-            if delta.max() > 1.e-7:
+            if current and delta.max() > 1.e-7:
                 raise ValueError("Local family regression")
             data.loc[key, "improved_cells"] = int((delta < -1.e-7).sum())
+            data.loc[key, "worse_cells"] = int((delta > 1.e-7).sum())
     data.to_csv(OUT / "paired.csv")
     report = data.groupby(["source", "arm"]).mean(numeric_only=True)
     report.to_csv(OUT / "mean.csv")

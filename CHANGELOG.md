@@ -13,6 +13,15 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+### Corrections (2026-12-23)
+
+- **Family targets of variant O:** the Braunschweig pilot read the raw 100 m family topic, in
+  which suppressed values were stored as 0, so the targets were about 8 % too low.
+  `tools/variant_o_pilot.py` now harmonises the topic from 10 km over 1 km to 100 m and stops
+  if a topic is not harmonised. The stored results are rescored: the gain of the Family arm
+  over Repeat is 5.7 (MiD) and 7.1 (SynPop) percentage points instead of 9.2 and 11.0, and
+  about 160 cells per start get worse. The Family arm itself still has to be rerun.
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**
