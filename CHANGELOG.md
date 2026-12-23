@@ -84,13 +84,26 @@ Dates are the date the run was validated or the version was released.
 - `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
 - Existing files keep the old values until `tenure` runs again (`--from extend --force`).
 
+### Vacant dwellings change
+
+- Squares and cells without a published vacancy rate no longer get the rate of the area around them
+  (`[harmonize] vacancy_gaps_from_households`, default `true`;
+  [docs/DATA.md](docs/DATA.md#vacancy-columns-when-derived_vacancy--true)). They have no vacant dwelling where as
+  many households as dwellings are published, otherwise a small fixed number.
+- Germany: cells with a rate keep 93 % of their published vacant dwellings, before 73 %. A cell without a
+  rate from 50 dwellings holds 0.5 on average, before 1.6. The total falls from 1.91 M to 1.81 M, as
+  the published 10 km rates say.
+- Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
+  `vacancy_gaps_from_households = false` reproduces the former values exactly.
+- Existing files keep the old values until `vacancy` runs again (`--from extend --force`).
+
 ### Output files name the settings they were fitted with
 
-- The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types` and
-  `owner_quote_dash_as_zero` in their parquet metadata
+- The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types`,
+  `owner_quote_dash_as_zero` and `vacancy_gaps_from_households` in their parquet metadata
   ([docs/DATA.md](docs/DATA.md#settings-stored-in-the-output-files)). A run whose config differs from
   the files it would build on or check is refused before it starts. Files from before this change count as
-  the former fit, so they need all three switches `false` or a new `extend` run.
+  the former fit, so they need all four switches `false` or a new `extend` run.
 - Values, columns and row groups are unchanged, but the hash of the output files is not: compare
   them with older files by content.
 

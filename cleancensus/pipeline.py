@@ -550,11 +550,17 @@ def _tenure_fit(cfg: Config) -> dict:
     return tenure_fit(cfg)
 
 
+def _vacancy_fit(cfg: Config) -> dict:
+    from cleancensus.vacancy import vacancy_fit
+    return vacancy_fit(cfg)
+
+
 # stage -> the output files that carry its settings, and these settings as the config asks for them
 _FITTED_OUTPUTS: dict[str, tuple[Callable[[Config], list[Path]], Callable[[Config], dict]]] = {
     "extend_1km": (lambda cfg: [cfg.out_1], _extend_fit),
     "extend_100m": (lambda cfg: [_final_100m_path(cfg)], _extend_fit),
     "tenure": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_tenure else [], _tenure_fit),
+    "vacancy": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_vacancy else [], _vacancy_fit),
 }
 
 

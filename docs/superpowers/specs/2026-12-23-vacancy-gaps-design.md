@@ -70,3 +70,22 @@ Es gewinnt die Fassung mit dem Gewicht wie heute, außer 0,999 ist bei Grenze 3 
 
 Bekannt war beim Festlegen: alle Zahlen oben, der Regelvergleich auf beiden Hälften und erste Anpassungen mit anderen Regeln auf der
 ersten Hälfte. Mit der hier festgelegten Regel ist noch keine Anpassung gerechnet.
+
+## Ergebnis: Gewicht wie heute, höchstens 0,999
+
+Nachgerechnet für ganz Deutschland auf der bisherigen Zelldatei, noch nicht mit der fertigen Stufe:
+
+| | heute | neu, Gewicht wie heute | neu, 0,999 |
+|---|---:|---:|---:|
+| Zellen mit Quote behalten, % ihrer veröffentlichten leeren Wohnungen | 73,2 | 93,2 | 94,8 |
+| mittlere Abweichung je Zelle mit Quote, Wohnungen | 1,28 | 0,47 | 0,44 |
+| bewohnte Wohnungen gegen Haushalte, Zellen mit Quote | 12,32 | 10,73 | 10,83 |
+| dasselbe in Zellen ohne Quote | 3,50 | 3,55 | 3,57 |
+| leere Wohnungen in Deutschland (10-km-Quoten: 1.813.000) | 1.909.000 | 1.812.000 | 1.812.000 |
+| größte Abweichung eines Quadrats, Wohnungen | 6,0 | 6,0 | 6,0 |
+
+Die Grenzen 2 bis 4 sind gehalten. Grenze 1 ist so nicht erfüllt: Einzelne Quadrate weichen um bis zu 6 Wohnungen ab, in allen
+drei Fassungen gleich. Vermutlich fehlen dort schon in der Eingabe Wohnungen, denn die Zellen ergeben bis zu 10 Wohnungen weniger oder
+mehr als ihr Quadrat. In Zellen ohne Quote wird der Vergleich mit den Haushalten um 1,3 % schlechter.
+
+Offen: Abnahme mit der fertigen Stufe auf der Region (Schalter aus = gleiche Ausgabe) und die Ursache der 6 Wohnungen.

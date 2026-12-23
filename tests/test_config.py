@@ -484,6 +484,15 @@ def test_owner_quote_dash_as_zero_default_on_and_switch(tmp_path):
     assert cfg.owner_quote_dash_as_zero is False
 
 
+def test_vacancy_gaps_from_households_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).vacancy_gaps_from_households is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        vacancy_gaps_from_households = false
+    """))
+    assert cfg.vacancy_gaps_from_households is False
+
+
 def test_consistency_report_default_on_and_switch(tmp_path):
     assert load_config(_write(tmp_path, "")).consistency_report is True
     cfg = load_config(_write(tmp_path, """

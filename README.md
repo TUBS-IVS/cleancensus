@@ -496,7 +496,8 @@ publication on a data archive (e.g. Zenodo) is planned. To reproduce from scratc
 **Suppression:** `fillna(0)` is applied to all frames — a zero in a category column is
 indistinguishable from a disclosure-suppressed zero. For the `Eigentuemerquote` the `tenure` stage
 tells a published dash (no owner) from a cell without a value, see
-[docs/METHOD.md](docs/METHOD.md#quote-semantics).
+[docs/METHOD.md](docs/METHOD.md#quote-semantics). Cells without a `Leerstandsquote` hold almost no vacant
+dwelling, see [docs/DATA.md](docs/DATA.md#vacancy-columns-when-derived_vacancy--true).
 
 ### Outputs
 

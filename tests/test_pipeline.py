@@ -14,6 +14,7 @@ from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, plan, run_pipeline
 from cleancensus.stages import extend_fit, read_fit, write_frame
 from cleancensus.tenure import tenure_fit
+from cleancensus.vacancy import vacancy_fit
 
 
 def _cfg(tmp_path, body=""):
@@ -171,7 +172,7 @@ def run(monkeypatch):
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
 
     def add_columns(name, cfg):
-        own = tenure_fit(cfg) if name == "tenure" else {}
+        own = {"tenure": tenure_fit, "vacancy": vacancy_fit}[name](cfg)
         for path in _files("extend_1km", cfg) + _files("extend_100m", cfg):
             put(path, pd.read_parquet(path).assign(**{ADDS[name]: 1}), {**read_fit(path), **own})
             if run.fail_between_files:
@@ -634,22 +635,24 @@ def test_outputs_with_the_settings_of_the_config_are_accepted(tmp_path, wanted, 
 @pytest.mark.parametrize("subset", [False, True])
 @pytest.mark.parametrize("old_level", ["1km", "100m"])
 @pytest.mark.parametrize("in_file, wanted", [(False, True), (None, True), (True, False)])
-def test_tenure_columns_of_the_other_reading_are_refused(tmp_path, in_file, wanted, old_level, subset):
-    """One of the two files comes from a run that read the dashes in the owner quote the other way."""
-    settings = {**NEW, "derived_tenure": True, "owner_quote_dash_as_zero": wanted}
+@pytest.mark.parametrize("stage, setting", [("tenure", "owner_quote_dash_as_zero"),
+                                            ("vacancy", "vacancy_gaps_from_households")])
+def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, in_file, wanted, old_level, subset):
+    """One of the two files comes from a run in which the stage used its other rule for cells without a quote."""
+    settings = {**NEW, f"derived_{stage}": True, setting: wanted}
     cfg = _output_config(tmp_path, settings, subset=subset)
     path = {}
     for level in ("1km", "100m"):
         value = in_file if level == old_level else wanted
-        fit = NEW if value is None else {**NEW, "owner_quote_dash_as_zero": value}
-        path[level] = _put_output(cfg, level, fit, ADDS["tenure"])
+        fit = NEW if value is None else {**NEW, setting: value}
+        path[level] = _put_output(cfg, level, fit, ADDS[stage])
     for options in ({}, {"from_stage": "sanity"}):
         message = _refusal(cfg, **options)
         assert str(path[old_level]) in message and "--from extend --force" in message
-        assert f"owner_quote_dash_as_zero is {str(not wanted).lower()} in the file" in message
+        assert f"{setting} is {str(not wanted).lower()} in the file" in message
         assert "two_level_topics" not in message
     plan(cfg, force=True, from_stage="extend")
-    plan(dataclasses.replace(cfg, derived_tenure=False))  # nobody asks for these columns
+    plan(dataclasses.replace(cfg, **{f"derived_{stage}": False}))  # nobody asks for these columns
 
 
 def test_files_without_tenure_columns_yet_are_accepted(tmp_path):
