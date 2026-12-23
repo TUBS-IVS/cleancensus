@@ -185,8 +185,8 @@ the 16 stages of Figure 3.
 
 This version corrects several errors of earlier files. For the three values in the upper part of Figure 5, a published value is
 available for comparison. The three errors in the lower part were determined separately. For buildings and dwellings, the
-publication was simulated for a given stock of buildings around Braunschweig. The number of children was compared with the
-official table of the municipalities in Lower Saxony.
+publication was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to
+it. The number of children was compared with the official table of the municipalities in Lower Saxony.
 
 - **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
   their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
@@ -302,9 +302,11 @@ A national run with all 14 additional topics took 14.7 min on average (three run
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
 15 December 2026, i.e. before the corrections of this version.
 
-The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on a Linux server on
-23 December 2026. Each run took 44 min, and its largest process used 49 GB, both without and with denoising. The two measurements
-are not comparable, since the computers differ. In addition, about 1.5 GB of raw data are downloaded once.
+The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on 23 December 2026 on a
+virtual Linux server with 64 cores, which ran other programs at the same time. Each run took 44 min, and its largest process used
+49 GB, both without and with denoising. The two measurements are therefore not comparable.
+
+About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 
 By default, the stages use all available processor cores except two. `CLEANCENSUS_MAX_WORKERS=N` sets the number of worker
 processes per stage. Since several stages can run at the same time, the total number can be higher. The results do not depend on
@@ -323,8 +325,8 @@ The files are written to `data/outputs/` and carry the version tag of the config
 
 | File | Content |
 |---|---|
-| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m |
-| `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km |
+| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m (8.9 GB for `v6_midctrl`) |
+| `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km (0.4 GB) |
 | `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
 | `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
 | `run_manifest_<tag>.json` | Configuration, version, run times and file sizes |
