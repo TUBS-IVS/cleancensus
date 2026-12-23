@@ -4,7 +4,9 @@ Each fake stage records ``<name>.start`` / ``<name>.end`` (wall time and PID) in
 ``cfg.dir`` and can sleep, fail (optionally with a message of ``big`` extra bytes), exit
 without reporting (``exit``: exit code), return a value, wait at a two-party barrier
 for a partner stage (which only succeeds if both stages really run at the same time), or
-stay open until a later stage has started, at most some seconds (``hold``: stage, seconds).
+stay open until a later stage has been launched, at most some seconds (``hold``: stage, seconds).
+``record_launches`` notes the moment at which the scheduler launches a stage process
+(``<name>.launch``): the process itself can take many seconds to start on a busy machine.
 """
 from __future__ import annotations
 
@@ -41,7 +43,7 @@ def fake_stage(name: str, cfg: FakeCfg):
     if "hold" in beh:
         later, seconds = beh["hold"]
         deadline = time.time() + seconds
-        while not (d / f"{later}.start").exists() and time.time() < deadline:
+        while not any((d / f"{later}.{kind}").exists() for kind in ("launch", "start")) and time.time() < deadline:
             time.sleep(0.02)
     if "sleep" in beh:
         time.sleep(beh["sleep"])
@@ -51,6 +53,14 @@ def fake_stage(name: str, cfg: FakeCfg):
         raise ValueError(f"{name} failed on purpose" + "x" * beh.get("big", 0))
     (d / f"{name}.end").write_text(f"{time.time()!r} {os.getpid()}")
     return beh.get("result")
+
+
+def record_launches(start_stage_process):
+    """``pipeline._start_stage_process`` that writes ``<name>.launch`` first, in the parent."""
+    def launch(name, run, cfg):
+        (Path(cfg.dir) / f"{name}.launch").write_text(f"{time.time()!r} {os.getpid()}")
+        return start_stage_process(name, run, cfg)
+    return launch
 
 
 def make_registry(spec):
@@ -68,7 +78,7 @@ def make_registry(spec):
 
 
 def record(cfg: FakeCfg, name: str, kind: str):
-    """(time, pid) of a stage's start/end, or None if it never got there."""
+    """(time, pid) of a stage's launch/start/end, or None if it never got there."""
     p = Path(cfg.dir) / f"{name}.{kind}"
     if not p.exists():
         return None

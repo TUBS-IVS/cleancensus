@@ -14,7 +14,7 @@ from multiprocessing import Pipe
 import pytest
 
 import cleancensus.pipeline as pl
-from tests._fake_stages import FakeCfg, fake_stage, make_registry, record
+from tests._fake_stages import FakeCfg, fake_stage, make_registry, record, record_launches
 
 
 def _run(tmp_path, spec, behaviour, **kw):
@@ -30,15 +30,18 @@ ORDER_SPEC = [("R", ()), ("A", ("R",)), ("B", ("R",)), ("C", ("A",)), ("D", ("B"
 def scenario_order(tmp_path, hold=1.0) -> list[str]:
     """Every stage starts only after all of its dependencies have ended.
 
-    A stays open for ``hold`` seconds, or until C, which depends on it, has started."""
-    cfg, _ = _run(tmp_path, ORDER_SPEC, {"A": {"hold": ("C", hold)}, "B": {"sleep": 0.2}})
+    A stays open for ``hold`` seconds, or until C, which depends on it, has been launched. What
+    counts is the launch by the scheduler, not when the new process gets going."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pl, "_start_stage_process", record_launches(pl._start_stage_process))
+        cfg, _ = _run(tmp_path, ORDER_SPEC, {"A": {"hold": ("C", hold)}, "B": {"sleep": 0.2}})
     anc = pl._ancestors(make_registry(ORDER_SPEC))
     bad = []
     for name, _deps in ORDER_SPEC:
-        start = record(cfg, name, "start")
-        if start is None:
+        if record(cfg, name, "start") is None:
             bad.append(f"{name} never ran")
             continue
+        start = record(cfg, name, "launch") or record(cfg, name, "start")  # no launch: ran in-process
         for dep in anc[name]:
             end = record(cfg, dep, "end")
             if end is None or start[0] < end[0]:
