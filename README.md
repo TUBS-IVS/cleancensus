@@ -220,8 +220,8 @@ All corrections except the last one can be switched off individually ([`[harmoni
 
 ## Maps of the output
 
-The following maps were drawn from an earlier run and do not contain the [corrections](#corrected-values) yet. They illustrate the
-content of the files, whereas individual values will change when they are drawn again.
+The following maps are drawn from the national file `v6_midctrl`, i.e. without denoising, and contain the
+[corrections](#corrected-values).
 
 ### Germany in cells of 100 m
 
@@ -229,10 +229,7 @@ content of the files, whereas individual values will change when they are drawn 
 
 <p align="center"><b>Figure 6.</b> Population density and home ownership in Germany.</p>
 
-> [!WARNING]
-> **Known error in the right-hand map:** Home ownership is too high in this map of the earlier run. The former formula left out
-> cells without a published rate and weighted by residents, which results in 56 % instead of 44 % for Germany.
-> `tools/make_hero_figure.py` has been corrected.
+In this file, 44 % of all households own their home.
 
 ### Braunschweig region
 
@@ -253,13 +250,12 @@ content of the files, whereas individual values will change when they are drawn 
 
 <p align="center"><b>Figure 7.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
 
-The outline marks the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the published rates of
-the cells, and cells without a rate remain empty. Other regions are drawn with
+The frame marks the extent of the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the
+published rates of the cells, and cells without a rate remain empty. Other regions are drawn with
 `uv run python tools/make_attribute_gallery.py --window-ars <district key>`.
 
-> [!WARNING]
-> **Known error in the map of the men:** In the earlier run, everybody of an age was counted as female where the municipal table
-> lists nobody of this age. Therefore, the share of men is too low in some small municipalities.
+The share of men is only a rough estimate in small municipalities
+([deviation from the official table](docs/METHOD.md#age-by-sex-gender-stage)).
 
 ### Germany in squares of 5 km
 
@@ -267,14 +263,10 @@ the cells, and cells without a rate remain empty. Other regions are drawn with
 
 <p align="center"><b>Figure 8.</b> Vacant dwellings and average household size in Germany.</p>
 
-Vacancy is higher in the east of Germany than in the west. The largest households are found in the northwest and in rural
-Bavaria, and the smallest ones in the large cities, on the coast and in the east. Further attributes are selected with
-`--macro-attrs`, as described in the help of `tools/make_attribute_gallery.py`.
-
-> [!WARNING]
-> **Known error in the left-hand map:** Vacancy is too low in this map of the earlier run, and the regional contrast is
-> distorted. The former formula counted missing vacancy rates as 0, which results in 3.1 % instead of 4.3 % for Germany.
-> `tools/make_attribute_gallery.py` has been corrected.
+In this file, 4.3 % of all dwellings are vacant. Vacancy is higher in the east of Germany (6.2 % including Berlin) than in the west
+(3.8 %). The largest households are found in the northwest and in rural Bavaria, and the smallest ones in the large cities, on the
+coast and in the east. Further attributes are selected with `--macro-attrs`, as described in the help of
+`tools/make_attribute_gallery.py`.
 
 ## Quick start
 

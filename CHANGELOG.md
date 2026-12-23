@@ -287,11 +287,11 @@ switches of the next sections restore the former fit of their own tables, not a 
   stage. The old formula dropped cells with a suppressed rate and weighted by residents (56 %
   nationally instead of 44 %). The tool reads the harmonized output (`--parquet`) and no longer
   multiplies percentages by 100 when it saves a large file again. The image in the README is
-  not redrawn yet.
+  drawn again from the national file `v6_midctrl`.
 - **National vacancy map:** `tools/make_attribute_gallery.py --macro` now uses the dwelling
   counts of the vacancy stage and stops if the file has none. The old formula counted suppressed
   rates as 0 (3.1 % nationally instead of 4.3 %). `--parquet` selects the output file. The
-  images are not redrawn yet.
+  images are drawn again from the national file `v6_midctrl`.
 - **Equivalence gate:** `tools/equivalence_zgb.py` now fails when values are missing in only one
   file, when a reference column is absent or no longer numeric, when there is nothing to compare,
   and when the 100 m IDs differ by row. Before, these cases ended with PASS. The documented flag
