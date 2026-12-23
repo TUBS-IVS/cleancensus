@@ -57,20 +57,29 @@ def test_only_the_fit_key_tells_a_file_from_a_plain_one(tmp_path):
 def test_both_extend_stages_store_their_settings(tmp_path, switch):
     run_extend(tmp_path / "x", switch)
     cfg = load_config(tmp_path / "x/c.toml")
-    expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true"}
-    assert stages.extend_fit(cfg) == stages.read_fit(cfg.out_1) == stages.read_fit(cfg.out_100) == expected
+    # null: the fit of prepared ages is not known
+    expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true", "fine_age_groups": None}
+    for level, path in (("1km", cfg.out_1), ("100m", cfg.out_100)):
+        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == expected
 
 
-@pytest.mark.parametrize("fine", ["true", "false"])
-def test_the_switch_of_the_ages_is_stored_only_if_the_ages_are_computed(tmp_path, fine):
-    def fit(ages):
-        return stages.extend_fit(_cfg(
-            tmp_path, f"[harmonize]\nfine_age_groups = {fine}\n[stages]\nages = {ages}\n"))
-
-    assert "fine_age_groups" not in fit("false")
-    assert fit("true") == {**fit("false"), "fine_age_groups": fine == "true"}
+@pytest.mark.parametrize("fine", [True, False])
+def test_the_switch_of_the_ages_is_stored_if_the_ages_come_from_work_files(tmp_path, fine):
+    """Also if the stage ``ages`` itself is off and its files are cached."""
+    run_extend(tmp_path / "x", "true")
+    text = (tmp_path / "x/c.toml").read_text(encoding="utf-8")
+    (tmp_path / "x/c.toml").write_text(f"{text}fine_age_groups = {str(fine).lower()}\n[stages]\ntopics8 = true\n"
+                                       "regiostar = true\n", encoding="utf-8")
+    cfg = load_config(tmp_path / "x/c.toml")
+    cfg.work_dir.mkdir()
+    for prepared, work in ((cfg.path_1, cfg.resolved_path_1), (cfg.path_100, cfg.resolved_path_100)):
+        prepared.rename(work)
+    stages.run_stage_a(cfg)
+    stages.run_stage_b(cfg)
+    for path in (cfg.out_1, cfg.out_100):
+        assert stages.read_fit(path)["fine_age_groups"] is fine
 
 
 def test_subset_file_stores_its_settings(tmp_path, monkeypatch):
     cfg, _ = _run_extend(tmp_path, monkeypatch, _frame(CELLS).assign(Kreis=1), SUBSET)
-    assert stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")) == stages.extend_fit(cfg)
+    assert stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")) == stages.extend_fit(cfg, "100m")

@@ -170,7 +170,7 @@ def run(monkeypatch):
             put(path, pd.DataFrame({"made_with": [sorted(noise)], "raw": [sorted(raw)],
                                     "M_AGE_0_9_agg": [1], "RegioStaR2": [1], "GITTER_ID_1km": ["a"],
                                     "AGE_16": [1.0], "AGE_17": [1.0], **dict.fromkeys(fine, 1.0)}),
-                extend_fit(cfg) if name.startswith("extend") else None)
+                extend_fit(cfg, name.split("_")[1]) if name.startswith("extend") else None)
         if name == "denoise":
             (cfg.work_dir / "09_denoise_model.npz").write_text(str(cfg.denoise.noise_sd))
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
@@ -411,21 +411,27 @@ def test_national_and_subset_output_of_a_tag_keep_their_own_report(tmp_path, run
 # --- cached country-of-birth files of the other fit ------------------------------------------
 
 def _put_births(cfg, level, *, two_level, foreign=20.0, name=None):
-    """A topics8 work file as the two-step or the former fit leaves it: 100 persons per cell."""
+    """A topics8 work file as the two-step or the former fit leaves it: 100 persons per cell.
+
+    All tables hold the same ages, also the 1 km age table they belong to.
+    """
     spec = next(s for s in build_topic_specs_for_level(level) if s.name == "Geburtsland")
     values = [100 - foreign, foreign] + [foreign / 4] * 4
     if not two_level:
         values = [v * 100 / (100 + foreign) for v in values]  # all six add up to the persons
     frame = pd.DataFrame([values] * 3, columns=spec.child_cat_cols, dtype="float32")
     frame[spec.child_row_total_col + "_adj"] = 100.0
+    ages = pd.DataFrame({"GITTER_ID_1km": ["a", "b", "c"], "AGE_16": 1.0, "AGE_17": 1.0})
+    frame[ages.columns] = ages
     cfg.work_dir.mkdir(parents=True, exist_ok=True)
+    ages.to_parquet(cfg.work_dir / names.work("ages", "1km"))
     path = cfg.work_dir / (name or names.work("topics8", level))
     frame.to_parquet(path)
     return path
 
 
 def _birth_config(tmp_path, two_level, *, topics8=True, extra=""):
-    """Without the fine age groups: the tables of ``_put_births`` hold no ages."""
+    """Without the fine age groups: the 1 km tables of ``_put_births`` do not have them."""
     return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = false\ntwo_level_topics = {str(two_level).lower()}\n"
                           f"[stages]\ntopics8 = {str(topics8).lower()}\naggs = true\n{extra}\n")
 

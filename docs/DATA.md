@@ -245,9 +245,9 @@ fail by design.
 
 The 1 km and 100 m output files (also `_SUBSET`) carry the parquet metadata key `cleancensus_fit`: a JSON object
 with the settings that change their values: `two_level_topics` and `full_weight_dwelling_types` from the extend
-stages, `owner_quote_dash_as_zero` from `tenure`, `vacancy_gaps_from_households` from `vacancy`. With the stage
-`ages` on, the extend stages also store `fine_age_groups`; a run on prepared inputs leaves it out, because it does
-not know how their ages were fitted. A file without
+stages, `owner_quote_dash_as_zero` from `tenure`, `vacancy_gaps_from_households` from `vacancy`. The extend
+stages also store `fine_age_groups`. It is `null` if the ages come from a prepared input, because nobody knows how
+those were fitted; a run that takes the ages from its work files does not accept such an output file. A file without
 the key or without one of the settings holds the former fit (`false`). Before a run starts, the
 settings of every output file it does not write again are compared with the config; if they differ, the run is
 refused, also when only `sanity` would run. Read them with `cleancensus.stages.read_fit(path)`.

@@ -2,7 +2,6 @@
 them and of the fit without them are never mixed."""
 from __future__ import annotations
 
-import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -280,17 +279,68 @@ def test_old_file_names_and_padded_ids(tmp_path, suffix):
     assert f"df1_with_single_years.{suffix}" in _refusal(cfg)
 
 
+def _put_outputs(cfg):
+    """Finished output files of a run with this config."""
+    cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
+    for path, level in ((cfg.out_1, "1km"), (cfg.out_100, "100m")):
+        write_frame(pd.DataFrame({"x": [1.0]}), path, extend_fit(cfg, level))
+
+
+PREPARED = [s for s in PRODUCER_STAGES if s != "extend"]  # off in a run on prepared inputs
+
+
 @pytest.mark.parametrize("fine", [True, False])
 def test_runs_on_prepared_inputs_are_not_checked(tmp_path, fine):
     """Neither old work files nor finished outputs: the switch says nothing about these ages."""
-    cfg = _config(tmp_path, fine, off=[s for s in PRODUCER_STAGES if s != "extend"])
+    cfg = _config(tmp_path, fine, off=PREPARED)
     _put(cfg, TABLES, not fine)
     assert _actions(cfg)["extend_100m"] == "run"
-    assert "fine_age_groups" not in extend_fit(cfg)
-    cfg.outputs_dir.mkdir(parents=True)
-    for path in (cfg.out_1, cfg.out_100):
-        write_frame(pd.DataFrame({"x": [1.0]}), path, {**extend_fit(cfg), "fine_age_groups": not fine})
-    assert _actions(cfg)["extend_100m"] == "skip-cached"
+    _put_outputs(_config(tmp_path, not fine))
+    assert _actions(_config(tmp_path, fine, off=PREPARED))["extend_100m"] == "skip-cached"
+
+
+@pytest.mark.parametrize("fine", [True, False])
+def test_output_of_prepared_inputs_does_not_pass_for_either_fit(tmp_path, fine):
+    """Nobody knows how its ages were fitted. A missing entry would stand for a fit without the groups."""
+    prepared = _config(tmp_path, off=PREPARED)
+    assert extend_fit(prepared, "1km")["fine_age_groups"] is extend_fit(prepared, "100m")["fine_age_groups"] is None
+    _put_outputs(prepared)
+    plan(prepared)
+    cfg = _config(tmp_path, fine)
+    _put(cfg, TABLES, fine)
+    message = _refusal(cfg)
+    assert str(cfg.out_1) in message and "--from extend --force" in message
+    assert "fine_age_groups is null in the file" in message and "keep" not in message
+    # the subset run shares the 1 km file
+    subset = _config(tmp_path, fine, extra='[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n')
+    cfg.out_1.unlink()
+    message = _refusal(subset)
+    assert "another version_tag, or start with --force" in message and "keep" not in message
+
+
+@pytest.mark.parametrize("fine", [True, False])
+def test_output_made_from_cached_ages_names_their_fit(tmp_path, fine):
+    cached = _config(tmp_path, fine, off=("merge", "totals", "ages"))
+    _put(cached, TABLES, fine)
+    assert _actions(cached)["extend_100m"] == "run"
+    for level in ("1km", "100m"):
+        assert extend_fit(cached, level)["fine_age_groups"] is fine
+    _put_outputs(cached)
+    for off in (("merge", "totals", "ages"), ()):
+        assert _actions(_config(tmp_path, fine, off=off))["extend_100m"] == "skip-cached"
+        assert str(cached.out_1) in _refusal(_config(tmp_path, not fine, off=off))
+
+
+@pytest.mark.parametrize("fine", [True, False])
+@pytest.mark.parametrize("off", [(), ("merge",)])
+def test_merged_tables_are_only_checked_if_the_ages_are_computed(tmp_path, fine, off):
+    without_ages = [s for s in PRODUCER_STAGES if s not in ("merge", "totals", "extend")]
+    cfg = _config(tmp_path, fine, off=[*without_ages, *off])
+    _put(cfg, ("merge", "totals"), not fine)
+    _path(cfg, "totals", "1km").unlink()
+    assert _actions(cfg)["totals"] == "run"
+    message = _refusal(_config(tmp_path, fine, off=off))
+    assert str(_path(cfg, "merge", "10km")) in message and "--from merge --force" in message
 
 
 def test_old_table_of_a_stage_that_is_off_is_refused_if_a_running_stage_reads_it(tmp_path):
@@ -301,6 +351,9 @@ def test_old_table_of_a_stage_that_is_off_is_refused_if_a_running_stage_reads_it
     message = _refusal(cfg)
     assert "with ages = true in [stages] and --from ages --force" in message
     plan(_config(tmp_path, off=("merge", "totals")), force=True, from_stage="ages")
+    # the hint starts where the other fit starts
+    _put(cfg, ("merge", "totals"), False)
+    assert "with merge = true, totals = true, ages = true in [stages] and --from merge --force" in _refusal(cfg)
     # nothing reads the merged tables
     _put(cfg, ("ages_1km", "ages_100m"), True)
     _put(cfg, ("merge", "totals"), False)
@@ -315,10 +368,10 @@ def test_nothing_is_checked_if_nothing_is_built_on_the_tables(tmp_path):
 
 def test_finished_output_of_the_other_fit_is_refused(tmp_path):
     cfg = _config(tmp_path)
-    assert extend_fit(cfg)["fine_age_groups"] is True
+    assert extend_fit(cfg, "1km")["fine_age_groups"] is extend_fit(cfg, "100m")["fine_age_groups"] is True
     _put(cfg, TABLES, True)
     cfg.outputs_dir.mkdir(parents=True)
-    before = {k: v for k, v in extend_fit(cfg).items() if k != "fine_age_groups"}  # a file from before the switch
+    before = {k: v for k, v in extend_fit(cfg, "1km").items() if k != "fine_age_groups"}  # a file from before the switch
     for path in (cfg.out_1, cfg.out_100):
         write_frame(pd.DataFrame({"x": [1.0]}), path, before)
     for options in ({}, {"from_stage": "sanity"}):
@@ -338,13 +391,22 @@ def test_subset_run_checks_the_national_cells_that_aggs_reads(tmp_path):
     assert str(_path(cfg, "topics8_100m", "100m")) in message and 'mode = "national"' in message
 
 
-def test_unreadable_table_is_named_and_one_without_ages_is_not_judged(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+@pytest.mark.parametrize("fine", [True, False])
+@pytest.mark.parametrize("column", ["AGE_16", "AGE_17", "GITTER_ID_1km"])
+@pytest.mark.parametrize("stage, level, start", [("ages_1km", "1km", "ages"), ("aggs", "100m", "aggs")])
+def test_age_table_whose_fit_cannot_be_told_is_refused(tmp_path, fine, column, stage, level, start):
+    cfg = _config(tmp_path, fine)
+    _put(cfg, TABLES, fine)
+    path = _path(cfg, stage, level)
+    pd.read_parquet(path).drop(columns=column).to_parquet(path, index=False)
+    message = _refusal(cfg)
+    assert str(path) in message and f"no column {column}" in message and f"--from {start} --force" in message
+    assert "fine_age_groups =" not in message
+
+
+def test_unreadable_table_is_named(tmp_path):
     cfg = _config(tmp_path)
     _put(cfg, TABLES, True)
     path = _path(cfg, "aggs", "100m")
-    pd.read_parquet(path).drop(columns="AGE_16").to_parquet(path, index=False)
-    plan(cfg)
-    assert path.name in caplog.text and "not checked" in caplog.text
     path.write_text("not a parquet file")
     assert "cannot read" in _refusal(cfg, from_stage="extend") and path.name in _refusal(cfg, from_stage="extend")

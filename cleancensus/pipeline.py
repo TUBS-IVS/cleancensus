@@ -495,13 +495,16 @@ def _switch_on(stages, actions: dict[str, str]) -> str:
 
 
 def _first_old_table(cfg: Config, actions: dict[str, str], source: dict[str, str | None],
-                     is_old: Callable[[str], object]) -> tuple[str, str] | None:
+                     is_old: Callable[[str], object], skip: tuple[str, ...] = ()) -> tuple[str, str] | None:
     """The first stage whose cached work file is of the other fit and in use, and how to repeat it.
 
     ``source``: the stages whose work files carry the values, in registry order, and the stage each
-    one takes them from, also when that stage is switched off.
+    one takes them from, also when that stage is switched off. The files of the stages in ``skip`` do
+    not matter in this run; they only count for where to start again.
     """
     for stage in source:
+        if stage in skip:
+            continue
         action = actions.get(stage)
         if action == "skip-cached":
             used = any(a == "run" and name != "sanity" and stage in _ANCESTORS.get(name, ())
@@ -554,6 +557,7 @@ def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
 _AGE_SOURCE = {"merge": None, "totals": "merge", "ages_1km": "totals", "ages_100m": "ages_1km",
                "gemeinde": "ages_100m", "gender": "gemeinde", "topics8_1km": "ages_1km",
                "topics8_100m": "gender", "aggs": "topics8_100m", "regiostar": "aggs"}
+_TEENS = ["GITTER_ID_1km", "AGE_16", "AGE_17"]  # what the check of the 100 m tables reads
 _MAX_MOVED = 0.01  # rounding moves nobody, the other fit about 9 % of the 16- and 17-year-olds
 
 
@@ -568,17 +572,13 @@ def _columns_of(path: Path) -> list[str]:
 
 
 def _teens_per_square(path: Path):
-    """Persons of 16 and 17 years per 1 km square, None if the table has no such columns."""
+    """Persons of 16 and 17 years per 1 km square."""
     import pandas as pd
 
     from cleancensus.stages import load_frame
 
-    columns = ["GITTER_ID_1km", "AGE_16", "AGE_17"]
-    if not set(columns) <= set(_columns_of(path)):
-        log.warning("%s has no complete columns %s, its fit is not checked", path, ", ".join(columns))
-        return None
     with _naming(path):
-        table = pd.read_parquet(path, columns=columns) if path.suffix == ".parquet" else load_frame(path)
+        table = pd.read_parquet(path, columns=_TEENS) if path.suffix == ".parquet" else load_frame(path)
     persons = table.groupby("GITTER_ID_1km")[["AGE_16", "AGE_17"]].sum().sum(axis=1)
     return persons.groupby(persons.index.astype(str).str.strip()).sum()
 
@@ -606,22 +606,32 @@ def _check_age_fit(cfg: Config, actions: dict[str, str]) -> None:
     def teens(path: Path):
         return _teens_per_square(path)
 
+    def without_ages(path: Path) -> tuple[Path, str, bool] | None:
+        missing = [c for c in _TEENS if c not in _columns_of(path)]
+        return (path, f"has no column {', '.join(missing)}, so nobody can tell how its ages were fitted",
+                False) if missing else None
+
     @cache
     def mismatch(stage: str) -> tuple[Path, str, bool] | None:
         """The table that is not of the wanted fit, the reason, and whether the other value of the switch fits it."""
         levels = _LEVELS_WRITTEN.get(stage, ("100m",))
         if levels != ("100m",):
             for level, path in zip(levels, _outputs(stage, cfg)):
-                found = level != "100m" and path.exists() and fine_age_mismatch(
-                    _columns_of(path), level, cfg.fine_age_groups)
+                if level == "100m" or not path.exists():
+                    continue
+                found = fine_age_mismatch(_columns_of(path), level, cfg.fine_age_groups)
                 if found:
                     return path, *found
+                if (stage, level) == ("ages_1km", "1km") and (unclear := without_ages(path)):
+                    return unclear
             return None
 
         path, = _outputs(stage, cfg)
         squares = names.resolve(cfg.work_dir, names.work("ages", "1km"))
-        if not path.exists() or teens(path) is None:
+        if not path.exists():
             return None
+        if unclear := without_ages(path):
+            return unclear
         if actions.get("ages_1km") == "run":
             return path, f"is cached, but the 1 km ages it belongs to ({squares}) are to be computed in this run", False
         if not squares.exists():
@@ -629,13 +639,15 @@ def _check_age_fit(cfg: Config, actions: dict[str, str]) -> None:
         coarse = mismatch("ages_1km")
         if coarse:
             return path, f"belongs to {coarse[0]}, which {coarse[1]}", coarse[2]
-        moved = 0.0 if teens(squares) is None else _moved_teens(teens(path), teens(squares))
+        moved = _moved_teens(teens(path), teens(squares))
         if moved > _MAX_MOVED:
             return path, (f"holds other ages than {squares}: {100 * moved:.1f} % of the 16- and 17-year-olds "
                           f"live in another square"), True
         return None
 
-    found = _first_old_table(cfg, actions, _AGE_SOURCE, mismatch)
+    # Without the stage ages nothing is fitted to the published classes of these tables.
+    skip = ("merge", "totals") if actions.get("ages_1km") == "skip-disabled" else ()
+    found = _first_old_table(cfg, actions, _AGE_SOURCE, mismatch, skip)
     if found:
         stage, repeat = found
         path, reason, other_fit = mismatch(stage)
@@ -646,9 +658,9 @@ def _check_age_fit(cfg: Config, actions: dict[str, str]) -> None:
                          f"Compute them again {repeat}{keep}")
 
 
-def _extend_fit(cfg: Config) -> dict:
+def _extend_fit(cfg: Config, level: str) -> dict:
     from cleancensus.stages import extend_fit
-    return extend_fit(cfg)
+    return extend_fit(cfg, level)
 
 
 def _tenure_fit(cfg: Config) -> dict:
@@ -663,8 +675,8 @@ def _vacancy_fit(cfg: Config) -> dict:
 
 # stage -> the output files that carry its settings, and these settings as the config asks for them
 _FITTED_OUTPUTS: dict[str, tuple[Callable[[Config], list[Path]], Callable[[Config], dict]]] = {
-    "extend_1km": (lambda cfg: [cfg.out_1], _extend_fit),
-    "extend_100m": (lambda cfg: [_final_100m_path(cfg)], _extend_fit),
+    "extend_1km": (lambda cfg: [cfg.out_1], lambda cfg: _extend_fit(cfg, "1km")),
+    "extend_100m": (lambda cfg: [_final_100m_path(cfg)], lambda cfg: _extend_fit(cfg, "100m")),
     "tenure": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_tenure else [], _tenure_fit),
     "vacancy": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_vacancy else [], _vacancy_fit),
 }
@@ -688,16 +700,20 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False)
     from cleancensus.stages import read_fit
 
     def differing(path: Path, wanted: dict) -> dict[str, str]:
+        """The stored settings that the config does not ask for. It asks for nothing where it has None."""
         with _naming(path):
             stored = read_fit(path)
-        return {k: json.dumps(stored.get(k, False)) for k, v in wanted.items() if stored.get(k, False) != v}
+        return {k: json.dumps(stored.get(k, False)) for k, v in wanted.items()
+                if v is not None and stored.get(k, False) != v}
 
     def both_sides(differ: dict[str, str], wanted: dict) -> str:
         return ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
                          for k, v in differ.items())
 
-    def keep(differ: dict[str, str]) -> str:
-        return "[harmonize] " + ", ".join(f"{k} = {v}" for k, v in differ.items())
+    def keep(differ: dict[str, str], text: str) -> str:
+        """The way out by the config, or nothing if the file does not say what to set (null)."""
+        settings = ", ".join(f"{k} = {v}" for k, v in differ.items())
+        return "" if "null" in differ.values() else f"{text} [harmonize] {settings}"
 
     for stage, (files, settings) in _FITTED_OUTPUTS.items():
         if stage not in actions:
@@ -709,7 +725,7 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False)
                 if differ:
                     raise ValueError(
                         f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
-                        f"{_switch_on(['extend_1km'], actions)}--from extend --force, or keep it with {keep(differ)}")
+                        f"{_switch_on(['extend_1km'], actions)}--from extend --force{keep(differ, ', or keep it with')}")
         elif stage in _WRITE_SHARED_1KM:
             other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)
@@ -722,8 +738,9 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False)
                       f"settings: {both_sides(differ, wanted)}")
             if not force:
                 raise ValueError(
-                    f"{reason}. This run would change the 1 km file under it. Use another version_tag, keep the "
-                    f"settings with {keep(differ)}, or start with --force and compute {path.name} again afterwards")
+                    f"{reason}. This run would change the 1 km file under it. Use another version_tag"
+                    f"{keep(differ, ', keep the settings with')}, or start with --force and compute {path.name} "
+                    f"again afterwards")
             log.warning(f"{reason}. This run changes the 1 km file: compute {path.name} again afterwards")
 
 

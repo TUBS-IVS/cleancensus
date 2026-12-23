@@ -32,20 +32,22 @@ log = get_logger("extend")
 FIT_KEY = b"cleancensus_fit"
 
 
-def extend_fit(cfg) -> dict:
-    """The settings that change the values of the extend stages, as stored in the output files.
+def extend_fit(cfg, level: str) -> dict:
+    """The settings that change the values of an extend stage, as stored in its output file ("1km" or "100m").
 
-    With the stage ``ages`` off the ages come from prepared inputs, and the config does not know
-    how those were fitted. Then ``fine_age_groups`` is left out.
+    ``fine_age_groups`` is the switch if the ages come from a work file, also from a cached one:
+    ``plan`` lets no file of the other fit through. In a prepared input nobody knows how they were
+    fitted. Then it is None, because a missing entry stands for the former fit.
     """
-    fit = {"two_level_topics": cfg.two_level_topics,
-           "full_weight_dwelling_types": cfg.full_weight_dwelling_types}
-    return fit | ({"fine_age_groups": cfg.fine_age_groups} if cfg.stages.get("ages", False) else {})
+    from_work_files = cfg.stages.get("topics8" if level == "1km" else "regiostar", False)
+    return {"two_level_topics": cfg.two_level_topics,
+            "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
+            "fine_age_groups": cfg.fine_age_groups if from_work_files else None}
 
 
 def read_fit(path) -> dict:
     """The settings stored in an output file. A setting that is missing stands for the former fit
-    (``false``): the file was written before the setting existed."""
+    (``false``): the file was written before the setting existed. None: the fit is not known."""
     return json.loads((pq.read_schema(path).metadata or {}).get(FIT_KEY, b"{}"))
 
 
@@ -202,7 +204,7 @@ def run_stage_a(cfg) -> None:
             df1[c] = res[c].values.astype(np.float32)
 
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
-    write_frame(df1, cfg.out_1, extend_fit(cfg))
+    write_frame(df1, cfg.out_1, extend_fit(cfg, "1km"))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
 
@@ -326,7 +328,7 @@ def run_stage_b(cfg) -> None:
     if parents is not None:
         # Subset mode: write the SUBSET frame directly (no streaming)
         out = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
-        write_frame(df100_min, out, extend_fit(cfg))
+        write_frame(df100_min, out, extend_fit(cfg, "100m"))
         log.info(f"subset frame written to {out} (no streaming on subset runs)")
         return
 
@@ -345,7 +347,7 @@ def run_stage_b(cfg) -> None:
         pa.field(c, pa.bool_() if c == UNPUBLISHED else pa.float32())
         for c in new_cols if c not in keep_cols
     ]
-    full_schema = pa.schema(base_fields + extra_fields, metadata=fit_metadata(extend_fit(cfg)))
+    full_schema = pa.schema(base_fields + extra_fields, metadata=fit_metadata(extend_fit(cfg, "100m")))
 
     writer, pos, batch_size = None, 0, 1_000_000
     scanner = dataset.scanner(columns=keep_cols, batch_size=batch_size)
