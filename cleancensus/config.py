@@ -186,7 +186,7 @@ class Config:
 
     @property
     def destatis_raw_dir(self) -> Path:
-        """Directory containing the 6 Destatis CSV ZIPs (copied from Downloads).
+        """Directory containing the 23 Destatis CSV ZIPs (fetched by tools/download_raw_data.sh).
         Set by [data].destatis_raw_dir; defaults to data/raw/destatis (sibling of
         inputs_dir, gitignored).
         Create it and populate it before enabling the merge stage.

@@ -10,10 +10,10 @@ equal numbers none, more dwellings than households a fixed small number, fewer a
 ([harmonize] vacancy_gaps_from_households; docs/DATA.md, "Vacancy columns").
 
 Universe note: Zensus 2022 defines Leerstandsquote on dwellings in buildings
-with residential space (universe B, ~42.5M). The anchor used here is universe A
+with residential space (universe B, ~43.1M). The anchor used here is universe A
 (Wohnungen nach Zahl der Raeume, ~41.8M). Difference is ~3%; occupied+vacant
 sum to universe A by construction. Official Zensus 2022 vacancy is 4.3% of
-universe B; expected plausible range anchored to universe A is [3.5%, 5.5%].
+universe B; the check accepts 3% to 6% of universe A.
 
 In the new pipeline, vacancy extends the SAME version files (cfg.out_1 / cfg.out_100)
 rather than writing separate outputs.

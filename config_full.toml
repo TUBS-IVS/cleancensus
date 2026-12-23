@@ -16,8 +16,8 @@ version_tag = "v3_full"
 [harmonize]
 topics = "all"           # all 14 catalog topics (tiers 1+2+3)
 derived_tenure  = true   # owner/renter households from Eigentuemerquote
-derived_vacancy = true   # occupied/vacant dwellings from Leerstandsquote
-                         # (universe A anchor, ~3% below the official B rate)
+derived_vacancy = true   # occupied/vacant dwellings from Leerstandsquote,
+                         # for the 41.8 million dwellings of the rooms table
 
 [scope]
 mode = "national"
