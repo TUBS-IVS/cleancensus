@@ -260,16 +260,17 @@ def check_genesis() -> bool:
 
     # (c) Each region occupies 4 columns: Anzahl, flag, %, flag. _build_geo_schema
     #     only pairs a value with its flag when the flag column's sub-header is
-    #     blank or "e". Some exports repeat "Anzahl"/"%" on the flag column, which
-    #     makes the parser treat the flag as a SECOND value; it then overwrites the
-    #     real number with 0.0 and every count silently becomes zero.
+    #     blank or "e". Some exports repeat "Anzahl"/"%" on the flag column. If the
+    #     region name (two lines above) is repeated there, too, the parser treats the
+    #     flag as a SECOND value; it then overwrites the real number with 0.0 and every
+    #     count silently becomes zero. Columns without a region name are skipped.
     for i, line in enumerate(lines[:40]):
         cells = [c.strip().lower() for c in line.split(";")]
         if cells.count("anzahl") >= 3:
-            rest = cells[2:]
+            regions = [c.strip() for c in lines[i - 2].split(";")] if i >= 2 else []
             if any(
-                rest[g] == "anzahl" and rest[g + 1] == "anzahl"
-                for g in range(0, len(rest) - 1, 4)
+                cells[g] == "anzahl" and cells[g + 1] == "anzahl" and any(regions[g + 1:g + 2])
+                for g in range(2, len(cells) - 1, 4)
             ):
                 bad("flag columns are labelled 'Anzahl' in the value sub-header")
                 print(f"        {DIM}The parser will read each quality flag as a second value")
