@@ -14,14 +14,17 @@ import pandas as pd
 import pytest
 
 from cleancensus import ages_stage, names, stages, topics8
-from cleancensus.config import DenoiseConfig
+from cleancensus.config import PRODUCER_STAGES, DenoiseConfig, load_config
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import apply_denoised, run_denoise
 from cleancensus.harmonization import BLEND_OWN, BLEND_STD, TrustBlend, build_topic_specs_for_level
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
+from cleancensus.stages import read_fit
 from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
                                 RENT_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
+from cleancensus.vacancy import (DWG_1, DWG_ADJ_1, HH_1, OCC_1, OCC_100, QUOTE_1 as VACANCY_1,
+                                 QUOTE_100 as VACANCY_100, VAC_1, VAC_100, run_vacancy)
 from tests._bitwise import assert_bitwise_equal
 from tests._synthetic_census import (FIVE_CLASS_COLUMNS, FINE_AGE_COLUMNS_1KM, SIZE_COLUMNS, TEN_YEAR_COLUMNS,
                                      make_census)
@@ -336,6 +339,54 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
         different = squares_off.index[squares_off[c] != squares_on[c]]
         assert set(different) == (changed if c in (OWN_1, RENT_1) else set()), c
     assert {c for c in cells_off if not cells_on[c].equals(cells_off[c])} == {HH_TOTAL_ADJ, OWN_100, RENT_100}
+
+
+def test_tenure_and_vacancy_at_their_defaults_on_denoised_tables(small_pipeline, tmp_path, monkeypatch):
+    """Tenure divides the denoised households, vacancy compares the published numbers. Both meet their squares."""
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    (tmp_path / "c.toml").write_text(
+        '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t_dn"\n[denoise]\nenabled = true\n'
+        '[harmonize]\nderived_tenure = true\nderived_vacancy = true\n[stages]\n'
+        + "".join(f"{s} = true\n" for s in PRODUCER_STAGES), encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    assert cfg.owner_quote_dash_as_zero and cfg.vacancy_gaps_from_households
+    cfg.outputs_dir.mkdir()
+    off, on = (small_pipeline.tables(d)["extend"] for d in (None, ON))
+    number = np.arange(len(on))
+    cells = on[["GITTER_ID_100m", "GITTER_ID_1km", "is_orphan", *COUNT_COLS]].copy()
+    # Published: in every second cell as many dwellings as households, in the others three more.
+    cells[DWG_100] = cells[HH_TOTAL] + 3 * (number % 2)
+    # The owner quote is a number, a dash or not listed, a vacancy rate stands in every fourth cell.
+    cells[QUOTE_100] = np.where(number % 3 == 0, 50.0, 0.0)
+    cells[VACANCY_100] = np.where(number % 4 == 3, 5.0, 0.0)
+    squares = small_pipeline.parents[[DWG_ADJ_1, HH_TOTAL_ADJ.replace("_100m-", "_1km-")]].reset_index()
+    published = cells.groupby("GITTER_ID_1km")[[DWG_100, HH_TOTAL]].sum().loc[squares["GITTER_ID_1km"]]
+    squares[[DWG_1, HH_1]] = published.to_numpy()
+    with_rate = np.arange(len(squares)) % 2 == 0
+    squares = squares.assign(GITTER_ID_10km="T", **{
+        QUOTE_1: np.where(np.arange(len(squares)) == 1, 0.0, 30.0), VACANCY_1: np.where(with_rate, 4.0, 0.0)})
+    dashes = {"100m": cells["GITTER_ID_100m"][number % 3 == 1], "1km": squares["GITTER_ID_1km"][1:2]}
+    monkeypatch.setattr("cleancensus.tenure.dash_cells", lambda cfg, level, feature: pd.Index(dashes[level]))
+    squares.to_parquet(cfg.out_1, index=False)
+    cells.to_parquet(cfg.out_100, index=False)
+    run_tenure(cfg)
+    run_vacancy(cfg)
+    out, out_1 = pd.read_parquet(cfg.out_100), pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km")
+    assert read_fit(cfg.out_100) == {"owner_quote_dash_as_zero": True, "vacancy_gaps_from_households": True}
+
+    assert_close(out[OWN_100] + out[RENT_100], on[HH_TOTAL_ADJ], abs=1e-3)
+    assert (on[HH_TOTAL_ADJ] - off[HH_TOTAL_ADJ]).abs().max() > 1
+    assert_close(out[OCC_100] + out[VAC_100], on[DWG_ADJ_100], abs=1e-3)
+    sums = out.groupby("GITTER_ID_1km")[[OWN_100, RENT_100, OCC_100, VAC_100]].sum()
+    assert_close(sums.to_numpy(), out_1.loc[sums.index, [OWN_1, RENT_1, OCC_1, VAC_1]].to_numpy(), abs=1e-2)
+
+    # A cell without a rate and with equal published numbers holds next to nothing, although its adjusted numbers
+    # differ. Small cells follow their square in part, so they are left out.
+    large = (out[DWG_ADJ_100] >= 10) & (out[VACANCY_100] == 0)
+    equal, more = (large & (number % 2 == rest) for rest in (0, 1))
+    assert (out[HH_TOTAL_ADJ] - out[DWG_ADJ_100])[equal].abs().min() > 1e-3
+    assert equal.sum() >= 5 and more.sum() >= 5
+    assert out.loc[equal, VAC_100].max() < 0.1 < out.loc[more, VAC_100].min()
 
 
 def test_raw_household_totals_stay_raw(small_pipeline):
