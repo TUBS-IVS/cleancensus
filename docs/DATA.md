@@ -281,15 +281,16 @@ published counts show where (`[harmonize] vacancy_gaps_from_households`, default
 | Published counts of the square or cell | Vacant dwellings before the fit to the square |
 |---|---|
 | as many households as dwellings | 0 |
-| dwellings and households differ | 0.8 in a 100 m cell, 0.5 in a 1 km square |
+| more dwellings than households | 0.9 in a 100 m cell, 0.6 in a 1 km square |
+| fewer dwellings than households | 0.4 in a 100 m cell, 0.35 in a 1 km square |
 
 A square holds at least the vacant dwellings that its own cells publish.
 
-The census counts one household per occupied dwelling, and its noise apparently shifts equal counts alike. Both
+The census counts one household per occupied dwelling, and its noise apparently shifts equal counts alike. The
 values are estimates from the published rates one level up. Dwellings without a household need not be
 vacant (second and holiday homes), so the difference itself is not used. `false` gives these cells the rate of
 their square, as earlier versions did: cells with a rate then keep only 81 % of their published vacant
-dwellings instead of 93 %. Evidence, test and limits:
+dwellings instead of 94 %. Evidence, test and limits:
 [design](superpowers/specs/2026-12-23-vacancy-gaps-design.md).
 
 ### Gemeinde-level control outputs (`--gemeinde-controls`)

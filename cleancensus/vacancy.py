@@ -5,7 +5,8 @@ topic from the Leerstandsquote ratio, anchored to the harmonized dwelling totals
 Port of the tenure.py architecture, adapted for vacancy.
 
 Cells without a published rate are not gaps: nearly all of them have no vacant dwelling or so few that
-the census set the number to zero. How many dwellings equal how many households tells which is which
+the census set the number to zero. The published numbers of dwellings and households tell which is which:
+equal numbers none, more dwellings than households a fixed small number, fewer a smaller one
 ([harmonize] vacancy_gaps_from_households; docs/DATA.md, "Vacancy columns").
 
 Universe note: Zensus 2022 defines Leerstandsquote on dwellings in buildings
@@ -60,18 +61,21 @@ SPEC = TopicSpec(
 # can still take some where the square has more than its other cells hold.
 SPEC_GAPS = replace(SPEC, blend=replace(BLEND_STD, w_max=0.999))
 
-# Vacant dwellings of a square or a cell without a published rate whose numbers of dwellings and households
-# differ. Fitted to the published rates one level up; numbers and checks:
+# Vacant dwellings of a square or a cell without a published rate: with more dwellings than households, with
+# fewer. Fitted to the published rates one level up; numbers and checks:
 # docs/superpowers/specs/2026-12-23-vacancy-gaps-design.md
-HIDDEN_1, HIDDEN_100 = 0.5, 0.8
+HIDDEN_1, HIDDEN_100 = (0.6, 0.35), (0.9, 0.4)
 
 
-def _hidden(published: pd.Series, households: pd.Series, dwellings: pd.Series, value: float) -> pd.Series:
-    """Vacant dwellings of rows without a rate: 0 where the published dwellings equal the households, else ``value``.
+def _hidden(published: pd.Series, households: pd.Series, dwellings: pd.Series,
+            values: tuple[float, float]) -> pd.Series:
+    """Vacant dwellings of rows without a rate: 0 where the published dwellings equal the households,
+    ``values[0]`` where there are more of them, ``values[1]`` where there are fewer.
 
     ``dwellings`` are the harmonized dwellings; no row gets more vacant ones than it has."""
     counts = [pd.to_numeric(c, errors="coerce").fillna(0.0).to_numpy() for c in (published, households)]
-    return dwellings.clip(upper=value).where(counts[0] != counts[1], 0.0)
+    value = np.select([counts[0] > counts[1], counts[0] < counts[1]], values, 0.0)
+    return dwellings.clip(upper=pd.Series(value, index=dwellings.index))
 
 
 def _vacant_by_square(cells: pd.DataFrame) -> pd.Series:

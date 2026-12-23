@@ -48,6 +48,7 @@ Auf Quadraten ohne Quote gilt dasselbe, geprüft an den 10-km-Quoten: bisher 0,3
 - Zelle mit Quote: unverändert ihre Quote.
 - Zelle ohne Quote: 0 leere Wohnungen, wenn Wohnungen und Haushalte gleich sind, sonst 0,8. Quadrat ohne Quote: 0 oder 0,5.
   Die Werte sind auf der ersten Hälfte geschätzt (0,796 und 0,525) und gerundet.
+  Inzwischen gelten zwei Werte, siehe „Nachtrag: zwei Werte" am Ende.
 - Ein Quadrat ohne Quote hat mindestens die leeren Wohnungen, die seine Zellen veröffentlichen. Nachgetragen nach der Prüfung: In
   631 Quadraten veröffentlichen die Zellen zusammen 2.040 leere Wohnungen, die so erhalten bleiben.
 - Verglichen werden die veröffentlichten Zahlen (`Insgesamt_…` ohne `_adj`), nicht die angepassten.
@@ -90,3 +91,31 @@ davor. Schalter an: Nur die vier Spalten zu bewohnten und leeren Wohnungen ände
 Alle vier Grenzen sind gehalten. In Zellen ohne Quote wird der Vergleich mit den Haushalten um 0,5 % schlechter, über alle Zellen um
 1 % besser. Die zweite Fassung lag in einer Nachrechnung bei Grenze 3 hinten (10,83 gegen 10,73). 243 leere Wohnungen stehen in
 Quadraten, zu denen es keine 100-m-Zelle mit Wohnungen gibt. Sie fehlen dort in der 100-m-Tabelle, wie bisher.
+
+## Nachtrag: zwei Werte
+
+Ein einziger Wert für alle Zellen mit Wohnungen ≠ Haushalte gibt den Zellen zu viel, in denen weniger Wohnungen als Haushalte
+stehen. In der fertigen Datei hatten diese 227.102 Zellen 151.700 leere Wohnungen, je Zelle 0,67. Die Quadrate sagen 0,41, wenn 1 oder 2
+Wohnungen fehlen, 0,19 bei 3 bis 10 und 0 ab 11.
+
+Deshalb gelten jetzt zwei Werte. Bei gleichen Zahlen bleibt es bei 0:
+
+| Zelle oder Quadrat ohne Quote | 100 m | 1 km |
+|---|---:|---:|
+| mehr Wohnungen als Haushalte | 0,9 | 0,6 |
+| weniger Wohnungen als Haushalte | 0,4 | 0,35 |
+
+Geschätzt an der einen Hälfte der Quadrate, geprüft an der anderen: Der gewichtete Fehler je Quadrat fällt von 2,576 auf 2,546 (100 m)
+und von 6,411 auf 6,361 (1 km).
+
+Fertige Stufe `vacancy`, ganz Deutschland:
+
+| | ein Wert | zwei Werte |
+|---|---:|---:|
+| leere Wohnungen in Deutschland | 1.813.973 | 1.814.310 |
+| Zellen mit Quote behalten, % ihrer veröffentlichten leeren Wohnungen | 93,3 | 94,3 |
+| bewohnte Wohnungen gegen Haushalte, mittlerer quadratischer Fehler, Zellen bis 49 Haushalte, alle | 4,39 | 4,17 |
+| dasselbe in Zellen mit Quote | 10,57 | 10,59 |
+| dasselbe in Zellen ohne Quote | 3,83 | 3,58 |
+
+73.974 leere Wohnungen wechseln die Zelle. Jedes Quadrat wird getroffen.

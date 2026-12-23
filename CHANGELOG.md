@@ -133,11 +133,10 @@ These fixes change output values. Files of earlier runs still have the errors.
 - Squares and cells without a published vacancy rate no longer get the rate of the area around them
   (`[harmonize] vacancy_gaps_from_households`, default `true`;
   [docs/DATA.md](docs/DATA.md#vacancy-columns-when-derived_vacancy--true)). They have no vacant dwelling where as
-  many households as dwellings are published, otherwise a small fixed number. A square holds at least what
-  its own cells publish.
-- Germany: cells with a rate keep 93 % of their published vacant dwellings, before 81 %. A cell without a
-  rate from 50 dwellings holds 0.5 on average, before 1.3. The total falls from 1.91 M to 1.81 M, as
-  the published 10 km rates say.
+  many households as dwellings are published, a small fixed number where there are more dwellings and a
+  smaller one where there are fewer. A square holds at least what its own cells publish.
+- Germany: cells with a rate keep 94 % of their published vacant dwellings, before 81 %. The
+  total falls from 1.91 M to 1.81 M, as the published 10 km rates say.
 - Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
   `vacancy_gaps_from_households = false` reproduces the former values exactly.
 - Existing files keep the old values until `vacancy` runs again (`--from extend --force`).

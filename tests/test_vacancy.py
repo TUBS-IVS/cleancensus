@@ -131,15 +131,17 @@ def test_output_dtype_float32():
 
 def test_square_without_a_rate_follows_dwellings_and_households():
     squares = pd.DataFrame({
-        "GITTER_ID_10km": "T", QUOTE_1: [10.0, 0.0, 0.0, 0.0, 0.0], DWG_ADJ_1: [100.0, 50.4, 50.4, 0.3, 0.0],
-        DWG_1: [100.0, 50.0, 50.0, 0.0, 0.0], HH_1: [80.0, 50.0, 48.0, 5.0, 3.0],
-        "GITTER_ID_1km": ["rate", "equal", "differs", "few", "empty"]})
+        "GITTER_ID_10km": "T", QUOTE_1: [10.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        DWG_ADJ_1: [100.0, 50.4, 50.4, 50.4, 0.3, 0.0],
+        DWG_1: [100.0, 50.0, 50.0, 50.0, 0.0, 0.0], HH_1: [80.0, 50.0, 48.0, 52.0, 5.0, 3.0],
+        "GITTER_ID_1km": ["rate", "equal", "more", "fewer", "few", "empty"]})
     out = build_parent_vacancy(squares.copy(), pd.Series(dtype=float))
-    # Its rate; as many households as dwellings; two fewer; never more than there are; no dwelling at all.
-    np.testing.assert_allclose(out[VAC_1], [10.0, 0.0, 0.5, 0.3, 0.0], atol=1e-6)
+    # Its rate; as many dwellings as households; two more; two fewer; never more than there are; no dwelling at all.
+    np.testing.assert_allclose(out[VAC_1], [10.0, 0.0, 0.6, 0.35, 0.3, 0.0], atol=1e-6)
     # What the cells publish is the least a square without a rate holds. Its own rate comes first.
-    out = build_parent_vacancy(squares, pd.Series({"rate": 12.0, "equal": 3.0, "differs": 0.2, "few": 4.0}))
-    np.testing.assert_allclose(out[VAC_1], [10.0, 3.0, 0.5, 0.3, 0.0], atol=1e-6)
+    out = build_parent_vacancy(squares, pd.Series(
+        {"rate": 12.0, "equal": 3.0, "more": 0.2, "fewer": 0.5, "few": 4.0}))
+    np.testing.assert_allclose(out[VAC_1], [10.0, 3.0, 0.6, 0.5, 0.3, 0.0], atol=1e-6)
     np.testing.assert_allclose(out[OCC_1] + out[VAC_1], out[DWG_ADJ_1], atol=1e-5)
     assert out[VAC_1].dtype == out[OCC_1].dtype == np.float32
 
@@ -191,7 +193,7 @@ def test_vacant_dwellings_go_where_the_counts_show_them(tmp_path, monkeypatch):
     assert former.loc["block", VAC_100] > 0.8 and former.loc["rate", VAC_100] < 3.2
     assert now.loc["block", VAC_100] < 0.05
     assert now.loc["rate", VAC_100] == pytest.approx(4.0, abs=0.2)
-    assert now.loc["differs", VAC_100] == pytest.approx(0.8, abs=0.2)
+    assert now.loc["differs", VAC_100] == pytest.approx(0.9, abs=0.05)
     # No cell of E shows a vacant dwelling, but the square has two: they are shared out by size.
     np.testing.assert_allclose(now.loc[["e1", "e2"], VAC_100], [1.5, 0.5], atol=1e-2)
     assert now.loc["n1", VAC_100] == squares.loc["N", VAC_1] == 0
@@ -199,6 +201,17 @@ def test_vacant_dwellings_go_where_the_counts_show_them(tmp_path, monkeypatch):
     assert squares.loc["P", VAC_1] == pytest.approx(3.0)
     np.testing.assert_allclose(now.loc[["p1", "p2"], VAC_100], [3.0, 0.0], atol=0.02)
     np.testing.assert_allclose(now[VAC_100] + now[OCC_100], [n for _, n, _, _ in CELLS.values()], atol=1e-3)
+    np.testing.assert_allclose(now[VAC_100].groupby([s for s, *_ in CELLS.values()]).sum(), squares[VAC_1], atol=1e-2)
+
+
+def test_fewer_dwellings_than_households_hide_fewer_vacant_ones(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    monkeypatch.setitem(CELLS, "small", ("A", 40, 42, 0.0))   # 5.72 vacant in the square, 4 + 0.9 + 0.4 in its cells
+    monkeypatch.setitem(CELLS, "n1", ("N", 12, 15, 0.0))
+    now, squares, _ = _run_cells(tmp_path / "on", "national", "true")
+    assert now.loc["small", VAC_100] / now.loc["differs", VAC_100] == pytest.approx(0.4 / 0.9, rel=0.02)
+    assert now.loc["n1", VAC_100] == pytest.approx(0.35, abs=1e-3)
+    assert squares.loc["N", VAC_1] == pytest.approx(0.35)
     np.testing.assert_allclose(now[VAC_100].groupby([s for s, *_ in CELLS.values()]).sum(), squares[VAC_1], atol=1e-2)
 
 
