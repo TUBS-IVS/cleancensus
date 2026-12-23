@@ -104,8 +104,8 @@ with `--dry-run`. To run only some raw stages, set `extend = false`.
 | Flag | Description |
 |---|---|
 | `--dry-run` | Print the resolved execution plan and exit; no I/O |
-| `--force` | Re-run stages even if their outputs already exist (bypass cache). Resuming a broken-off run with denoising: see [`[denoise]`](#denoise) |
-| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete). From there on, stages whose output is missing run; add `--force` to recompute finished ones |
+| `--force` | Re-run stages even if their outputs already exist (bypass cache). If the run breaks off, the next one redoes the stages that were left, also without `--force`: they are listed in `data/work/forced_run.json` until they are done. Stages skipped by `--from` stay on that list |
+| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete). From there on, stages whose output is missing run; add `--force` to recompute finished ones. To recompute `tenure` or `vacancy`, use `--from extend --force`: both add columns to the files of `extend` |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
 | `--fill {none,harmonize}` | Suppressed cells of the Gemeinde tables: keep them empty (`none`, default) or estimate them. Only with `--gemeinde-controls`, otherwise an error |
 
@@ -156,10 +156,8 @@ again. A subset run takes that report from the shared files and skips it with a 
 values. Otherwise `--from` takes the files of the skipped stages as they are, even if they are older than
 the denoised values. The next run without `--from` puts that right.
 
-**Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
-changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
-broke off before that, `--force` is needed again. A stage that breaks off while it writes leaves the
-former file as it was.
+**Interrupted `--force` runs.** They can be resumed without `--force`, also after changed raw data. A stage
+that breaks off while it writes leaves the former file as it was.
 
 A national run needs about 46 GB of main
 memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is

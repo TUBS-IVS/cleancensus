@@ -333,7 +333,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | Field | Type | Content |
 |---|---|---|
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
-| `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
+| `git_sha` | string | Commit of the checkout cleancensus runs from, or `"unknown"` (for example for an installed package) |
 | `config_file` | string | Absolute path to the config TOML |
 | `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |

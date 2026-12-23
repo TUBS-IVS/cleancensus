@@ -52,8 +52,11 @@ These fixes change output values. Files of earlier runs still have the errors.
 
 - **No half-written files:** stage outputs, the conflict report and z22 downloads get their final name
   only when they are complete. An interrupted run can be resumed without deleting files.
+- **Interrupted `--force` runs:** the next run redoes the stages that were left, also without `--force`.
+  Before, it took their old files as finished.
 - **Strict config:** unknown sections and keys and on/off values in quotes are errors. Before, they were
-  ignored or read as `true`. `destatis_raw_dir` and `regionaltabellen_xlsx` now have an effect.
+  ignored or read as `true`. `destatis_raw_dir` and `regionaltabellen_xlsx` now have an effect;
+  a `destatis_raw_dir` that does not exist stops `merge`.
 - **`extend` no longer mixes new and old tables:** with raw stages on, `ages`, `topics8` and `regiostar`
   must be on as well, or `extend = false`; otherwise the run stops before the first stage.
 - **Checks notice missing values:** `sanity` fails if a harmonized total or category is missing and names

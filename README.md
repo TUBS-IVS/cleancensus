@@ -174,7 +174,8 @@ uv run cleancensus --config config_full.toml
 The `merge` stage downloads the 480 z22data Parquet files automatically. See
 [**Getting the data**](#getting-the-data) for all source details, including the manual
 GENESIS export. To run a smaller scope, copy `config_full.toml` and restrict `[harmonize]`
-(for example, `tiers = [1, 2]` as in `config_tier1_2.toml`) or disable stages in `[stages]`.
+(for example, `tiers = [1, 2]` as in `config_tier1_2.toml`). To run only some of the raw stages, disable
+the others in `[stages]` and set `extend = false`.
 
 **Workers.** Parallel stages use available CPU cores minus 2, respecting CPU affinity and
 cgroup CPU quotas. Set `CLEANCENSUS_MAX_WORKERS=N` to limit worker processes on a shared
@@ -297,7 +298,8 @@ and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrentl
 log lines interleave and progress prints as plain lines. Config keys remain `ages`,
 `topics8`, and `extend`, and `--from ages|topics8|extend` starts at the first sub-stage.
 `--from <stage>` skips the stages before it in the table order. From there on, stages whose
-output is missing run; add `--force` to recompute finished ones.
+output is missing run; add `--force` to recompute finished ones (for `tenure` and `vacancy`:
+`--from extend --force`).
 Scripts that call `run_pipeline` directly must place the call inside an
 `if __name__ == "__main__":` block.
 
@@ -362,7 +364,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 |---|---|
 | `--config PATH` | Path to the TOML config (required) |
 | `--dry-run` | Print the resolved plan and exit without writing any files |
-| `--force` | Re-run enabled stages even if their output already exists |
+| `--force` | Re-run enabled stages even if their output already exists. If the run breaks off, the next one redoes what was left, also without `--force` |
 | `--from STAGE` | Skip the stages before this one; from here on, stages whose output is missing run (with `--force`: all of them) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level control parquets; skips all pipeline stages |
 | `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (an error without `--gemeinde-controls`) |
