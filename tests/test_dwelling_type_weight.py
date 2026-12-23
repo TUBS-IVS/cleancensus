@@ -11,7 +11,7 @@ import pytest
 
 from cleancensus import stages
 from cleancensus.config import load_config
-from cleancensus.harmonization import BLEND_STD, TrustBlend
+from cleancensus.harmonization import BLEND_OWN, BLEND_STD, TopicSpec, TrustBlend, downscale_topic
 from cleancensus.plausibility import HH_ADJ, HH_RAW, POP, SIZE_COLS
 from cleancensus.topics import build_new_topic_specs
 
@@ -70,10 +70,25 @@ def test_only_dwellings_by_building_type_get_the_full_weight():
         assert all(s.blend == BLEND_STD for s in former)
         for spec, old in zip(build_new_topic_specs(level, tiers=(1, 2, 3), full_weight_dwelling_types=True), former):
             if spec.name == "Whg_Gebaeudetyp":
-                assert spec.blend == TrustBlend(w_min=1.0)
-                np.testing.assert_array_equal(spec.blend.weights(np.array([0.0, 3.0, 500.0]), 10), 1.0)
+                assert spec.blend == BLEND_OWN
+                np.testing.assert_array_equal(spec.blend.weights(np.array([0.0, 3.0, 5e6]), 10), 0.999)
             else:
                 assert spec == old
+
+
+def test_the_sums_of_the_square_hold_although_every_cell_shows_one_type_only():
+    """With a weight of exactly 1 the raking has nothing to start from and stops short of the sums."""
+    parent = pd.DataFrame({"sq": ["k"], "A": [494.0], "B": [506.0]})
+    cells = pd.DataFrame({"sq": ["k", "k"], "n": [500.0, 500.0], "a": [500.0, 0.0], "b": [0.0, 500.0]})
+
+    def miss(blend):
+        spec = TopicSpec("t", ["A", "B"], ["a", "b"], "n", alpha=0.85, blend=blend)
+        fitted = downscale_topic(parent, cells, parent_id_col="sq", child_parent_id_col="sq", spec=spec,
+                                 **stages.DOWNSCALE_KW)
+        return abs(fitted["a"].sum() - 494)
+
+    assert miss(BLEND_OWN) < 1e-6
+    assert miss(TrustBlend(w_min=1.0)) > 1
 
 
 def test_a_cell_keeps_its_own_types(tmp_path):
@@ -83,9 +98,9 @@ def test_a_cell_keeps_its_own_types(tmp_path):
     one = next(c for c in cells if c.startswith(ONE))
     by_cell = cells.assign(cell=[*CELLS] * 2).set_index("cell")
 
-    assert by_cell.loc["houses", many].max() < 1e-3 and by_cell.loc["flats", one].max() < 1e-3
+    assert by_cell.loc["houses", many].max() < 0.02 and by_cell.loc["flats", one].max() < 0.02
     assert former_cells[many].iloc[0] > 1   # the former fit puts flats into the cell with one-family houses only
-    np.testing.assert_allclose(by_cell.loc["unknown", [one, many]], 2.0, atol=1e-3)   # the mix of the square
+    np.testing.assert_allclose(by_cell.loc["unknown", [one, many]], 2.0, atol=0.02)   # the mix of the square
     assert by_cell.loc["empty", [one, many]].to_numpy().max() == 0
 
     types = [c for c in cells if "_Wohnung_Gebaeudetyp_Groesse_100m" in c and not c.startswith("Insgesamt")]

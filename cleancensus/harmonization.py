@@ -734,6 +734,9 @@ def normalize_parent_categories_for_specs(
 BLEND_STRONG = TrustBlend(w_min=0.50, t_pc=5.0)
 BLEND_STD    = TrustBlend(w_min=0.40, t_pc=5.0)
 BLEND_WEAK   = TrustBlend(w_min=0.30, t_pc=30.0)
+# The cell's own values, whatever its size. The trace of the parent mix keeps every category possible
+# in every cell; with a weight of exactly 1 the raking cannot always meet the parent's sums.
+BLEND_OWN    = TrustBlend(w_min=0.999, t_pc=float("inf"))
 
 def build_topic_specs_for_level(level: str) -> List[TopicSpec]:
     """

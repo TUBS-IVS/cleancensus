@@ -7,7 +7,7 @@ total chain (universes differ; see the plan's Background section).
 Default scope = MID_CONTROLLABLE_DEFAULT: the only topics that are directly
 controllable via MiD household data collected for ALL households
 (haustyp = geocoded building type; HP_ALTER_1..6 = member ages)."""
-from cleancensus.harmonization import TopicSpec, TrustBlend, levelize, BLEND_STD
+from cleancensus.harmonization import TopicSpec, levelize, BLEND_OWN, BLEND_STD
 
 # tier -> list of (name, total_col_10km, [category_cols_10km], alpha)
 RAW_TOPICS = {
@@ -150,8 +150,8 @@ def build_new_topic_specs(level: str, tiers=DEFAULT_TIERS, names=None, *,
 
     level: "1km" (parent 10km) or "100m" (parent 1km).
     names: optional explicit topic-name subset (overrides tiers).
-    full_weight_dwelling_types: the own values of a cell count in full for Whg_Gebaeudetyp
-        instead of being pulled to the mix of the parent square (docs/METHOD.md, section 3).
+    full_weight_dwelling_types: fit Whg_Gebaeudetyp to the own values of a cell instead of
+        pulling small cells to the mix of the parent square (docs/METHOD.md, section 3).
         Matters for the fit only, so only the two extend stages pass it.
     """
     if names is not None:
@@ -178,7 +178,6 @@ def build_new_topic_specs(level: str, tiers=DEFAULT_TIERS, names=None, *,
             specs.append(TopicSpec(
                 name=name, parent_cat_cols=parent_cols, child_cat_cols=child_cols,
                 child_row_total_col=child_total, alpha=alpha,
-                blend=TrustBlend(w_min=1.0) if full_weight_dwelling_types and name == "Whg_Gebaeudetyp"
-                else BLEND_STD,
+                blend=BLEND_OWN if full_weight_dwelling_types and name == "Whg_Gebaeudetyp" else BLEND_STD,
             ))
     return specs
