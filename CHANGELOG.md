@@ -115,8 +115,12 @@ These fixes change output values. Files of earlier runs still have the errors.
 - A dash in the published owner quote is now read as "no owner" (`[harmonize] owner_quote_dash_as_zero`,
   default `true`; [docs/METHOD.md](docs/METHOD.md#quote-semantics)). Before, it counted as a missing value and
   the cell got the quote of its square: rental blocks got owners that the cells around them lost.
-- Germany: 7.3 M households live in cells with a dash. They held 1.33 M owner households, now 0.29 M. In the
-  cells with a published quote the owner share rises from 49.7 % to 52.7 % (published 52.9 %).
+- The quote of a listed cell counts in full, whatever its size. Before, cells below 10 households were pulled
+  towards their square ([docs/METHOD.md](docs/METHOD.md#100-m-downscaling)).
+- Germany: 7.3 M households live in cells with a dash. They held 1.33 M owner households, now 0.11 M. In the
+  cells with a published quote the owner share rises from 49.7 % to 53.3 % (published 52.9 %). Cells below
+  10 households are 2.7 points away from their published quote on average. The cells meet the owners of every
+  square within 0.01 households.
 - A 1 km square with a dash no longer gets the quote of its 10 km group. It holds the owners that its cells
   publish, mostly none. The owner share of Germany falls from 43.9 % to 43.8 %.
 - Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.

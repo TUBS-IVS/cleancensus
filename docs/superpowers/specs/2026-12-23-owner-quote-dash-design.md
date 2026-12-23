@@ -63,6 +63,8 @@ B 6,8 %) und die Schätzung der verdeckten Eigentümer über alle Quadrate (rund
 
 ## Ergebnis: A
 
+Überholt, siehe „Nachtrag: eigene Werte zählen voll" am Ende.
+
 | | heute | A | B | C |
 |---|---:|---:|---:|---:|
 | falscher Wohnstatus, % der Haushalte, W1 / W2 | 9,36 / 8,63 | 6,75 / 6,89 | 6,73 / 6,87 | 6,59 / 6,55 |
@@ -97,3 +99,35 @@ ihrer 10-km-Gruppe bekommen.
 
 Die Leerstandsquote (`vacancy`) hatte denselben Fehler. Sie hat eine [eigene Regel](2026-12-23-vacancy-gaps-design.md), weil leere
 Wohnungen viel seltener sind als Eigentümer und deshalb mehr davon hinter Strichen stecken.
+
+## Nachtrag: eigene Werte zählen voll
+
+Der Test hinter „Ergebnis: A" gab jeder veröffentlichten Zahl ein eigenes Rauschen. In der echten Tabelle ist die Quote das
+Verhältnis zweier ganzer Zahlen, Eigentümer und übrige Haushalte. Jede ist für sich überlagert und nie 1 oder 2. 99,999 % der 988.364
+Quoten passen dazu. Der Test wurde mit diesem Rauschen wiederholt: ein Viertel Deutschlands (662.155 Zellen, 10,3 Mio. Haushalte),
+falscher Wohnstatus in % der Haushalte, vier Annahmen über die verdeckten Zahlen:
+
+| | 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|
+| A: Zellen unter 10 Haushalten zum Quadrat gezogen | 4,25 | 4,17 | 4,20 | 4,13 |
+| **B: eigene Werte voll** | **3,96** | **3,86** | **3,95** | **3,91** |
+| verdeckte Eigentümer nach Zellgröße geschätzt | 4,02 | 3,93 | 3,97 | 3,93 |
+| zweite Tabelle (vermietete Wohnungen) | 3,86 | 3,78 | 3,79 | 3,73 |
+
+Nach den Grenzen oben gewinnt jetzt B: Es ist 5 bis 7 % besser als A, und die zweite Tabelle ist unter den ersten beiden Annahmen
+weniger als 3 % besser als B. `SPEC_DASH` rechnet deshalb mit dem Gewicht 0,999 in jeder Zelle.
+
+**Was B kostet.** Der mittlere quadratische Fehler ist 8 % größer als mit A, und in Strichzellen stehen weniger Eigentümer als in
+Wirklichkeit. Die zweite Tabelle bleibt eine Möglichkeit für später.
+
+Fertige Stufe `tenure`, ganz Deutschland:
+
+| | A | B |
+|---|---:|---:|
+| Eigentümer in Strichzellen | 291.099 | 113.447 |
+| Eigentümeranteil in Zellen mit Zahl, veröffentlicht 52,93 % | 52,72 % | 53,26 % |
+| Eigentümeranteil Deutschland | 43,80 % | 43,80 % |
+| Abstand der Zellen unter 10 Haushalten zu ihrer veröffentlichten Quote, Punkte | 6,46 | 2,70 |
+
+Die größte Abweichung einer Quadratsumme mit B ist 0,008 Haushalte. 659.100 Haushalte bekommen gegenüber A den anderen Wohnstatus,
+526.267 davon in Zellen unter 10 Haushalten.

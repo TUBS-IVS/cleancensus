@@ -536,7 +536,8 @@ The following properties hold for every cell in the produced output (verified by
 5. Owner + renter household counts equal the harmonized household total per cell
 
 Algorithm parameters (fixed, not config-exposed): TrustBlend `w_min = 0.40`, `t_pc = 5.0`
-(dwellings by building type: 0.999 in every cell, switch `full_weight_dwelling_types`);
+(dwellings by building type: 0.999 in every cell, switch `full_weight_dwelling_types`; owners and renters
+at 100 m: the same, switch `owner_quote_dash_as_zero`);
 IPF `inner_passes = 10`, `outer_iters = 2`; ages 10 km: `trust_local = 0.99`,
 `outer_iters = 10`, `inner_passes = 30`; raking tolerance 1e-11.
 

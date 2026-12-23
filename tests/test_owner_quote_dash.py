@@ -15,6 +15,7 @@ import pytest
 
 from cleancensus import z22
 from cleancensus.config import load_config
+from cleancensus.harmonization import BLEND_OWN, BLEND_STD, downscale_topics_parallel
 from cleancensus.stages import read_fit
 from cleancensus.tenure import (
     COUNT_COLS, DWG_ADJ_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1, RENT_100,
@@ -101,9 +102,35 @@ def test_a_dash_is_no_owner_and_an_unlisted_cell_has_no_value(tmp_path, mode):
     assert abs(now.loc["houses", OWN_100] - published) < abs(former.loc["houses", OWN_100] - published)
     # 34.2 owners in the square, 27 in the houses: the rest is where the quote does not say "nobody".
     assert now.loc["unlisted", OWN_100] > 4
-    # Behind the dash of a small cell one or two owners can hide, so it follows its square in part.
-    share = now.loc["small", OWN_100] / 4
-    assert 0 < share < 0.3
+    # A small cell counts like a large one: no owner behind its dash, too.
+    assert now.loc["small", OWN_100] < 0.01
+
+
+@pytest.mark.parametrize("mode", ["national", "subset"])
+def test_the_quote_of_a_small_cell_counts_in_full(tmp_path, monkeypatch, mode):
+    monkeypatch.setitem(CELLS, "small", ("A", 6.0, 50.0))
+    monkeypatch.setitem(SQUARES, "A", 31.25)  # 36.25 owners: 27 + 3 published, 6.25 in the unlisted cell
+    now, squares, _ = _run(tmp_path / "on", mode)
+    former, _, _ = _run(tmp_path / "off", mode, "false")
+    assert now.loc["small", OWN_100] == pytest.approx(3.0, abs=0.01)
+    assert former.loc["small", OWN_100] < 2.8
+    assert now.loc["unlisted", OWN_100] == pytest.approx(6.25, abs=0.02)
+    assert now.loc[["block", "houses", "unlisted", "small"], OWN_100].sum() == pytest.approx(
+        squares.loc["A", OWN_1], abs=1e-2)
+
+
+def test_switched_off_the_former_spec_is_used(tmp_path, monkeypatch):
+    specs = []
+
+    def record(**kwargs):
+        specs.extend(kwargs["specs"])
+        return downscale_topics_parallel(**kwargs)
+    monkeypatch.setattr("cleancensus.tenure.downscale_topics_parallel", record)
+    former, _, _ = _run(tmp_path / "off", switch="false")
+    _run(tmp_path / "on")
+    assert [s.blend for s in specs] == [BLEND_STD, BLEND_OWN]
+    np.testing.assert_allclose(former[OWN_100], [
+        5.6642, 25.7518, 1.8881, 0.8960, 2.0, 3.0, 2.1981, 1.8318, 2.9393, 8.0513], atol=1e-3)
 
 
 def test_cells_and_squares_still_add_up(tmp_path):
