@@ -56,7 +56,7 @@ class Config:
     regiostar_ref: Path | None = field(default=None, compare=False)
     regiostar_sheet: str = field(default="", compare=False)
     # [data] external reference file paths for the gemeinde and gender stages.
-    # Resolution order: (1) config key if set, (2) data/raw/ local copy, (3) T: legacy path.
+    # Resolution order: (1) config key if set, (2) data/raw/ local copy.
     # Both default to None — the stages resolve them via _resolve_vg250 / _resolve_1000a_csv.
     vg250_gpkg_path: Path | None = field(default=None, compare=False)
     gemeinde_age_csv_path: Path | None = field(default=None, compare=False)
@@ -308,7 +308,7 @@ def load_config(path: str | Path) -> Config:
     regiostar_sheet: str = str(data.get("regiostar_sheet", ""))
 
     # External reference file paths for gemeinde and gender stages.
-    # None means the stage will use the data/raw/ local copy or the T: legacy path.
+    # None means the stage will use the data/raw/ local copy.
     vg250_raw = data.get("vg250_gpkg_path", None)
     vg250_gpkg_path: Path | None = (
         (repo_root / vg250_raw).resolve() if vg250_raw is not None else None

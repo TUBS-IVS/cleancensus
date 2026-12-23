@@ -20,9 +20,9 @@ Gemeinden):
     https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027
     -> "Anpassen" -> change geography to "Gemeinden" -> download CSV
 
-Available at:
-    T:\\petre\\UCFL\\Synthetic Population\\Zensus\\additional_data\\1000A-2027_de.csv
-    (cfg.gemeinde_age_csv_path or the T: default above)
+Expected at:
+    data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv
+    (or cfg.gemeinde_age_csv_path)
 
 Inputs
 ------
@@ -62,10 +62,6 @@ F_COLS    = [f"F_AGE_{a}" for a in range(AGE_TOP + 1)]
 
 _12DIG = re.compile(r"^\d{12}$")
 _AGE_RE = re.compile(r"^\s*(\d+)\s+Jahr")
-
-_T_1000A = Path(
-    r"T:\petre\UCFL\Synthetic Population\Zensus\additional_data\1000A-2027_de.csv"
-)
 
 # data/raw local copy — resolved at import time relative to this file's package root
 _LOCAL_1000A = (
@@ -568,27 +564,16 @@ def _resolve_1000a_csv(cfg) -> Path:
     Resolution order:
       1. cfg.gemeinde_age_csv_path  — explicit config key (highest priority)
       2. data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv  — local copy
-      3. T: legacy path  — fallback with a warning
     """
     p = getattr(cfg, "gemeinde_age_csv_path", None)
     if p is not None:
         return Path(p)
     if _LOCAL_1000A.exists():
         return _LOCAL_1000A
-    if _T_1000A.exists():
-        log.warning(
-            "GENESIS CSV local copy not found at %s; "
-            "falling back to T: path %s — consider copying to "
-            "'data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv'",
-            _LOCAL_1000A,
-            _T_1000A,
-        )
-        return _T_1000A
     raise FileNotFoundError(
         "GENESIS 1000A-2027 CSV not found. Expected one of:\n"
         f"  1. cfg.gemeinde_age_csv_path (TOML key [data].gemeinde_age_csv_path)\n"
         f"  2. {_LOCAL_1000A}\n"
-        f"  3. {_T_1000A}\n"
         "Download from: https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027\n"
         "  -> Anpassen -> Gemeinden -> download CSV"
     )
