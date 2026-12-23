@@ -29,7 +29,7 @@ from cleancensus.harmonization import (
     TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
-from cleancensus.stages import DOWNSCALE_KW
+from cleancensus.stages import DOWNSCALE_KW, fit_metadata, read_fit, write_frame
 from cleancensus.vacancy import DWG_ADJ_100
 
 log = get_logger("tenure")
@@ -216,9 +216,9 @@ def run_tenure(cfg) -> None:
             df100[c] = df_src[c].values
 
         df1 = _add_tenure(df1, df100, inside)
-        df1.to_parquet(cfg.out_1, index=False)
+        write_frame(df1, cfg.out_1, read_fit(cfg.out_1))
         log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
-        df100.to_parquet(subset_path, index=False)
+        write_frame(df100, subset_path, read_fit(subset_path))
         log.info(f"wrote subset {subset_path} (+2 cols, {len(df100):,} rows)")
         return
 
@@ -233,7 +233,7 @@ def run_tenure(cfg) -> None:
     df100["is_orphan"] = df100["is_orphan"].astype(bool)
 
     df1 = _add_tenure(df1, df100, _inside_by_square(df100))
-    df1.to_parquet(cfg.out_1, index=False)
+    write_frame(df1, cfg.out_1, read_fit(cfg.out_1))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
     # Stream cfg.out_100 -> tmp file, then atomically replace
@@ -242,7 +242,8 @@ def run_tenure(cfg) -> None:
     keep_cols = list(dataset.schema.names)
     full_schema = pa.schema(
         list(dataset.schema)
-        + [pa.field(OWN_100, pa.float32()), pa.field(RENT_100, pa.float32())]
+        + [pa.field(OWN_100, pa.float32()), pa.field(RENT_100, pa.float32())],
+        metadata=fit_metadata(read_fit(cfg.out_100)),
     )
     writer, pos = None, 0
     scanner = dataset.scanner(columns=keep_cols, batch_size=1_000_000)

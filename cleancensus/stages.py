@@ -5,10 +5,13 @@ Numerics are IDENTICAL to the legacy script.
 """
 from __future__ import annotations
 
+import json
 import sys
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from cleancensus.config import DenoiseConfig
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
@@ -24,6 +27,34 @@ from cleancensus.progress import progress_iter
 from cleancensus.topics import build_new_topic_specs
 
 log = get_logger("extend")
+
+# Metadata key of the output files: the settings their values were fitted with, as JSON.
+FIT_KEY = b"cleancensus_fit"
+
+
+def extend_fit(cfg) -> dict:
+    """The settings that change the values of the extend stages, as stored in the output files."""
+    return {"two_level_topics": cfg.two_level_topics,
+            "full_weight_dwelling_types": cfg.full_weight_dwelling_types}
+
+
+def read_fit(path) -> dict:
+    """The settings stored in an output file. A setting that is missing stands for the former fit
+    (``false``): the file was written before the setting existed."""
+    return json.loads((pq.read_schema(path).metadata or {}).get(FIT_KEY, b"{}"))
+
+
+def fit_metadata(fit: dict) -> dict:
+    """Schema metadata that stores ``fit``. A stage that rewrites a file passes on what
+    ``read_fit`` gives, with its own settings added."""
+    return {FIT_KEY: json.dumps(fit).encode()}
+
+
+def write_frame(df: pd.DataFrame, path, fit: dict) -> None:
+    """``df.to_parquet(path, index=False)`` with the settings of the fit in the metadata."""
+    table = pa.Table.from_pandas(df, preserve_index=False)
+    table = table.replace_schema_metadata({**(table.schema.metadata or {}), **fit_metadata(fit)})
+    pq.write_table(table, path, compression="snappy")
 
 DOWNSCALE_KW = dict(
     inner_passes=10,
@@ -166,7 +197,7 @@ def run_stage_a(cfg) -> None:
             df1[c] = res[c].values.astype(np.float32)
 
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
-    df1.to_parquet(cfg.out_1, index=False)
+    write_frame(df1, cfg.out_1, extend_fit(cfg))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
 
@@ -180,9 +211,7 @@ def run_stage_b(cfg) -> None:
     With [denoise] enabled the IPF uses the denoised household total for every household
     table. The raw totals of the output stay raw.
     """
-    import pyarrow as pa
     import pyarrow.dataset as ds
-    import pyarrow.parquet as pq
 
     specs = build_new_topic_specs(
         "100m", names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types)
@@ -292,7 +321,7 @@ def run_stage_b(cfg) -> None:
     if parents is not None:
         # Subset mode: write the SUBSET frame directly (no streaming)
         out = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
-        df100_min.to_parquet(out, index=False)
+        write_frame(df100_min, out, extend_fit(cfg))
         log.info(f"subset frame written to {out} (no streaming on subset runs)")
         return
 
@@ -311,7 +340,7 @@ def run_stage_b(cfg) -> None:
         pa.field(c, pa.bool_() if c == UNPUBLISHED else pa.float32())
         for c in new_cols if c not in keep_cols
     ]
-    full_schema = pa.schema(base_fields + extra_fields)
+    full_schema = pa.schema(base_fields + extra_fields, metadata=fit_metadata(extend_fit(cfg)))
 
     writer, pos, batch_size = None, 0, 1_000_000
     scanner = dataset.scanner(columns=keep_cols, batch_size=batch_size)

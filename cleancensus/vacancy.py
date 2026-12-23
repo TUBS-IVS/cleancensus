@@ -29,7 +29,7 @@ from cleancensus.harmonization import (
     TopicSpec, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
-from cleancensus.stages import DOWNSCALE_KW
+from cleancensus.stages import DOWNSCALE_KW, fit_metadata, read_fit, write_frame
 
 log = get_logger("vacancy")
 
@@ -95,7 +95,7 @@ def run_vacancy(cfg) -> None:
     df1 = pd.read_parquet(cfg.out_1)
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
     df1 = build_parent_vacancy(df1)
-    df1.to_parquet(cfg.out_1, index=False)
+    write_frame(df1, cfg.out_1, read_fit(cfg.out_1))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
     # --- 100m ---
@@ -153,7 +153,7 @@ def run_vacancy(cfg) -> None:
             dtype_out=np.float32,
             verbose=True,
         )
-        df100.to_parquet(subset_path, index=False)
+        write_frame(df100, subset_path, read_fit(subset_path))
         log.info(f"wrote subset {subset_path} (+2 cols, {len(df100):,} rows)")
         return
 
@@ -210,7 +210,8 @@ def run_vacancy(cfg) -> None:
     keep_cols = list(dataset.schema.names)
     full_schema = pa.schema(
         list(dataset.schema)
-        + [pa.field(OCC_100, pa.float32()), pa.field(VAC_100, pa.float32())]
+        + [pa.field(OCC_100, pa.float32()), pa.field(VAC_100, pa.float32())],
+        metadata=fit_metadata(read_fit(cfg.out_100)),
     )
     writer, pos = None, 0
     scanner = dataset.scanner(columns=keep_cols, batch_size=1_000_000)

@@ -12,9 +12,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleancensus.config import load_config
+from cleancensus.stages import read_fit, write_frame
+from cleancensus.tenure import COUNT_COLS, QUOTE_100 as OWNER_QUOTE_100, run_tenure
 from cleancensus.vacancy import (
     build_parent_vacancy,
+    run_vacancy,
     QUOTE_1,
+    QUOTE_100,
     DWG_ADJ_1,
     OCC_1,
     VAC_1,
@@ -154,3 +159,47 @@ def test_registry_includes_vacancy():
         "topics8_100m", "aggs", "regiostar", "extend_1km", "extend_100m", "tenure", "vacancy",
         "sanity",
     )
+
+
+# ---------------------------------------------------------------------------
+# Settings of the fit in the files
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("mode", ["national", "subset"])
+def test_tenure_and_vacancy_keep_the_settings_of_the_fit(tmp_path, monkeypatch, mode):
+    """Both rewrite the 1 km and the 100 m file; everything but the settings is as without them."""
+    from tests import test_tenure
+
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    settings = {"1km": {"two_level_topics": True, "of": "1km"}, "100m": {"two_level_topics": False, "of": "100m"}}
+    results = {}
+    for name in ("stored", "former"):
+        root = tmp_path / name
+        root.mkdir()
+        (root / "c.toml").write_text(
+            '[data]\ninputs_dir = "in"\noutputs_dir = "out"\n[scope]\n'
+            f'mode = "{mode}"\n' + 'ars_prefixes = ["03101"]\n' * (mode == "subset"), encoding="utf-8")
+        cfg = load_config(root / "c.toml")
+        cfg.inputs_dir.mkdir()
+        cfg.outputs_dir.mkdir()
+        squares = test_tenure._parents().assign(**{QUOTE_1: 5.0, DWG_ADJ_1: [106.0, 42.0, 10.0]})
+        cells = test_tenure._cells().assign(**{QUOTE_100: 4.0})
+        path = cfg.out_100
+        if mode == "subset":
+            cells.to_parquet(cfg.path_100, index=False)
+            path = path.with_name(path.stem + "_SUBSET.parquet")
+            cells = cells[cells["GITTER_ID_1km"] != "C"].drop(columns=[OWNER_QUOTE_100, QUOTE_100, *COUNT_COLS])
+        files = {"1km": cfg.out_1, "100m": path}
+        for level, frame in (("1km", squares), ("100m", cells)):
+            if name == "stored":
+                write_frame(frame, files[level], settings[level])
+            else:
+                frame.to_parquet(files[level], index=False)
+        for run in (run_tenure, run_vacancy):
+            run(cfg)
+            for level, file in files.items():
+                assert read_fit(file) == (settings[level] if name == "stored" else {})
+        results[name] = [pd.read_parquet(f) for f in files.values()]
+    for stored, former in zip(*results.values(), strict=True):
+        assert VAC_1 in stored or "LeerstehendWhg_Leerstand_100m-Gitter" in stored
+        pd.testing.assert_frame_equal(stored, former, check_exact=True)
