@@ -1,0 +1,56 @@
+"""Writes the figures of the README and ``facts.json``, the record of the numbers they show."""
+from __future__ import annotations
+
+import csv
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+from tools.readme_figures import charts, svgkit as kit
+from tools.readme_figures.cards import CARDS, card
+from tools.readme_figures.extract import TABLES
+from tools.readme_figures.hero import hero, numbers
+from tools.readme_figures.pipeline import pipeline
+
+Figure = Callable[[int], tuple[str, dict]]  # width -> (svg, numbers shown)
+
+
+def load(name: str):
+    path = TABLES / name
+    if name.endswith(".csv"):
+        with open(path, encoding="utf-8", newline="") as f:
+            return [tuple(map(int, row)) for row in list(csv.reader(f))[1:]]
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def figures() -> dict[str, Figure]:
+    squares, topics, grid = load("squares.csv"), load("topics.json"), load("grid.json")
+    example, entries = load("example.json"), load("corrections.json")
+    return {
+        "hero": lambda width: hero(squares, width),
+        "numbers": lambda width: numbers(grid, topics, width),
+        "visible": lambda width: charts.visible(topics, width),
+        "square": lambda width: charts.square(example, width),
+        "pipeline": pipeline,
+        "corrections": lambda width: charts.corrections(entries, width),
+        "trust": charts.trust,
+        "noise": charts.noise,
+    }
+
+
+def draw_all(output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+
+    def write(name: str, content: str) -> None:
+        (output / name).write_text(content, encoding="utf-8", newline="\n")
+        print(f"wrote {output / name} ({len(content.encode()) / 1024:.0f} KB)")
+
+    facts = {}
+    for name, draw in figures().items():
+        svg, facts[name] = draw(kit.WIDE)
+        write(f"{name}.svg", svg)
+        write(f"{name}-phone.svg", draw(kit.PHONE)[0])
+    for name in CARDS:
+        write(f"card-{name}.svg", card(name, kit.WIDE))
+        write(f"card-{name}-phone.svg", card(name, kit.PHONE))
+    write("facts.json", json.dumps(facts, indent=1, ensure_ascii=False) + "\n")

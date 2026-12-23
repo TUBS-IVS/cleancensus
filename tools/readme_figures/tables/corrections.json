@@ -1,0 +1,14 @@
+[
+ {"title": "Residents born in Germany", "before": 69.04, "now": 81.15, "published": 81.15, "format": "{:.1f} %",
+  "source": "docs/superpowers/specs/2026-12-22-two-level-origin-design.md"},
+ {"title": "Owner share of the cells with a published rate", "before": 49.7, "now": 52.9, "published": 52.9, "format": "{:.1f} %",
+  "source": "docs/superpowers/specs/2026-12-23-owner-quote-dash-design.md"},
+ {"title": "Vacant dwellings in Germany", "before": 1.909, "now": 1.814, "published": 1.813, "format": "{:.2f} M",
+  "source": "docs/superpowers/specs/2026-12-23-vacancy-gaps-design.md"},
+ {"title": "Buildings in a wrong class, simulated test", "before": 13.58, "now": 4.65, "format": "{:.1f} %",
+  "source": "docs/superpowers/specs/2026-12-23-building-types-from-dwellings-design.md"},
+ {"title": "Dwellings in a wrong class, simulated test", "before": 10.2, "now": 3.3, "format": "{:.1f} %",
+  "source": "docs/superpowers/specs/2026-12-23-own-dwelling-types-design.md"},
+ {"title": "Children under 3 per municipality, error", "before": 5.28, "now": 1.67, "format": "{:.1f} %",
+  "source": "docs/superpowers/specs/2026-12-23-fine-age-groups-design.md"}
+]
