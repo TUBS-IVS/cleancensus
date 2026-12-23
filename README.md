@@ -288,7 +288,8 @@ and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrentl
 `ages_100m` and the 100 m chain. Concurrent stages run in separate `forkserver` processes;
 log lines interleave and progress prints as plain lines. Config keys remain `ages`,
 `topics8`, and `extend`, and `--from ages|topics8|extend` starts at the first sub-stage.
-`--from <stage>` runs that stage and every later stage in the table order, as on `main`.
+`--from <stage>` skips the stages before it in the table order. From there on, stages whose
+output is missing run; add `--force` to recompute finished ones.
 Scripts that call `run_pipeline` directly must place the call inside an
 `if __name__ == "__main__":` block.
 
@@ -498,7 +499,7 @@ missing (the rate is never published as zero for inhabited cells).
 | `zensus2022_grid_1km_de_<version_tag>.parquet` | 212 758 | 1 km harmonized cell table |
 | `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
 | `person_household_conflicts_<version_tag>.parquet` | varies | Cells whose persons and household sizes contradict each other (written by `sanity`) |
-| `run_manifest_<version_tag>.json` | — | Provenance: config hash, stage timestamps, output row counts |
+| `run_manifest_<version_tag>.json` | — | Provenance: resolved config, package version and commit, stage timings, output file sizes |
 
 ### Licence and attribution
 
@@ -556,8 +557,8 @@ match counts, max absolute differences, and any documented systematic deviations
 **Sanity invariants:** the five invariants in [`run_sanity`](#-method-invariants) are checked
 after every run. A run that violates any invariant exits with code 1 by default.
 
-The `run_manifest_<version_tag>.json` records the config hash, stage timestamps, and output
-row counts for provenance tracking.
+The `run_manifest_<version_tag>.json` records the resolved config, package version and
+commit, stage timings, and output file sizes for provenance tracking.
 
 ---
 

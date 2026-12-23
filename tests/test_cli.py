@@ -70,7 +70,7 @@ def test_gemeinde_controls_pass_the_fill_on(tmp_path, monkeypatch, argv, fill):
     assert seen == [fill]
 
 
-def test_manifest_records_settings_rows_and_the_commit_of_the_package(tmp_path, monkeypatch):
+def test_manifest_records_settings_and_the_commit_of_the_package(tmp_path, monkeypatch):
     cfg_path = _write(tmp_path, """
         [data]
         outputs_dir = "out"
@@ -90,7 +90,6 @@ def test_manifest_records_settings_rows_and_the_commit_of_the_package(tmp_path, 
     assert manifest["config_resolved"]["derived_vacancy"] is True
     name = "zensus2022_grid_1km_de_v2.parquet"
     assert manifest["outputs"].keys() == {name}
-    assert manifest["output_rows"] == {name: 3}
     repo = Path(cli.__file__).resolve().parent.parent
     if (repo / ".git").exists():
         head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],

@@ -17,8 +17,6 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pyarrow.parquet as pq
-
 from cleancensus import __version__, names, report
 from cleancensus.config import load_config
 from cleancensus.logsetup import get_logger, setup_logging
@@ -143,8 +141,6 @@ def main(argv: list[str] | None = None) -> int:
                 if p.exists()
             },
         }
-        manifest["output_rows"] = {name: pq.read_metadata(cfg.outputs_dir / name).num_rows
-                                   for name in manifest["outputs"] if name.endswith(".parquet")}
         mpath = cfg.outputs_dir / f"run_manifest_{cfg.version_tag}.json"
         mpath.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log.info("wrote manifest %s", mpath.name)
