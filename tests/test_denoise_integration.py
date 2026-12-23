@@ -18,6 +18,8 @@ from cleancensus.config import DenoiseConfig
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import apply_denoised, run_denoise
 from cleancensus.harmonization import BLEND_STD, TrustBlend, build_topic_specs_for_level
+from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
+                                RENT_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
 from tests._bitwise import assert_bitwise_equal
 from tests._synthetic_census import FIVE_CLASS_COLUMNS, SIZE_COLUMNS, TEN_YEAR_COLUMNS, make_census
@@ -277,12 +279,47 @@ def test_row_order_does_not_matter(small_pipeline):
 
 
 def test_columns_that_change_with_the_switch(small_pipeline):
-    """The list in docs/METHOD.md, section 7 (tenure is not part of this small run)."""
+    """The list in docs/METHOD.md, section 7. For tenure see the next test."""
     off, on = (small_pipeline.tables(d)["extend"] for d in (None, ON))
     household_tables = [s for s in SPECS if s.child_row_total_col in HOUSEHOLD_TOTALS]
     expected = {*AGE_COLS, *(c for s in household_tables for c in s.child_cat_cols),
                 *(f"{s.child_row_total_col}_adj" for s in household_tables)}
     assert {c for c in off if not on[c].equals(off[c])} == expected
+
+
+@pytest.mark.parametrize("dormitory", [True, False])
+def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, monkeypatch, dormitory):
+    """At 1 km only through households beyond the rooms table: their square and the quotes filled from it."""
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    off, on = (small_pipeline.tables(d)["extend"] for d in (None, ON))
+    enough = off[[HH_TOTAL, HH_TOTAL_ADJ]].min(axis=1) >= 20  # households, to be a dormitory without dwellings
+    cell = (on[HH_TOTAL_ADJ] - off[HH_TOTAL_ADJ])[enough].abs().idxmax()
+    mixed = off.loc[cell, "GITTER_ID_1km"]
+    others = [s for s in small_pipeline.parents.index if s != mixed]
+    same_group, other_group, group_without_quote = others[0], others[9], others[-1]
+    squares = small_pipeline.parents.reset_index()
+    ids = squares["GITTER_ID_1km"]
+    squares["GITTER_ID_10km"] = np.select([ids.isin([mixed, *others[:9]]), ids == group_without_quote], ["a", "c"], "b")
+    squares[QUOTE_1] = np.where(ids.isin([same_group, other_group, group_without_quote]), 0.0, 60.0)
+    squares.loc[ids == mixed, QUOTE_1] = 30.0
+
+    results = []
+    for name, cells in (("off", off), ("on", on)):
+        cells = cells[["GITTER_ID_1km", "is_orphan", *COUNT_COLS]].assign(**{QUOTE_100: 50.0})
+        if dormitory:
+            cells.loc[cell, [DWG_100, DWG_ADJ_100]] = 0.0
+        cfg = SimpleNamespace(mode="national", out_1=tmp_path / f"{name}_1km.parquet",
+                              out_100=tmp_path / f"{name}_100m.parquet")
+        squares.to_parquet(cfg.out_1, index=False)
+        cells.to_parquet(cfg.out_100, index=False)
+        run_tenure(cfg)
+        results.append((pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km"), pd.read_parquet(cfg.out_100)))
+    (squares_off, cells_off), (squares_on, cells_on) = results
+    changed = {mixed, same_group, group_without_quote} if dormitory else set()
+    for c in squares_off:
+        different = squares_off.index[squares_off[c] != squares_on[c]]
+        assert set(different) == (changed if c in (OWN_1, RENT_1) else set()), c
+    assert {c for c in cells_off if not cells_on[c].equals(cells_off[c])} == {HH_TOTAL_ADJ, OWN_100, RENT_100}
 
 
 def test_raw_household_totals_stay_raw(small_pipeline):

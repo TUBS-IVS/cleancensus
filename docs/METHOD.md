@@ -396,12 +396,18 @@ published values. Household sizes and total are not made to add up here; the IPF
 **7. Use in the IPF steps.** `ages_100m` fits to the denoised age classes and `topics8_100m` to the
 denoised household sizes, both with the full weight 1 for the cell values (a trust threshold of
 0 resp. `TrustBlend(w_min=1.0)`). All household tables of `topics8_100m` and `extend_100m` share the
-denoised household total. In the 100 m files these columns change:
+denoised household total. These columns change in the 100 m files:
 
 - `AGE_*`, `M_AGE_*`, `F_AGE_*`, their aggregates and the sums `M_TOTAL` and `F_TOTAL`,
 - the category columns of all household tables: sizes, senior status, family type and life form,
 - the `_adj` household totals,
 - with `derived_tenure` the owner and renter households, which are fitted to the `_adj` household total.
+
+In the 1 km file only the owner and renter households (`EigentuemerHH_Tenure_1km-Gitter`,
+`MieterHH_Tenure_1km-Gitter`) change, and only through
+[households beyond the rooms table](#households-beyond-the-rooms-table), whose number depends on the 100 m
+`_adj` totals: in the squares that have them, and in squares without a quote where they enter the mean quote
+that is filled in (of the 10 km group, else of the country).
 
 The published ten-year and five-class age tables and the household totals without `_adj` stay raw.
 All other tables (persons by marital status or country of birth, buildings, dwellings, vacancy) do not
