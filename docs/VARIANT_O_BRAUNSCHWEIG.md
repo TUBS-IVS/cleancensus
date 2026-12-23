@@ -29,24 +29,24 @@ Die Tagebücher stammen bei beiden Bevölkerungsquellen aus der **MiD 2023**. Sy
 
 ## Was bringt der zusätzliche Aufwand?
 
-Mittelwerte der drei Starts. Bei den Spalten „Personen mit Tagebuch“ und „Exakte Haushaltsprofile“ sind höhere Werte besser. Die erste bezieht sich auf alle Personen in Privathaushalten. Die zweite bezieht sich auf alle 136.610 Haushalte und verlangt eine Übereinstimmung in allen Alters- und Geschlechtsklassen sowie beim Erwerbsstatus. Die beiden Mobilitätsspalten geben Abstände in Prozentpunkten an. Beim Familienindikator ist der Fehler in Prozent angegeben. In den letzten drei Spalten sind kleine Werte besser.
+Mittelwerte der drei Starts. Bei den Spalten „Personen mit Tagebuch“ und „Exakte Haushaltsprofile“ sind höhere Werte besser. Die erste bezieht sich auf alle Personen in Privathaushalten. Die zweite bezieht sich auf alle 136.610 Haushalte und verlangt eine Übereinstimmung in allen Alters- und Geschlechtsklassen sowie beim Erwerbsstatus. Die beiden Mobilitätsspalten geben Abstände in Prozentpunkten an. Beim Familienindikator ist der Fehler in Prozent angegeben. In den letzten drei Spalten sind kleine Werte besser. Der Familienindikator ist am 23.12.2026 neu berechnet (siehe [Korrektur der Familienziele](#korrektur-der-familienziele)).
 
 | Quelle | Auswahl | Personen mit Tagebuch | Exakte Haushaltsprofile | Wegezahl | Verkehrsmittel | Familienindikator |
 |---|---|---:|---:|---:|---:|---:|
-| MiD | M | 92,38 % | 91,64 % | 11,37 | 15,12 | 62,29 % |
-| MiD | Repeat | 88,80 % | 88,37 % | 11,51 | 15,16 | 63,56 % |
-| MiD | Weights | 88,80 % | 88,37 % | 5,42 | 14,96 | 63,56 % |
-| MiD | Link | 89,69 % | 91,37 % | 11,69 | 15,17 | 63,56 % |
-| MiD | Balance | 89,69 % | 91,37 % | 5,37 | 15,04 | 63,56 % |
-| MiD | Natural | 90,69 % | 92,52 % | 5,40 | 15,03 | 62,97 % |
-| MiD | Family | 90,08 % | 91,75 % | 5,41 | 15,04 | 54,37 % |
-| SynPop | M | 92,09 % | 91,81 % | 11,88 | 16,34 | 63,80 % |
-| SynPop | Repeat | 89,16 % | 88,94 % | 11,90 | 16,52 | 64,61 % |
-| SynPop | Weights | 89,16 % | 88,94 % | 5,34 | 16,15 | 64,61 % |
-| SynPop | Link | 89,95 % | 91,83 % | 11,75 | 16,52 | 64,61 % |
-| SynPop | Balance | 89,95 % | 91,83 % | 5,35 | 16,08 | 64,61 % |
-| SynPop | Natural | 90,71 % | 92,76 % | 5,37 | 16,06 | 64,25 % |
-| SynPop | Family | 90,23 % | 92,13 % | 5,35 | 16,12 | 53,66 % |
+| MiD | M | 92,38 % | 91,64 % | 11,37 | 15,12 | 46,34 % |
+| MiD | Repeat | 88,80 % | 88,37 % | 11,51 | 15,16 | 47,29 % |
+| MiD | Weights | 88,80 % | 88,37 % | 5,42 | 14,96 | 47,29 % |
+| MiD | Link | 89,69 % | 91,37 % | 11,69 | 15,17 | 47,29 % |
+| MiD | Balance | 89,69 % | 91,37 % | 5,37 | 15,04 | 47,29 % |
+| MiD | Natural | 90,69 % | 92,52 % | 5,40 | 15,03 | 46,92 % |
+| MiD | Family | 90,08 % | 91,75 % | 5,41 | 15,04 | 41,62 % |
+| SynPop | M | 92,09 % | 91,81 % | 11,88 | 16,34 | 49,13 % |
+| SynPop | Repeat | 89,16 % | 88,94 % | 11,90 | 16,52 | 49,28 % |
+| SynPop | Weights | 89,16 % | 88,94 % | 5,34 | 16,15 | 49,28 % |
+| SynPop | Link | 89,95 % | 91,83 % | 11,75 | 16,52 | 49,28 % |
+| SynPop | Balance | 89,95 % | 91,83 % | 5,35 | 16,08 | 49,28 % |
+| SynPop | Natural | 90,71 % | 92,76 % | 5,37 | 16,06 | 48,97 % |
+| SynPop | Family | 90,23 % | 92,13 % | 5,35 | 16,12 | 42,20 % |
 
 **Die Gewichtung allein bringt fast den gesamten Gewinn bei der Wegezahl.** Im direkten Vergleich zwischen Repeat und Weights sind genau dieselben Personen abgedeckt. Bei MiD sinkt der Abstand in jedem Start um 6,03 bis 6,14 Prozentpunkte, bei SynPop um 6,49 bis 6,65. Die mittlere Zahl der Wege je verknüpfter Person und Tag steigt von 2,77 bzw. 2,74 auf jeweils rund 3,16. Die veröffentlichte Braunschweiger Größenordnung liegt bei [3,5 Wegen pro Person und Tag](https://ratsinfo.braunschweig.de/integration/wicket/resource/org.apache.wicket.Application/doc1759168.pdf#page=4). Der Anteil ohne Wege sinkt von 21,48 auf 12,17 % bei MiD und von 21,87 auf 12,12 % bei SynPop.
 
@@ -58,9 +58,22 @@ Mittelwerte der drei Starts. Bei den Spalten „Personen mit Tagebuch“ und „
 
 Nur die beobachtbare **Zusammensetzung** lässt sich prüfen. Als Näherung stehen Haushalte mit Minderjährigen und einem Erwachsenen den Zensus-Kernfamilien mit einem Elternteil gegenüber. Haushalte mit Minderjährigen und mehreren Erwachsenen vergleichen wir mit Paaren mit minderjährigen Kindern. Mehrgenerationenhaushalte, volljährige Geschwister und andere Konstellationen können diese Näherung verletzen.
 
-* Ohne die beiden Zensusziele sinkt der Fehler bei Natural gegenüber Repeat von 63,56 auf 62,97 % für MiD und von 64,61 auf 64,25 % für SynPop. Der Effekt ist klein.
-* Family verwendet diese Ziele direkt und erreicht 54,37 bzw. 53,66 %. Pro Start verbessert sich der Familienindikator im Mittel in 973 bzw. 959 Zellen. Keine Zelle verschlechtert sich in diesem Indikator. Es handelt sich um Anpassung an die Vorgaben. Die gemessene Verbesserung ist kein unabhängiger Beleg für richtige Beziehungen.
-* Die Zensusziele liegen bei 4.782 Kernfamilien mit einem Elternteil und 15.959 Paaren mit minderjährigen Kindern. Family ergibt bei MiD im Mittel 5.167 und 18.105 entsprechende Haushalte, bei SynPop 4.964 und 18.565. Die Zahl der Haushalte mit mehreren Erwachsenen und Minderjährigen bleibt deutlich zu hoch. Bei MiD bleiben je Start sieben bis zehn Haushalte ohne erwachsene Person. Sie erhalten kein Tagebuch.
+* Ohne die beiden Zensusziele sinkt der Fehler bei Natural gegenüber Repeat von 47,29 auf 46,92 % für MiD und von 49,28 auf 48,97 % für SynPop. Der Effekt ist klein.
+* Family erreicht 41,62 bzw. 42,20 %. Der Gewinn gegenüber Repeat beträgt 5,7 bzw. 7,1 Prozentpunkte. Pro Start verbessert sich der Familienindikator im Mittel in 797 bzw. 779 Zellen und verschlechtert sich in 158 bzw. 160 Zellen. Es handelt sich um Anpassung an die Vorgaben, und zwar noch an die alten, zu niedrigen Ziele. Die gemessene Verbesserung ist kein unabhängiger Beleg für richtige Beziehungen.
+* Die Zensusziele liegen bei 5.192 Kernfamilien mit einem Elternteil und 17.410 Paaren mit minderjährigen Kindern. Family ergibt bei MiD im Mittel 5.167 und 18.105 entsprechende Haushalte, bei SynPop 4.964 und 18.565. Die Zahl der Haushalte mit mehreren Erwachsenen und Minderjährigen liegt damit stadtweit 4,0 bzw. 6,6 % über dem Ziel. Der verbleibende Fehler entsteht überwiegend durch die Verteilung auf die Zellen. Bei MiD bleiben je Start sieben bis zehn Haushalte ohne erwachsene Person. Sie erhalten kein Tagebuch.
+
+### Korrektur der Familienziele
+
+Bis zum 23.12.2026 stammten die Familienziele aus den nicht harmonisierten 100-m-Spalten. Unterdrückte Zensuswerte standen dort als 0. Die Ziele lagen deshalb rund 8 % zu niedrig, bei 4.782 Kernfamilien mit einem Elternteil und 15.959 Paaren mit minderjährigen Kindern. Jetzt wird das Merkmal wie die übrigen Zensusmerkmale von 10 km über 1 km auf 100 m angepasst. Fehlen einer Zelle nur einzelne Familientypen, sind ihre Zielwerte damit Schätzungen, deren Summe zu den höheren Ebenen passt. Steht schon die Familiensumme der Zelle auf 0 (703 von 5.132 Zellen), bleibt ihr Ziel 0. Ob sie unterdrückt ist oder dort keine Familie wohnt, geben die Daten nicht her. Fehlende Familien verteilen sich dann auf die übrigen Zellen des Kilometerquadrats.
+
+| Quelle | Ziele | Repeat | Natural | Family | Gewinn von Family gegenüber Repeat |
+|---|---|---:|---:|---:|---:|
+| MiD | alt, zu niedrig | 63,56 % | 62,97 % | 54,37 % | 9,2 Prozentpunkte |
+| MiD | harmonisiert | 47,29 % | 46,92 % | 41,62 % | 5,7 Prozentpunkte |
+| SynPop | alt, zu niedrig | 64,61 % | 64,25 % | 53,66 % | 11,0 Prozentpunkte |
+| SynPop | harmonisiert | 49,28 % | 48,97 % | 42,20 % | 7,1 Prozentpunkte |
+
+**Neu bewertet, nicht neu gerechnet.** Die gespeicherten Family-Läufe wurden noch auf die alten Ziele optimiert. Family muss mit den harmonisierten Zielen neu gerechnet werden. Bis dahin sind die Werte von Family vorläufig. Die anderen Verfahren verwenden die Familienziele nicht. Bei ihnen ändert sich nur die Bewertung. Die frühere Aussage, dass sich keine Zelle verschlechtert, galt nur gegenüber den alten Zielen.
 
 **Große Haushalte bleiben unterrepräsentiert.** Bei Family erhalten 95,86 % der MiD- und 95,92 % der SynPop-Haushalte ein gemeinsames Tagebuch. Bei vier Personen sind es 78,6 bzw. 78,8 %, bei fünf 49,4 bzw. 52,5 %, bei sechs oder mehr 11,4 bzw. 13,4 %. Die Bibliothek enthält nur 72 vollständige Sechspersonenhaushalte und keine größeren. Häufig passende Vorlagen werden wiederverwendet. Im extremsten Family-Lauf wurde dieselbe Vorlage 265-mal zugeordnet.
 
@@ -92,7 +105,7 @@ $env:MKL_NUM_THREADS = "1"
 
 Der letzte Befehl überprüft und bewertet die vorhandenen Tabellen lokal. Für eine vollständige Neuberechnung `--run --host project-server` ergänzen. Für einen erneuten Abgleich der gespeicherten Personenzuordnungen auf dem Projektserver `--audit --host project-server` verwenden. Der Test überträgt für SynPop Haushaltsprofile ohne Originalkennungen nach Alter, Geschlecht und Erwerbstätigkeit sowie Zellpositionen auf den Projektserver. MiD-Einzeldaten, Kennungen und Wege verbleiben dort.
 
-Unter `data/outputs/joint-pilot/variant-o/` enthalten `mean.csv` die Mittelwerte und `paired.csv` die Einzelwerte aller 42 Kombinationen aus Quelle, Verfahren und Startwert. Maßgeblich sind `run-1234-1235-1236.json` und `audit/summary.json`. Sie verweisen auf die zugehörigen Serverordner. Die kürzeren Probeläufe werden nicht für die Auswertung verwendet.
+Unter `data/outputs/joint-pilot/variant-o/` enthalten `mean.csv` die Mittelwerte und `paired.csv` die Einzelwerte aller 42 Kombinationen aus Quelle, Verfahren und Startwert. Maßgeblich sind `run-1234-1235-1236.json` und `audit/summary.json`. Sie verweisen auf die zugehörigen Serverordner. Die kürzeren Probeläufe werden nicht für die Auswertung verwendet. Vor dem 23.12.2026 erzeugte Fassungen von `mean.csv` und `paired.csv` enthalten in `family_wape` und `improved_cells` noch die Bewertung gegen die alten Familienziele. Der lokale Bewertungsbefehl oben schreibt beide Dateien neu.
 
 Auf dem Projektserver enthalten die Tabellen `households.parquet` und `members.parquet` die Zuordnung je Instanz und Personenslot. Für Weights steht der Ordner unter `archive` in der Prüfdatei. Im Hauptordner steht der Name ohne Verfahrenszusatz für Balance. Die Unterordner für M, Repeat, Natural und Family tragen den jeweiligen Namen. Link ist die ungewichtete Kontrolle zu Balance. Die Spalten `H_ID` und `P_ID` verweisen gemeinsam auf die ursprünglichen MiD-Wege in `legs.parquet` der Bibliothek. Ein fehlender Verweis bedeutet „kein passendes Tagebuch“. Tage ohne Wege sind mit null Wegen in der Personentabelle erfasst.
 

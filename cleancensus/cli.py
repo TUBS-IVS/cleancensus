@@ -56,8 +56,8 @@ def main(argv: list[str] | None = None) -> int:
             "Parse Zensus Regionaltabellen (P2/P4) into Gemeinde-level control tables "
             "(Erwerbsstatus, Schulabschluss, berufl. Abschluss) and write parquets to "
             "outputs_dir/gemeinde_controls/. Also writes Kreis-level tables "
-            "(kreis_erwerbsstatus, kreis_schulabschluss, kreis_berufl_abschluss) which "
-            "have 0% suppression. Runs immediately after config load; "
+            "(kreis_erwerbsstatus, kreis_schulabschluss, kreis_berufl_abschluss) with "
+            "few suppressed values. Runs immediately after config load; "
             "skips all pipeline stages. Source file: "
             "data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx "
             "(or set regionaltabellen_xlsx in your config)."
@@ -70,8 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Suppression handling for Gemeinde tables (requires --gemeinde-controls). "
             "none (default): keep NaN for suppressed cells. "
-            "harmonize: fill suppressed cells using Kreis-level distribution downscaling "
-            "(population-weighted remainder allocation + trust-blended IPF). "
+            "harmonize: fill only the suppressed values, from what the published values "
+            "leave of the Kreis (population shares and IPF). "
             "Adds is_estimated bool column. "
             "Requires data/raw/regionaltabellen/Regionaltabelle_Bevoelkerung.xlsx."
         ),

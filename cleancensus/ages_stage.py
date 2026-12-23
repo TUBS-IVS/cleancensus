@@ -901,6 +901,24 @@ def run_ages_1km(cfg) -> None:  # cfg: Config
     log.info("wrote %s  (rows=%d)", out1.name, len(df1_with_ages))
 
 
+def log_level_gaps(df1: pd.DataFrame, children: pd.DataFrame) -> None:
+    """Report the people that get lost between the 1 km and the 100 m level.
+
+    The census perturbs each level on its own. A 1 km square with 0 residents can have inhabited
+    cells, and an inhabited square can have none. The totals of the square stay in both cases.
+    """
+    lost = (children["POP_TOTAL_100m"] > 0) & ~(children["POP_TOTAL_100m_adj"] > 0)
+    if lost.any():
+        log.warning("%d inhabited 100 m cells (%s persons) are in a 1 km square without residents: "
+                    "they get 0 residents", int(lost.sum()),
+                    f"{children.loc[lost, 'POP_TOTAL_100m'].sum():,.0f}")
+    empty = df1["has_no_children"].astype(bool) & (df1["POP_TOTAL_1km_adj"] > 0)
+    if empty.any():
+        log.warning("%d inhabited 1 km squares (%s persons) have no 100 m cell: "
+                    "their residents are missing at 100 m", int(empty.sum()),
+                    f"{df1.loc[empty, 'POP_TOTAL_1km_adj'].sum():,.0f}")
+
+
 def run_ages_100m(cfg) -> None:  # cfg: Config
     """Ages, second half: 1km -> 100m downscale. Reads 03_ages_1km and the 100m totals;
     writes 03_ages_100m.
@@ -952,6 +970,7 @@ def run_ages_100m(cfg) -> None:  # cfg: Config
     # Back-fill POP_TOTAL_100m_adj for orphans (use raw value)
     df100["POP_TOTAL_100m_adj"] = df100["POP_TOTAL_100m"]
     df100.loc[df100_child_ok.index, "POP_TOTAL_100m_adj"] = df100_child_ok["POP_TOTAL_100m_adj"].values
+    log_level_gaps(df1_with_ages, df100_child_ok)
 
     trust_threshold = 100.0
     if getattr(cfg, "denoise", DenoiseConfig()).enabled:

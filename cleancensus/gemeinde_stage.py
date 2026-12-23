@@ -72,6 +72,17 @@ ARS_NEW_COLS = [
     "Gemeinde",
 ]
 
+# VG250 has the municipalities of 1 January 2022, the census and RegioStaR tables those of
+# 15 May 2022. In between, Schwedt/Oder took in three municipalities and its association got a
+# new key. Without the new keys these cells find no row in the tables.
+ARS_SINCE_VG250 = {
+    "120730532532": "120735051532",  # Schwedt/Oder
+    "120735310032": "120735051532",  # Berkholz-Meyenburg -> Schwedt/Oder
+    "120735310386": "120735051532",  # Mark Landin -> Schwedt/Oder
+    "120735310603": "120735051532",  # Passow -> Schwedt/Oder
+    "120735310440": "120735051440",  # Pinnow
+}
+
 FORCE_STRING_COLS = {
     "GITTER_ID_100m", "GITTER_ID_1km", "GITTER_ID_10km",
     "RegionalSchlüssel_ARS", "Land", "Regierungsbezirk", "Kreis",
@@ -114,8 +125,9 @@ def _require_exact_12_digit_key(gem: gpd.GeoDataFrame) -> str:
 
 
 def _add_ars_parts(gem: gpd.GeoDataFrame, key_col: str) -> gpd.GeoDataFrame:
-    """Derive fixed-length sub-fields from the validated 12-digit ARS."""
-    ars = gem[key_col].astype(str)
+    """Derive fixed-length sub-fields from the validated 12-digit ARS, brought to the
+    municipalities of the census date."""
+    ars = gem[key_col].astype(str).replace(ARS_SINCE_VG250)
     gem = gem.copy()
     gem["RegionalSchlüssel_ARS"]        = ars
     gem["Land"]                         = ars.str.slice(0, 2)

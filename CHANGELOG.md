@@ -13,6 +13,21 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+### Corrected values
+
+These fixes change output values. Files of earlier runs still have the errors.
+
+- **Age by sex:** where the municipal table lists neither men nor women of an age, that age gets the
+  national male share. Before, everybody of that age became female, mostly in small municipalities.
+- **Backfilled cells:** one cell without a municipality no longer sends all other backfilled cells to
+  the national age and sex shares. A missing municipal key stays missing instead of the text `<NA>`.
+- **Schwedt/Oder and Pinnow:** their cells carry the municipal keys of the census date and find their
+  rows in the municipal and RegioStaR tables.
+- **`--fill harmonize`:** published municipal values stay, and only the gaps are filled from what the
+  published values leave of the Kreis. Before, the labour force and the vocational qualifications of
+  published municipalities were overwritten. `erwerbsstatus` covers persons of all ages, not 15+.
+- **`ages`:** the log says how many residents are lost between the 1 km and the 100 m level.
+
 ### Census denoising (optional)
 
 - **`[denoise]` switch (off by default, byte-identical when off):** the new stage `denoise` estimates
@@ -99,6 +114,29 @@ Dates are the date the run was validated or the version was released.
   `tools/verify_root.py` keeps candidate runs out of the reference root.
 - **Download URL updates:** corrected Destatis, VG250, and BBSR download URLs in
   `README.md` and `docs/RAW_DOWNLOAD.md`.
+
+### Corrected figures and pilot scores
+
+- **Family targets of variant O:** the Braunschweig pilot read the raw 100 m family topic, in
+  which suppressed values were stored as 0, so the targets were about 8 % too low.
+  `tools/variant_o_pilot.py` now harmonises the topic from 10 km over 1 km to 100 m and stops
+  if a topic is not harmonised. The stored results are rescored: the gain of the Family arm
+  over Repeat is 5.7 (MiD) and 7.1 (SynPop) percentage points instead of 9.2 and 11.0, and
+  about 160 cells per start get worse. The Family arm itself still has to be rerun.
+- **Hero figure:** home ownership is now owner households over all households from the tenure
+  stage. The old formula dropped cells with a suppressed rate and weighted by residents (56 %
+  nationally instead of 44 %). The tool reads the harmonized output (`--parquet`) and no longer
+  multiplies percentages by 100 when it saves a large file again. The image in the README is
+  not redrawn yet.
+- **National vacancy map:** `tools/make_attribute_gallery.py --macro` now uses the dwelling
+  counts of the vacancy stage and stops if the file has none. The old formula counted suppressed
+  rates as 0 (3.1 % nationally instead of 4.3 %). `--parquet` selects the output file. The
+  images are not redrawn yet.
+- **Equivalence gate:** `tools/equivalence_zgb.py` now fails when values are missing in only one
+  file, when a reference column is absent or no longer numeric, when there is nothing to compare,
+  and when the 100 m IDs differ by row. Before, these cases ended with PASS. The documented flag
+  `--cols-from-ref` never existed and is removed from the usage text.
+- **`tools/run_branch.py` on Windows:** the tool starts there now and leaves out the peak memory.
 
 ### Household tables (issue #4)
 
