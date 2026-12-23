@@ -174,6 +174,8 @@ Die Destatis-Spalten heißen im Bestand `<Name>_Seniorenstatus_eines_privaten_Ha
 
 Rauschtabelle, exakt statt simuliert: wahr 0 → 0. Wahr 1 → 3 mit 1/3, sonst 0. Wahr 2 → 3 mit 2/3, sonst 0. Ab wahr 3: Verschiebung `k = round(N(0, sd))`, auf ±`max_shift` begrenzt, Ergebnis unter 3 erscheint als 3.
 
+**Berichtigt am 23.12.2026:** Eine wahre 3 oder 4 kann zur 0 werden. Die Regel ab wahr 3, der Wert 0,6410 im Test unten und `test_unpublished_never_exceeds_two` in Task 6 gelten nicht mehr. Maßgeblich ist der [Entwurf, Abschnitt 6.2, Schritt 3](../specs/2026-12-22-census-denoising-and-household-swap-design.md#62-baustein-2--entrauschen-in-cleancensus).
+
 - [ ] **Step 1: Failing tests**
 
 ```python

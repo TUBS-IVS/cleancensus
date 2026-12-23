@@ -111,13 +111,14 @@ not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, 
 | Key | Type | Default | Validation | Effect |
 |---|---|---|---|---|
 | `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` and the stages named below must be on; a tag ending in `_dn` is refused without the switch | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
-| `noise_sd` | float | `1.385` | `> 0` | Standard deviation of the shift of a published count (noise model) |
-| `noise_max_shift` | int | `4` | `>= 0` | Largest shift in either direction |
+| `noise_sd` | float | `1.385` | `> 0`, and below 2.81 with `noise_max_shift = 4` (1.70 with 3, 3.86 with 5) | Standard deviation of the shift of a published count (noise model) |
+| `noise_max_shift` | int | `4` | `>= 3` | Largest shift in either direction |
 | `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
 | `seed` | int | `4` | — | Seed of the draw of the learning squares; same inputs and seed give the same result for any number of processes |
 | `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model of an earlier run (`denoise_model_<version_tag>.npz` in `outputs_dir`, also under the tag of the new run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
 
-An unknown key raises a `ValueError` at config load.
+An unknown key raises a `ValueError` at config load, and so do noise values outside the limits above: 1
+and 2 are never published, so the shifts of small counts could not average 0.
 
 **Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
 `ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`,

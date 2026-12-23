@@ -312,12 +312,30 @@ noise. With `[denoise] enabled` the stage `denoise` (after `merge`) replaces the
 an estimate that uses everything else the cells publish. Switched off, nothing changes.
 Keys: [CONFIG.md](CONFIG.md#denoise).
 
-**Noise model.** A published count is the true count plus a shift. A true 0 stays 0; a true 1
-or 2 is published as 3 (probability 1/3 and 2/3) or as 0; from a true 3 the shift is
-`round(N(0, sd))`, clipped to `±max_shift`, and a result below 3 is shown as 3. The noise
-variance is `σ² = sd² + 1/12`. For published values 0..8 the table
-`P(published | true)` is exact (true values 0..24); from 9 on the noise is taken as normal.
-`sd` and `max_shift` are config keys.
+**Noise model.** A published count is the true count plus a shift, and 1 and 2 are never published.
+A true 0 stays 0; a true 1 or 2 is published as 3 (probability 1/3 and 2/3) or as 0. From a true 3 on
+the published values are 0, 3, 4, … at most `max_shift` away. The mean shift is 0 and the noise
+variance is `σ² = sd² + 1/12`:
+
+- From a true `3 + max_shift` on (7 with the defaults) no shift leads to 1 or 2. The shift is
+  `round(N(0, sd))`, clipped to `±max_shift`; with the defaults the clipping lowers the variance by
+  less than 1 %.
+- Below that, the shifts `k` that lead to 1 or 2 are left out. The others have probabilities
+  proportional to `exp(a·k + b·k²)`, with `a` and `b` such that the mean is 0 and the variance `σ²`.
+  Of all distributions that meet these two conditions, this one assumes the least (largest entropy).
+  With the defaults a true 3 is published as 0 in 14.7 %, as 3 in 51.1 % and as 4 in 25.5 % of the
+  cases, a true 4 as 0 in 4.6 %.
+
+The evidence for the mean shift of 0 is the sum of the classes: in cells with a published total of 20
+to 40 the published classes add up to 0.09 less than the population (both age tables, 732,861 cells)
+and 0.18 less than the household total (household sizes, 349,127 cells), as unbiased noise gives
+for cells chosen by their published total, while the sums would be above the total if a true 3 or 4
+never became 0. The shares for true counts from 3 on are calculated from these assumptions; they are not
+official figures.
+
+For published values 0..8 the table `P(published | true)` is exact (true values 0..24); from 9 on the
+noise is taken as normal. `sd` and `max_shift` are config keys; which values are possible is in
+[CONFIG.md](CONFIG.md#denoise).
 
 **1. Local profile.** For a cell with population `n` and a count field `k`, the expected count is
 `n · s_k`, where `s_k` is the share per inhabitant in the *rest* of the cell's km square (the km
