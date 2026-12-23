@@ -2,8 +2,9 @@
 
 Each fake stage records ``<name>.start`` / ``<name>.end`` (wall time and PID) in
 ``cfg.dir`` and can sleep, fail (optionally with a message of ``big`` extra bytes), exit
-without reporting (``exit``: exit code), return a value, or wait at a two-party barrier
-for a partner stage (which only succeeds if both stages really run at the same time).
+without reporting (``exit``: exit code), return a value, wait at a two-party barrier
+for a partner stage (which only succeeds if both stages really run at the same time), or
+stay open until a later stage has started, at most some seconds (``hold``: stage, seconds).
 """
 from __future__ import annotations
 
@@ -36,6 +37,11 @@ def fake_stage(name: str, cfg: FakeCfg):
             if time.time() > deadline:
                 raise TimeoutError(f"{name}: partner {partner} never arrived "
                                    f"(the two stages did not run concurrently)")
+            time.sleep(0.02)
+    if "hold" in beh:
+        later, seconds = beh["hold"]
+        deadline = time.time() + seconds
+        while not (d / f"{later}.start").exists() and time.time() < deadline:
             time.sleep(0.02)
     if "sleep" in beh:
         time.sleep(beh["sleep"])
