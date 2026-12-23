@@ -102,8 +102,9 @@ def run_denoise(cfg) -> None:
 def kept_files(cfg) -> tuple[Path, Path]:
     """The model and the report in outputs_dir that describe the 100 m output of this run.
 
-    extend_100m removes them before it writes the output and copies them afterwards
-    (``keep_with_outputs``); without them the output does not count as finished.
+    extend_100m removes the report before it writes the output and copies both afterwards
+    (``keep_with_outputs``, the report last); without both the output does not count as
+    finished. The model stays until it is replaced, as ``model_path`` may name it.
     """
     subset = cfg.mode == "subset"
     return (cfg.outputs_dir / names.denoise_model(cfg.version_tag, subset=subset),

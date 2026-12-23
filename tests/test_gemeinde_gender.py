@@ -12,6 +12,10 @@ access.  They validate:
 """
 from __future__ import annotations
 
+import importlib
+from pathlib import Path
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -396,3 +400,25 @@ def test_gender_complete_true_when_file_exists(tmp_path):
         work_dir = tmp_path
 
     assert gender_complete(_Cfg())
+
+
+# ---------------------------------------------------------------------------
+# Locating the reference files
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("module, local, resolve", [
+    ("gemeinde_stage", "_LOCAL_VG250", "_resolve_vg250"),
+    ("gender_stage", "_LOCAL_1000A", "_resolve_1000a_csv"),
+    ("enrich", "_DEFAULT_REGIOSTAR_REF", "_find_regiostar_ref"),
+])
+def test_missing_reference_file_is_an_error(tmp_path, monkeypatch, module, local, resolve):
+    """Without a config key and a local copy the run stops, whatever exists elsewhere."""
+    stage = importlib.import_module(f"cleancensus.{module}")
+    missing = tmp_path / "missing"
+    monkeypatch.setattr(stage, local, missing)
+    monkeypatch.setattr(Path, "exists", lambda p: not p.is_relative_to(tmp_path))
+
+    with pytest.raises(FileNotFoundError) as info:
+        getattr(stage, resolve)(SimpleNamespace())
+    assert str(missing) in str(info.value)

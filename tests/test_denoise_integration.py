@@ -313,6 +313,8 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
     results = []
     for name, cells in (("off", off), ("on", on)):
         cells = cells[["GITTER_ID_1km", "is_orphan", *COUNT_COLS]].assign(**{QUOTE_100: 50.0})
+        # the noise of the rooms table alone must not leave households beyond the dwellings
+        cells[DWG_100] = cells[[DWG_100, HH_TOTAL]].max(axis=1)
         if dormitory:
             cells.loc[cell, [DWG_100, DWG_ADJ_100]] = 0.0
         cfg = SimpleNamespace(mode="national", out_1=tmp_path / f"{name}_1km.parquet",

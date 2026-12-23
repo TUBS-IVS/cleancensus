@@ -23,11 +23,11 @@ All paths in the config are resolved relative to the directory that contains the
 | `outputs_dir` | string (path) | `"data/outputs"` | Created if absent | Destination for versioned output parquet files and the run manifest |
 | `version_tag` | string | `"v2"` | Any string; avoid spaces and slashes | Appended to output file names to distinguish pipeline runs |
 | `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the Destatis CSV ZIPs directory (default: `data/raw/destatis/` sibling of `inputs_dir`). Populated automatically by the merge stage if the directory exists. |
-| `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`; falls back to the BMDV Gebietsstand2020 file if absent. |
+| `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`. Without either, the stage stops with an error. |
 | `regiostar_sheet` | string | `""` | Optional | Sheet name within the `regiostar_ref` workbook. Leave empty for auto-detection. |
 | `regionaltabellen_xlsx` | string (path) | *(derived)* | Optional | Path to `Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` for `--gemeinde-controls`. Default: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`. |
-| `vg250_gpkg_path` | string (path) | *(auto-discovered)* | Optional | Override for the BKG VG250 GeoPackage used by the `gemeinde` stage. Default resolution: (1) this key, (2) `data/raw/vg250/DE_VG250.gpkg`, (3) T: legacy path (with warning). |
-| `gemeinde_age_csv_path` | string (path) | *(auto-discovered)* | Optional | Override for the GENESIS 1000A-2027 CSV used by the `gender` stage. Default resolution: (1) this key, (2) `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv`, (3) T: legacy path (with warning). |
+| `vg250_gpkg_path` | string (path) | *(auto-discovered)* | Optional | Override for the BKG VG250 GeoPackage used by the `gemeinde` stage. Default resolution: (1) this key, (2) `data/raw/vg250/DE_VG250.gpkg`. Without either, the stage stops with an error. |
+| `gemeinde_age_csv_path` | string (path) | *(auto-discovered)* | Optional | Override for the GENESIS 1000A-2027 CSV used by the `gender` stage. Default resolution: (1) this key, (2) `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv`. Without either, the stage stops with an error. |
 
 ### `[harmonize]`
 
@@ -84,15 +84,15 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | `gender` | `false` | Male/female age split using GENESIS 1000A-2027 per-Gemeinde shares + orphan backfill | `gemeinde` output; `gemeinde_age_csv_path` |
 | `topics8` | `false` | Trust-blended IPF downscaling of 8 original categorical topics 10 km → 1 km → 100 m | `gender` output |
 | `aggs` | `false` | Decade-binned gendered age aggregates (`M_AGE_0_9_agg` … `F_AGE_80_plus_agg`) | `topics8` output |
-| `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_referenzdatei.xlsx` |
+| `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_ref` |
 | `extend` | **`true`** | Harmonize additional topics from the catalog (stage_a 10 km→1 km, stage_b 1 km→100 m) | Prepared input files in `data/inputs/` (or `regiostar` output) |
 
 **External reference file config keys** (set these under `[data]` in the TOML):
 
 | Config key | Stage | Default resolution | Description |
 |---|---|---|---|
-| `vg250_gpkg_path` | `gemeinde` | `data/raw/vg250/DE_VG250.gpkg` (then T: legacy path) | Path to BKG VG250 GeoPackage (`DE_VG250.gpkg`, reference date 2022-01-01, EPSG:25832). Copy from `T:\petre\...\vg250_ebenen_0101\DE_VG250.gpkg`. |
-| `gemeinde_age_csv_path` | `gender` | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` (then T: legacy path) | Path to the GENESIS 1000A-2027 CSV export (population by age and sex at Gemeinde level). Download from [ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027). |
+| `vg250_gpkg_path` | `gemeinde` | `data/raw/vg250/DE_VG250.gpkg` | Path to BKG VG250 GeoPackage (`DE_VG250.gpkg`, reference date 2022-01-01, EPSG:25832). Download with `tools/download_raw_data.sh`. |
+| `gemeinde_age_csv_path` | `gender` | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` | Path to the GENESIS 1000A-2027 CSV export (population by age and sex at Gemeinde level). Download from [ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027). |
 | `regiostar_ref` | `regiostar` | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | Path to BBSR RegioStaR reference workbook. Default: auto-discovered in `data/raw/regiostar/`. |
 
 **CLI flags:**
@@ -116,13 +116,14 @@ not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, 
 | Key | Type | Default | Validation | Effect |
 |---|---|---|---|---|
 | `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` and the stages named below must be on; a tag ending in `_dn` is refused without the switch | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
-| `noise_sd` | float | `1.385` | `> 0` | Standard deviation of the shift of a published count (noise model) |
-| `noise_max_shift` | int | `4` | `>= 0` | Largest shift in either direction |
+| `noise_sd` | float | `1.385` | `> 0`, and below 2.81 with `noise_max_shift = 4` (1.70 with 3, 3.86 with 5) | Standard deviation of the shift of a published count (noise model) |
+| `noise_max_shift` | int | `4` | `>= 3` | Largest shift in either direction |
 | `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
 | `seed` | int | `4` | — | Seed of the draw of the learning squares; same inputs and seed give the same result for any number of processes |
 | `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model of an earlier run (`denoise_model_<version_tag>.npz` in `outputs_dir`, also under the tag of the new run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
 
-An unknown key raises a `ValueError` at config load.
+An unknown key raises a `ValueError` at config load, and so do noise values outside the limits above: 1
+and 2 are never published, so the shifts of small counts could not average 0.
 
 **Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
 `ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`,
@@ -139,7 +140,9 @@ to the output files and leave the file times as they are.
 
 **Subset runs** (`[scope] mode = "subset"`) use the 100 m tables a national run has left in
 `data/work_denoise/` and cannot rebuild them: if these are missing or outdated, or `--force` covers
-`topics8_100m`, the run is refused.
+`topics8_100m`, the run is refused. National and subset runs of one version tag need equal
+`[denoise]` values, because with `derived_tenure` a subset run rewrites the owner and renter columns of
+their shared 1 km file.
 
 **`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
 made with other values. `--from sanity` is always allowed: it leaves the output files alone and writes
