@@ -289,9 +289,9 @@ def run_tenure(cfg) -> None:
     # Stream cfg.out_100 -> tmp file, then atomically replace
     tmp_path = cfg.out_100.with_suffix(".tmp.parquet")
     dataset = ds.dataset(cfg.out_100, format="parquet")
-    keep_cols = list(dataset.schema.names)
+    keep_cols = [c for c in dataset.schema.names if c not in (OWN_100, RENT_100)]  # a second run replaces them
     full_schema = pa.schema(
-        list(dataset.schema)
+        [dataset.schema.field(c) for c in keep_cols]
         + [pa.field(OWN_100, pa.float32()), pa.field(RENT_100, pa.float32())],
         metadata=fit_metadata(_fit(cfg, cfg.out_100)),
     )

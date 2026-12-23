@@ -282,6 +282,10 @@ def test_tenure_and_vacancy_keep_the_settings_of_the_fit(tmp_path, monkeypatch, 
             for level, file in files.items():
                 assert read_fit(file) == {**(settings[level] if name == "stored" else {}), **own}
         results[name] = [pd.read_parquet(f) for f in files.values()]
+        for run in (run_tenure, run_vacancy):  # again on the finished files: same columns, same values
+            run(cfg)
+        for file, first in zip(files.values(), results[name], strict=True):
+            pd.testing.assert_frame_equal(pd.read_parquet(file), first, check_exact=True)
     for stored, former in zip(*results.values(), strict=True):
         assert VAC_1 in stored or "LeerstehendWhg_Leerstand_100m-Gitter" in stored
         pd.testing.assert_frame_equal(stored, former, check_exact=True)

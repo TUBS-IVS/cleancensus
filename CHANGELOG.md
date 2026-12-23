@@ -97,6 +97,11 @@ Dates are the date the run was validated or the version was released.
   `vacancy_gaps_from_households = false` reproduces the former values exactly.
 - Existing files keep the old values until `vacancy` runs again (`--from extend --force`).
 
+### `tenure` and `vacancy` can run again
+
+- Running one of them again on a finished national file (`--from tenure --force`) stopped with an error,
+  because the 100 m file already had its columns. They are now replaced; the values are those of the first run.
+
 ### Output files name the settings they were fitted with
 
 - The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types`,
