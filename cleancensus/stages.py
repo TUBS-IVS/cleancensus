@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 
 from cleancensus.atomic import replacing
+from cleancensus.config import DenoiseConfig
+from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
@@ -173,6 +175,9 @@ def run_stage_b(cfg) -> None:
     Both files carry the flag for unpublished household counts (plausibility.py).
     For national mode: streams from cfg.resolved_path_100 and writes cfg.out_100.
     For subset mode: filters in-memory and writes cfg.out_100.with_name(..._SUBSET.parquet).
+
+    With [denoise] enabled the IPF uses the denoised household total for every household
+    table. The raw totals of the output stay raw.
     """
     import pyarrow as pa
     import pyarrow.dataset as ds
@@ -190,6 +195,9 @@ def run_stage_b(cfg) -> None:
     for spec in specs:
         needed.add(spec.child_row_total_col)
         needed.update(spec.child_cat_cols)
+    denoised = getattr(cfg, "denoise", DenoiseConfig()).enabled
+    if denoised:
+        needed.add("GITTER_ID_100m")
     df100_min = (
         pd.read_parquet(cfg.resolved_path_100, columns=sorted(needed))
         .reset_index(drop=True)
@@ -223,6 +231,13 @@ def run_stage_b(cfg) -> None:
 
     if df100_ok.empty:
         sys.exit("[stage_b] no non-orphan cells matched; aborting")
+
+    if denoised:
+        # Only df100_ok, the input of the IPF. df100_min keeps the raw totals, which fill
+        # the orphans and are written in subset mode, and the columns of a run without
+        # denoising.
+        df100_ok = apply_denoised(df100_ok, cfg, household_total_columns(df100_ok))
+        df100_min = df100_min.drop(columns="GITTER_ID_100m")
 
     specs = apply_adj_for_all_topics(
         parent_df=df1_ok,

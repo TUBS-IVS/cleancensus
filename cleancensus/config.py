@@ -9,6 +9,28 @@ from cleancensus import names
 
 
 @dataclass(frozen=True)
+class DenoiseConfig:
+    """[denoise] — census denoising switch. Off by default (results byte-identical)."""
+    enabled: bool = False
+    noise_sd: float = 1.385
+    noise_max_shift: int = 4
+    learn_share: float = 0.09
+    seed: int = 4
+    model_path: Path | None = None
+
+    def parameters(self) -> dict:
+        """The values set in the config (JSON types).  They describe the files in work_dir only
+        if the denoise stage ran with them; the report of the stage names the values used."""
+        return {
+            "noise_sd": self.noise_sd,
+            "noise_max_shift": self.noise_max_shift,
+            "learn_share": self.learn_share,
+            "seed": self.seed,
+            "model_path": str(self.model_path) if self.model_path is not None else None,
+        }
+
+
+@dataclass(frozen=True)
 class Config:
     # [data]
     inputs_dir: Path
@@ -30,7 +52,7 @@ class Config:
     config_path: Path = field(compare=False)
     # [data] RegioStaR reference — override the BBSR Gebietsstand 31.12.2022 default.
     # Default is the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 workbook in
-    # data/raw/regiostar/. Fall back to the BMDV Gebietsstand2020 file if absent.
+    # data/raw/regiostar/. The stage stops if it is absent.
     regiostar_ref: Path | None = field(default=None, compare=False)
     regiostar_sheet: str = field(default="", compare=False)
     # [data] sources outside of their default folders, see destatis_raw_dir and
@@ -42,6 +64,8 @@ class Config:
     # Both default to None — the stages resolve them via _resolve_vg250 / _resolve_1000a_csv.
     vg250_gpkg_path: Path | None = field(default=None, compare=False)
     gemeinde_age_csv_path: Path | None = field(default=None, compare=False)
+    # [denoise] — when enabled, all intermediates live in work_denoise/, never in work/.
+    denoise: DenoiseConfig = field(default_factory=DenoiseConfig)
 
     # canonical input file names — prefer new clean names, fall back to legacy names.
     @property
@@ -105,7 +129,7 @@ class Config:
         """Directory for chained intermediate artifacts of the full raw->prepared pipeline
         (S1..S8). Each producer stage reads its predecessor's output here and writes its own.
         Defaults to a sibling of inputs_dir so it is gitignored under data/."""
-        return self.inputs_dir.parent / "work"
+        return self.inputs_dir.parent / ("work_denoise" if self.denoise.enabled else "work")
 
     @property
     def resolved_path_10(self) -> Path:
@@ -186,9 +210,11 @@ KNOWN_KEYS = {
     "scope": ("mode", "ars_prefixes"),
     "run": ("sanity", "write_manifest"),
     "stages": PRODUCER_STAGES,
+    "denoise": tuple(DenoiseConfig.__dataclass_fields__),
 }
 # The on/off keys among them. bool("false") is True, so they must be TOML booleans.
-SWITCHES = ("derived_tenure", "derived_vacancy", "write_manifest", *PRODUCER_STAGES)
+SWITCHES = ("derived_tenure", "derived_vacancy", "write_manifest", "enabled",
+            *PRODUCER_STAGES)
 
 
 def _check_keys(raw: dict) -> None:
@@ -218,6 +244,41 @@ def _resolve_stages(stages_cfg: dict) -> dict:
     for name, on in stages_cfg.items():
         resolved[name] = bool(on)
     return resolved
+
+
+def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
+                     stages: dict) -> DenoiseConfig:
+    convert = {
+        "enabled": bool, "noise_sd": float, "noise_max_shift": int, "learn_share": float,
+        "seed": int, "model_path": lambda p: (repo_root / p).resolve(),
+    }
+    d = DenoiseConfig(**{key: convert[key](value) for key, value in denoise.items()})
+    if d.noise_sd <= 0:
+        raise ValueError(f"[denoise] noise_sd must be > 0, got {d.noise_sd}")
+    if d.noise_max_shift < 0:
+        raise ValueError(f"[denoise] noise_max_shift must be >= 0, got {d.noise_max_shift}")
+    if denoise:
+        from cleancensus.denoise import Noise, published_given_true
+        try:
+            published_given_true(Noise(sd=d.noise_sd, max_shift=d.noise_max_shift))
+        except ValueError as error:
+            raise ValueError(f"[denoise] noise_sd, noise_max_shift: {error}") from error
+    if not 0 < d.learn_share <= 1:
+        raise ValueError(f"[denoise] learn_share must be in (0, 1], got {d.learn_share}")
+    if d.enabled and not version_tag.endswith("_dn"):
+        raise ValueError(
+            f"[denoise] enabled requires a [data] version_tag ending in '_dn' "
+            f"(got {version_tag!r}), so a run never overwrites a file without denoising")
+    if version_tag.endswith("_dn") and not d.enabled:
+        raise ValueError(
+            f"[data] version_tag {version_tag!r}: the ending '_dn' marks denoised files and "
+            f"requires [denoise] enabled = true")
+    off = [s for s in PRODUCER_STAGES if s != "extend" and not stages[s]]
+    if d.enabled and off:
+        raise ValueError(
+            f"[denoise] enabled requires all raw->prepared stages in [stages]; off: {off}. "
+            f"Without them the outputs would mix denoised and prepared inputs")
+    return d
 
 
 def _resolve_topics(harmonize: dict) -> list[str]:
@@ -295,10 +356,14 @@ def load_config(path: str | Path) -> Config:
         (repo_root / gemeinde_csv_raw).resolve() if gemeinde_csv_raw is not None else None
     )
 
+    version_tag = str(data.get("version_tag", "v2"))
+    stages = _resolve_stages(raw.get("stages", {}))
+    denoise = _resolve_denoise(raw.get("denoise", {}), repo_root, version_tag, stages)
+
     return Config(
         inputs_dir=inputs_dir,
         outputs_dir=outputs_dir,
-        version_tag=str(data.get("version_tag", "v2")),
+        version_tag=version_tag,
         topics=_resolve_topics(harmonize),
         derived_tenure=bool(harmonize.get("derived_tenure", False)),
         derived_vacancy=bool(harmonize.get("derived_vacancy", False)),
@@ -306,7 +371,7 @@ def load_config(path: str | Path) -> Config:
         ars_prefixes=ars,
         sanity=sanity,
         write_manifest=bool(run.get("write_manifest", True)),
-        stages=_resolve_stages(raw.get("stages", {})),
+        stages=stages,
         config_path=path,
         destatis_dir=optional_path("destatis_raw_dir"),
         regionaltabellen_xlsx=optional_path("regionaltabellen_xlsx"),
@@ -314,4 +379,5 @@ def load_config(path: str | Path) -> Config:
         regiostar_sheet=regiostar_sheet,
         vg250_gpkg_path=vg250_gpkg_path,
         gemeinde_age_csv_path=gemeinde_age_csv_path,
+        denoise=denoise,
     )

@@ -13,6 +13,7 @@ Topics (8):
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
@@ -20,7 +21,10 @@ import numpy as np
 import pandas as pd
 
 from cleancensus.atomic import replacing
+from cleancensus.config import DenoiseConfig
+from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
+    TrustBlend,
     build_topic_specs_for_level,
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
@@ -122,6 +126,7 @@ def run_topics8_100m(
     path_100: str | Path,
     out_100_path: str | Path,
     parents: Optional[set] = None,
+    cfg=None,
 ) -> None:
     """Port of the notebook 1km->100m block + inline happyorphans pass.
 
@@ -136,6 +141,9 @@ def run_topics8_100m(
     parents : set of str, optional
         If given, restrict to these GITTER_ID_1km values (subset mode).
         In subset mode, writes in-memory directly (no streaming).
+    cfg : Config, optional
+        With [denoise] enabled the IPF uses the denoised household sizes and totals.
+        The raw totals of the output stay raw.
     """
     import pyarrow as pa
     import pyarrow.dataset as ds
@@ -186,6 +194,15 @@ def run_topics8_100m(
     df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
 
     log.info(f"non-orphan 100m cells: {len(df100_ok):,} | orphan: {df100_min['is_orphan'].sum():,}")
+
+    if getattr(cfg, "denoise", DenoiseConfig()).enabled:
+        # Only df100_ok, the input of the IPF. df100_min keeps the raw totals, which fill
+        # the orphans and are written in subset mode.
+        sizes = next(s for s in topics_100m if s.name == "Haushaltsgroesse")
+        df100_ok = apply_denoised(
+            df100_ok, cfg, sizes.child_cat_cols + household_total_columns(df100_ok))
+        topics_100m = [replace(s, blend=TrustBlend(w_min=1.0)) if s is sizes else s
+                       for s in topics_100m]
 
     # Create *_adj totals and flip specs
     topics_100m = apply_adj_for_all_topics(
@@ -331,10 +348,10 @@ def run_topics8_100m_stage(cfg) -> None:
     if parents is not None:
         subset_out = out_100.with_name(out_100.stem + "_SUBSET.parquet")
         log.info(f"running 100m subset pass -> {subset_out}")
-        run_topics8_100m(out_1, path_100, subset_out, parents=parents)
+        run_topics8_100m(out_1, path_100, subset_out, parents=parents, cfg=cfg)
     else:
         log.info("running 100m national pass ...")
-        run_topics8_100m(out_1, path_100, out_100, parents=None)
+        run_topics8_100m(out_1, path_100, out_100, parents=None, cfg=cfg)
 
 
 def run_topics8(cfg) -> None:
