@@ -1,4 +1,5 @@
 import json
+import os
 import textwrap
 
 import pytest
@@ -113,14 +114,22 @@ def test_manifest_says_when_the_denoise_parameters_are_unknown(tmp_path, monkeyp
     assert reason in block["parameters_unknown"] and block["config_values"] == _in_config(tmp_path)
 
 
-@pytest.mark.parametrize("switch", [True, False])
-def test_manifest_lists_the_consistency_report_only_with_its_switch(tmp_path, monkeypatch, switch):
-    """A report left by an earlier run of the tag does not describe a run that wrote none."""
-    monkeypatch.setattr("cleancensus.cli.run_pipeline", lambda cfg, **_: ({}, 0))
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("written", [True, False])
+def test_manifest_lists_only_a_consistency_report_of_this_run(tmp_path, monkeypatch, before, written):
+    """A report left by an earlier run of the tag (switch off, or the file was locked) is not listed."""
     outputs = tmp_path / "data/outputs"
     outputs.mkdir(parents=True)
-    (outputs / "consistency_t.csv").write_text("level\n")
-    body = f'[data]\nversion_tag = "t"\n[run]\nconsistency_report = {str(switch).lower()}\n'
-    assert main(["--config", str(_write(tmp_path, body))]) == 0
+    path = outputs / "consistency_t.csv"
+    if before:
+        path.write_text("level\n")
+        os.utime(path, (1_000_000,) * 2)
+
+    def stages(cfg, **_):
+        if written:
+            path.write_text("level\n")
+        return {}, 0
+    monkeypatch.setattr("cleancensus.cli.run_pipeline", stages)
+    assert main(["--config", str(_write(tmp_path, '[data]\nversion_tag = "t"\n'))]) == 0
     manifest = json.loads((outputs / "run_manifest_t.json").read_text(encoding="utf-8"))
-    assert ("consistency_t.csv" in manifest["outputs"]) is switch
+    assert (path.name in manifest["outputs"]) is written

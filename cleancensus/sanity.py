@@ -176,7 +176,7 @@ def run_sanity(cfg) -> int:
             report_consistency(cfg)
         except Exception as exc:  # noqa: BLE001 - after hours of work the run must reach its manifest
             log.warning(f"[WARN] the consistency report failed ({type(exc).__name__}: {exc}). "
-                        f"The cell files are complete, only the report is missing")
+                        f"The cell files are complete, only the report of this run is missing")
 
     log.info(f"\n{fail} failures")
     return fail

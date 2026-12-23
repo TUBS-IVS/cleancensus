@@ -17,7 +17,7 @@ from cleancensus import ages_stage, names, stages, topics8
 from cleancensus.config import DenoiseConfig
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import apply_denoised, run_denoise
-from cleancensus.harmonization import BLEND_STD, TrustBlend, build_topic_specs_for_level
+from cleancensus.harmonization import BLEND_OWN, BLEND_STD, TrustBlend, build_topic_specs_for_level
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
 from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
                                 RENT_100, run_tenure)
@@ -33,7 +33,7 @@ HH_TOTAL_ADJ = f"{HH_TOTAL}_adj"
 AGE_COLS = ages_stage.age_cols()
 AGE_TABLE_COLUMNS = TEN_YEAR_COLUMNS + FIVE_CLASS_COLUMNS
 SIZE_COLUMNS_1KM = [c.replace("_100m-", "_1km-") for c in SIZE_COLUMNS]
-NEW_TOPICS = ["HH_Seniorenstatus", "HH_Familientyp"]
+NEW_TOPICS = ["HH_Seniorenstatus", "HH_Familientyp", "Whg_Gebaeudetyp"]
 SPECS = build_topic_specs_for_level("100m") + build_new_topic_specs("100m", names=NEW_TOPICS)
 HOUSEHOLD_TOTALS = [s.child_row_total_col for s in SPECS
                     if s.child_row_total_col.startswith("Insgesamt_Haushalte_")]
@@ -270,8 +270,9 @@ def test_ipf_gets_the_denoised_values_of_its_own_cells(pipeline, config, monkeyp
 
     # Weight 1 for the denoised tables, the weight of today for all others.
     assert calls["ages_stage"]["cfg"].trust_threshold == 0.0
+    own = {"Haushaltsgroesse": TrustBlend(w_min=1.0), "Whg_Gebaeudetyp": BLEND_OWN}
     for spec in calls["topics8"]["specs"] + calls["stages"]["specs"]:
-        assert spec.blend == (TrustBlend(w_min=1.0) if spec.name == "Haushaltsgroesse" else BLEND_STD)
+        assert spec.blend == own.get(spec.name, BLEND_STD)
     assert BLEND_STD == TrustBlend(w_min=0.40, t_pc=5.0)
     assert all(spec.blend is BLEND_STD for spec in build_topic_specs_for_level("100m"))
 

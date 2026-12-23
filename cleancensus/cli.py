@@ -33,6 +33,10 @@ def _git_sha() -> str:
         return "unknown"
 
 
+def _mtime(path) -> int | None:
+    return path.stat().st_mtime_ns if path.exists() else None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cleancensus")
     ap.add_argument("--config", required=True, help="path to the TOML config")
@@ -100,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
+    consistency = cfg.outputs_dir / names.consistency(cfg.version_tag, subset=cfg.mode == "subset")
+    old_report = _mtime(consistency)
     started = datetime.now(timezone.utc).isoformat()
     t0 = time.perf_counter()
     timings, failures = run_pipeline(cfg, force=args.force, from_stage=args.from_stage)
@@ -136,9 +142,9 @@ def main(argv: list[str] | None = None) -> int:
                           cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
                           cfg.outputs_dir / names.conflicts(
                               cfg.version_tag, subset=cfg.mode == "subset"),
-                          *([cfg.outputs_dir / names.consistency(
-                              cfg.version_tag, subset=cfg.mode == "subset")] if cfg.consistency_report else []))
-                if p.exists()
+                          consistency)
+                # an older consistency report can still be there: switched off, or it was locked
+                if p.exists() and not (p == consistency and _mtime(p) == old_report)
             },
         }
         mpath = cfg.outputs_dir / f"run_manifest_{cfg.version_tag}.json"

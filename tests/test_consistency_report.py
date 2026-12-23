@@ -217,6 +217,27 @@ def test_a_crash_of_the_report_does_not_end_the_run(tmp_path, monkeypatch, caplo
     assert not old.exists()  # it describes other files
 
 
+def test_an_old_report_that_cannot_be_deleted_is_named(tmp_path, monkeypatch, caplog):
+    """On Windows another program that has the file open keeps it from being replaced."""
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    cfg = _config(tmp_path)
+    _write_sanity_inputs(cfg)
+    old = cfg.outputs_dir / "consistency_t.csv"
+    old.write_text("report of an earlier run")
+    unlink = type(old).unlink
+
+    def locked(self, *args, **kwargs):
+        if self == old:
+            raise PermissionError(13, "used by another process")
+        unlink(self, *args, **kwargs)
+    monkeypatch.setattr(type(old), "unlink", locked)
+    with caplog.at_level("WARNING", logger="cleancensus"):
+        run_sanity(cfg)
+    (warning,) = [r.getMessage() for r in caplog.records if "consistency_t.csv" in r.getMessage()]
+    assert "earlier run" in warning and "close" in warning and "--from sanity" in warning
+    assert old.read_text() == "report of an earlier run"
+
+
 def _write_sanity_inputs(cfg):
     """Output files that run_sanity can read, with a broken birth hierarchy."""
     _write_outputs(cfg)

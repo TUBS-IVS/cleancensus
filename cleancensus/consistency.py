@@ -508,7 +508,11 @@ def report_consistency(cfg) -> None:
     """
     subset = cfg.mode == "subset"
     path = cfg.outputs_dir / names.consistency(cfg.version_tag, subset=subset)
-    path.unlink(missing_ok=True)  # should this run fail to write one, no older report may stand in
+    try:
+        path.unlink(missing_ok=True)  # should this run fail to write one, no older report may stand in
+    except OSError as exc:
+        raise OSError(f"{path.name} is from an earlier run and could not be replaced ({exc}); close it in "
+                      f"other programs and run again with --from sanity") from exc
     path_100 = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet") if subset else cfg.out_100
     schemas = {level: set(pq.ParquetFile(path).schema_arrow.names)
                for level, path in (("100m", path_100), ("1km", cfg.out_1))}
