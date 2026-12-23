@@ -106,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
     total_elapsed = time.perf_counter() - t0
 
     if cfg.write_manifest:
+        denoise = {}
+        if cfg.denoise.enabled:
+            from cleancensus.denoise_stage import manifest_block
+            denoise = {"denoise": manifest_block(cfg)}
         manifest = {
             "cleancensus_version": __version__,
             "git_sha": _git_sha(),
@@ -118,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ars_prefixes": cfg.ars_prefixes,
                 "sanity": cfg.sanity,
                 "stages": cfg.stages,
-            },
+            } | denoise,
             "started_utc": started,
             "finished_utc": datetime.now(timezone.utc).isoformat(),
             "timings_seconds": timings,

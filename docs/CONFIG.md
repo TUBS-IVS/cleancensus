@@ -95,9 +95,65 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | Flag | Description |
 |---|---|
 | `--dry-run` | Print the resolved execution plan and exit; no I/O |
-| `--force` | Re-run stages even if their outputs already exist (bypass cache) |
+| `--force` | Re-run stages even if their outputs already exist (bypass cache). Resuming a broken-off run with denoising: see [`[denoise]`](#denoise) |
 | `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
+
+### `[denoise]`
+
+Census denoising (optional): the IPF steps for ages and for all household tables use denoised 100 m
+cell values.
+Procedure: [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise). Off by default;
+off, every result is byte-identical with a run without the section. It is a switch of its own,
+not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, `topics8_100m` and
+`extend_100m` wait for it.
+
+| Key | Type | Default | Validation | Effect |
+|---|---|---|---|---|
+| `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` and the stages named below must be on; a tag ending in `_dn` is refused without the switch | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
+| `noise_sd` | float | `1.385` | `> 0`, and below 2.81 with `noise_max_shift = 4` (1.70 with 3, 3.86 with 5) | Standard deviation of the shift of a published count (noise model) |
+| `noise_max_shift` | int | `4` | `>= 3` | Largest shift in either direction |
+| `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
+| `seed` | int | `4` | — | Seed of the draw of the learning squares; same inputs and seed give the same result for any number of processes |
+| `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model of an earlier run (`denoise_model_<version_tag>.npz` in `outputs_dir`, also under the tag of the new run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
+
+An unknown key raises a `ValueError` at config load, and so do noise values outside the limits above: 1
+and 2 are never published, so the shifts of small counts could not average 0.
+
+**Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
+`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`,
+otherwise the config is refused. With prepared files from `data/inputs/` the outputs would mix
+denoised and raw values. Finished stages are skipped anyway, so they need not be switched off.
+
+**Several tags, changed values.** All `_dn` tags share `data/work_denoise/`. The stage `denoise` counts as
+finished only if its report names exactly the `[denoise]` values of the config. With other values a
+plain run redoes `denoise` and every stage behind it (`ages_100m`, `gemeinde`, `gender`, `topics8_100m`,
+`aggs`, `regiostar`, `extend_100m`, `tenure`, `vacancy`); switching between two tags with different
+values therefore costs a new calculation each time. With the switch on, every finished stage is also
+redone when an enabled stage before it runs or has a newer file. `tenure` and `vacancy` only add columns
+to the output files and leave the file times as they are.
+
+**Subset runs** (`[scope] mode = "subset"`) use the 100 m tables a national run has left in
+`data/work_denoise/` and cannot rebuild them: if these are missing or outdated, or `--force` covers
+`topics8_100m`, the run is refused. National and subset runs of one version tag need equal
+`[denoise]` values, because with `derived_tenure` a subset run rewrites the owner and renter columns of
+their shared 1 km file.
+
+**`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
+made with other values. `--from sanity` is always allowed: it leaves the output files alone and writes
+the run manifest and the report on [persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes)
+again. A subset run takes that report from the shared files and skips it with a warning if these hold other
+values. Otherwise `--from` takes the files of the skipped stages as they are, even if they are older than
+the denoised values. The next run without `--from` puts that right.
+
+**Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
+changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
+broke off before that, `--force` is needed again. A stage that breaks off while it writes can leave an
+unreadable file that counts as finished; delete that file before resuming.
+
+A national run needs about 46 GB of main
+memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is
+the national profile. `python -m tools.denoise_check` checks the method on the raw data.
 
 ---
 

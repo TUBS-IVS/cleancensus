@@ -13,6 +13,26 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+### Census denoising (optional)
+
+- **`[denoise]` switch (off by default, byte-identical when off):** the new stage `denoise` estimates
+  the age, household-size and household-total values of every 100 m cell from all other published
+  tables of the cell and a local profile, and combines the estimate with the published value
+  under the noise model of the Zensus 2022 grid. `ages_100m`, `topics8_100m` and `extend_100m` fit to
+  the denoised values; the published age tables and household totals in the output files stay
+  raw. The run works in `data/work_denoise/`, needs a `version_tag` ending in `_dn` (refused
+  without the switch) and all raw→prepared stages. Method and changed columns:
+  [docs/METHOD.md](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise), keys:
+  [docs/CONFIG.md](docs/CONFIG.md#denoise), files: [docs/DATA.md](docs/DATA.md).
+- **`config_denoise.toml`:** national MiD-trio profile with denoising.
+- **`tools/denoise_check.py`:** acceptance check on the raw tables (exit code 0 if all limits hold).
+  It measures the average age and hidden values; persons per household is a consistency check only.
+- **Traceable runs:** a denoised run keeps its model and report next to the output files, and the run
+  manifest names the parameters the output was made with, and the config's values where they
+  differ. Without the switch the manifest is unchanged.
+- **Several denoised tags:** `denoise` and the stages behind it are redone when the `[denoise]` values
+  differ from those of the shared work files; `--from` refuses to build on foreign values.
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**

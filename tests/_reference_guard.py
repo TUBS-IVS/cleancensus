@@ -70,8 +70,9 @@ def git_show(rev: str, path: str) -> str | None:
 
 
 def blob_in_history(blob: str, path: str) -> bool:
-    """True if ``path`` had content ``blob`` at some commit in the history of HEAD."""
-    out = _git("log", "-1", "--format=%H", f"--find-object={blob}", "HEAD", "--", path)
+    """True if ``path`` had content ``blob`` at some commit in the history of HEAD
+    (``-m``: a version that first arose in an automatic merge shows no diff otherwise)."""
+    out = _git("log", "-1", "-m", "--format=%H", f"--find-object={blob}", "HEAD", "--", path)
     return bool(out and out.strip())
 
 

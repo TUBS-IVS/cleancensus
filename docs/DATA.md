@@ -92,6 +92,24 @@ continue to resolve.
 | `07_aggs_100m.parquet` | `aggs` | + decade-binned age aggregates (`M_AGE_0_9_agg`…`F_AGE_80_plus_agg`, `AGE_*_agg`) |
 | `08_regiostar_100m.parquet` | `regiostar` | + RegioStaR columns (`RegioStaR2`, `RegioStaR4`, `RegioStaR17`, `RegioStaR7`, `RegioStaR5`, `RegioStaRGem7`, `RegioStaRGem5`) — this file is the final prepared input |
 
+With `[denoise] enabled` the pipeline works in `data/work_denoise/` (same file names as above) and
+the stage `denoise` writes three more files there. Keys: [CONFIG.md](CONFIG.md#denoise).
+
+| work_denoise file | Written by | Content |
+|---|---|---|
+| `09_denoise_100m.parquet` | `denoise` | `GITTER_ID_100m` and the 21 denoised target fields under their raw column names: ten-year and five-class age tables, household sizes, household total. Fractions, not counts. Later stages read it. Which columns of the other files change: [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise), step 7. |
+| `09_denoise_model.npz` | `denoise` | The learned linear models (coefficients, error ratios, fields left out), reusable through `model_path` |
+| `09_denoise_report.json` | `denoise` | Aggregates only: the parameters used (`parameters`), numbers of cells, error and remaining variances of the hidden values, fields left out, small cells that keep half of the published ages |
+
+When `extend_100m` has written the 100 m output, the model and the report are copied to `outputs_dir`,
+as `denoise_model_<version_tag>.npz` and `denoise_report_<version_tag>.json` (subset runs:
+`..._SUBSET.npz` and `..._SUBSET.json`), also if `denoise` itself was
+skipped. They describe the 100 m output of the same name, while `work_denoise` is shared by all tags;
+without them `extend_100m` does not count as finished. With the
+model as `model_path` a run gives the same values without learning. With a loaded model
+`parameters.model_path` names its file, and `learn_share` and `seed` only choose the cells of the
+hidden values.
+
 ### Column naming convention
 
 Zensus grid columns carry the resolution suffix: `_10km-Gitter`, `_1km-Gitter`, or `_100m-Gitter`.
@@ -317,7 +335,7 @@ It is **not** a pipeline output; it lives in `data/inputs/` as the starting poin
 | `cleancensus_version` | string | Package version from `cleancensus.__version__` |
 | `git_sha` | string | `git rev-parse HEAD` at run time, or `"unknown"` |
 | `config_file` | string | Absolute path to the config TOML |
-| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity` |
+| `config_resolved` | object | Resolved config values: `version_tag`, `topics`, `derived_tenure`, `mode`, `ars_prefixes`, `sanity`, `stages`. Only with `[denoise] enabled` also `denoise`: `noise_sd`, `noise_max_shift`, `learn_share`, `seed`, `model_path` (string or `null`) the output was made with, from `denoise_report_<version_tag>.json` (without that file from `09_denoise_report.json`). If the config has other values, which is possible with `--from sanity`, they follow under `config_values_not_used`. If the report is missing or names no parameters (older run), the block holds `parameters_unknown` (the reason) and `config_values` instead |
 | `started_utc` | ISO-8601 string | UTC timestamp when the CLI started |
 | `finished_utc` | ISO-8601 string | UTC timestamp when the CLI finished |
 | `timings_seconds` | object | Per-stage wall time: `stage_a`, `stage_b`, optionally `tenure` and `sanity` |
