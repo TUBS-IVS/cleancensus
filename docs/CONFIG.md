@@ -23,7 +23,7 @@ All paths in the config are resolved relative to the directory that contains the
 | `outputs_dir` | string (path) | `"data/outputs"` | Created if absent | Destination for versioned output parquet files and the run manifest |
 | `version_tag` | string | `"v2"` | Any string; avoid spaces and slashes | Appended to output file names to distinguish pipeline runs |
 | `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the Destatis CSV ZIPs directory (default: `data/raw/destatis/` sibling of `inputs_dir`). Populated automatically by the merge stage if the directory exists. |
-| `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`; falls back to the BMDV Gebietsstand2020 file if absent. |
+| `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`. Without either, the stage stops with an error. |
 | `regiostar_sheet` | string | `""` | Optional | Sheet name within the `regiostar_ref` workbook. Leave empty for auto-detection. |
 | `regionaltabellen_xlsx` | string (path) | *(derived)* | Optional | Path to `Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` for `--gemeinde-controls`. Default: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`. |
 | `vg250_gpkg_path` | string (path) | *(auto-discovered)* | Optional | Override for the BKG VG250 GeoPackage used by the `gemeinde` stage. Default resolution: (1) this key, (2) `data/raw/vg250/DE_VG250.gpkg`. Without either, the stage stops with an error. |
@@ -79,7 +79,7 @@ behaviour — the three canonical input files in `data/inputs/` are used directl
 | `gender` | `false` | Male/female age split using GENESIS 1000A-2027 per-Gemeinde shares + orphan backfill | `gemeinde` output; `gemeinde_age_csv_path` |
 | `topics8` | `false` | Trust-blended IPF downscaling of 8 original categorical topics 10 km → 1 km → 100 m | `gender` output |
 | `aggs` | `false` | Decade-binned gendered age aggregates (`M_AGE_0_9_agg` … `F_AGE_80_plus_agg`) | `topics8` output |
-| `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_referenzdatei.xlsx` |
+| `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_ref` |
 | `extend` | **`true`** | Harmonize additional topics from the catalog (stage_a 10 km→1 km, stage_b 1 km→100 m) | Prepared input files in `data/inputs/` (or `regiostar` output) |
 
 **External reference file config keys** (set these under `[data]` in the TOML):

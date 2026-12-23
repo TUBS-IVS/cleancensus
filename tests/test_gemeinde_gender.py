@@ -410,6 +410,7 @@ def test_gender_complete_true_when_file_exists(tmp_path):
 @pytest.mark.parametrize("module, local, resolve", [
     ("gemeinde_stage", "_LOCAL_VG250", "_resolve_vg250"),
     ("gender_stage", "_LOCAL_1000A", "_resolve_1000a_csv"),
+    ("enrich", "_DEFAULT_REGIOSTAR_REF", "_find_regiostar_ref"),
 ])
 def test_missing_reference_file_is_an_error(tmp_path, monkeypatch, module, local, resolve):
     """Without a config key and a local copy the run stops, whatever exists elsewhere."""
