@@ -364,7 +364,7 @@ Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
 |---|---|
 | `--config PATH` | Path to the TOML config (required) |
 | `--dry-run` | Print the resolved plan and exit without writing any files |
-| `--force` | Re-run enabled stages even if their output already exists. If the run breaks off, the next one redoes what was left, also without `--force` |
+| `--force` | Re-run enabled stages even if their output already exists. If the run breaks off, the next one names the command that computes the rest |
 | `--from STAGE` | Skip the stages before this one; from here on, stages whose output is missing run (with `--force`: all of them) |
 | `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level control parquets; skips all pipeline stages |
 | `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (an error without `--gemeinde-controls`) |

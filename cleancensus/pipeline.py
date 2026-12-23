@@ -53,7 +53,7 @@ import json
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -411,6 +411,8 @@ _ANCESTORS = _ancestors(REGISTRY)
 
 # --- planning & execution --------------------------------------------------
 
+_RAW_STAGES = tuple(n for n in STAGE_NAMES if n not in ("extend_1km", "extend_100m", "tenure", "vacancy", "sanity"))
+
 _LEVELS_WRITTEN = {"merge": names.LEVELS, "totals": names.LEVELS, "ages_1km": ("10km", "1km"),
                    "topics8_1km": ("1km",)}  # all other stages with work files: 100m
 
@@ -423,33 +425,6 @@ def _outputs(name: str, cfg: Config) -> list[Path]:
         return [_final_100m_path(cfg)]
     return [names.resolve(cfg.work_dir, names.work(name.split("_")[0], level))
             for level in _LEVELS_WRITTEN.get(name, ("100m",))]
-
-
-def _forced_run_path(cfg: Config) -> Path:
-    return cfg.work_dir / "forced_run.json"
-
-
-def _forced_left(cfg: Config) -> set[tuple[str, str]]:
-    """What interrupted --force runs still have to redo: (stage, its first output file).
-
-    The files of these stages exist, but are those from before the forced run.
-    """
-    path = _forced_run_path(cfg)
-    return {(name, file) for name, file in json.loads(path.read_text("utf-8"))} if path.exists() else set()
-
-
-def _save_forced_left(cfg: Config, left: set[tuple[str, str]]) -> None:
-    path = _forced_run_path(cfg)
-    if not left:
-        path.unlink(missing_ok=True)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with replacing(path) as tmp:
-        tmp.write_text(json.dumps(sorted(left), indent=1), encoding="utf-8")
-
-
-def _forced_entry(name: str, cfg: Config) -> tuple[str, str]:
-    return name, "" if name == "sanity" else str(_outputs(name, cfg)[0])  # sanity writes no file and always runs
 
 
 def _outdated(name: str, cfg: Config, actions: dict[str, str]) -> bool:
@@ -492,6 +467,77 @@ def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
                          f'mode = "national" first')
 
 
+# --- interrupted --force runs ---
+# A forced run writes down which files it is going to replace, and takes each one off the list
+# when its stage has finished. What is still listed when no run is active is from before the
+# forced run, although it exists, and must not count as finished.
+
+def _forced_run_path(cfg: Config) -> Path:
+    return cfg.work_dir / "forced_run.json"
+
+
+def _forced_left(cfg: Config) -> set[tuple[str, str]]:
+    path = _forced_run_path(cfg)
+    return {(stage, file) for stage, file in json.loads(path.read_text("utf-8"))} if path.exists() else set()
+
+
+def _save_forced_left(cfg: Config, left: set[tuple[str, str]]) -> None:
+    path = _forced_run_path(cfg)
+    if not left:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with replacing(path) as tmp:
+        tmp.write_text(json.dumps(sorted(left), indent=1), encoding="utf-8")
+
+
+def _forced_entries(name: str, cfg: Config) -> set[tuple[str, str]]:
+    """(stage, file) for all files a stage writes, under the names it writes them to."""
+    if name == "sanity":
+        return set()
+    if name == "extend_1km":
+        files = [cfg.out_1]
+    elif name == "extend_100m":
+        files = [_final_100m_path(cfg)]
+    elif name in ("tenure", "vacancy"):
+        files = [cfg.out_1, _final_100m_path(cfg)]
+    else:
+        files = [cfg.work_dir / names.work(name.split("_")[0], level)
+                 for level in _LEVELS_WRITTEN.get(name, ("100m",))]
+        if name == "topics8_100m" and cfg.mode == "subset":  # a file of its own, which no stage reads
+            files = [f.with_name(f"{f.stem}_SUBSET.parquet") for f in files]
+    return {(name, str(f)) for f in files}
+
+
+def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | None) -> None:
+    """Refuse a run on files that an interrupted --force run was to replace, unless it replaces them."""
+    left = _forced_left(cfg)
+    if not left:
+        return
+    used = set().union(*(_forced_entries(name, cfg) for name, a in actions.items() if a != "skip-disabled"))
+    if any(actions[name] != "skip-disabled" for name in _RAW_STAGES):
+        # The work files build on each other, and national and subset runs share them.
+        national = replace(cfg, mode="national")
+        used = used.union(*(_forced_entries(name, national) for name in _RAW_STAGES))
+    left &= used
+    replaced = set().union(*(_forced_entries(name, cfg) for name, a in actions.items() if a == "run"))
+    if left <= replaced:
+        return
+
+    old = [name for name in STAGE_NAMES if any(name == stage for stage, _ in left)]
+    # tenure and vacancy add columns to the files of extend, so they start from new ones
+    start = "extend" if old[0] in ("tenure", "vacancy") else old[0]
+    mode = (' and a config with mode = "national"'
+            if cfg.mode == "subset" and "topics8_100m" in old else "")
+    message = (f"a --force run was interrupted, and the files of these stages are still from before it: "
+               f"{', '.join(old)}. Compute them again with --from {start} --force{mode}, or keep the old "
+               f"files by deleting {_forced_run_path(cfg)}")
+    if from_stage == "sanity":
+        log.warning(message)
+    else:
+        raise ValueError(message)
+
+
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
          *, registry=None) -> list[dict]:
     """Return the resolved execution plan: one entry per stage with its action.
@@ -506,8 +552,6 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             raise ValueError(f"--from: unknown stage {from_stage!r}; valid: {list(stage_names)}")
     from_idx = stage_names.index(from_stage) if from_stage else 0
 
-    left = _forced_left(cfg) if registry is REGISTRY else set()
-
     out = []
     actions: dict[str, str] = {}
     for i, s in enumerate(registry):
@@ -517,8 +561,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
             action = "skip-cached"  # before the --from window: treated as already done
         elif not s.implemented:
             action = "planned"
-        elif (not force and s.is_complete(cfg) and not (left and _forced_entry(s.name, cfg) in left)
-              and not _outdated(s.name, cfg, actions)):
+        elif not force and s.is_complete(cfg) and not _outdated(s.name, cfg, actions):
             action = "skip-cached"
         else:
             action = "run"
@@ -526,6 +569,8 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
+    if registry is REGISTRY:
+        _check_forced_left(cfg, actions, from_stage)
     return out
 
 
@@ -753,12 +798,8 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     # Written before the first stage and shortened with each finished one, so that the next run
     # knows after an interruption which files are still those from before the forced run.
     left = _forced_left(cfg) if registry is REGISTRY else set()
-    again = [n for n in pending if not force and left and _forced_entry(n, cfg) in left]
-    if again:
-        log.info("redoing what an interrupted --force run left: %s (listed in %s)",
-                 ", ".join(again), _forced_run_path(cfg))
     if force and registry is REGISTRY:
-        left |= {_forced_entry(n, cfg) for n in pending if n != "sanity"}
+        left = left.union(*(_forced_entries(n, cfg) for n in pending))
         _save_forced_left(cfg, left)
     done: set[str] = set()
     running: dict = {}
@@ -769,8 +810,8 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
         nonlocal sanity_failures
         timings[name] = round(dur, 1)
         done.add(name)
-        if left and _forced_entry(name, cfg) in left:
-            left.discard(_forced_entry(name, cfg))
+        if left and left & _forced_entries(name, cfg):
+            left.difference_update(_forced_entries(name, cfg))
             _save_forced_left(cfg, left)
         if name == "sanity" and isinstance(result, int):
             sanity_failures = result

@@ -162,6 +162,9 @@ ADDS = {"tenure": "EigentuemerHH_Tenure_100m-Gitter", "vacancy": "BewohntWhg_Lee
 
 
 def _files(name, cfg):
+    if name == "topics8_100m" and cfg.mode == "subset":
+        path = cfg.work_dir / names.work("topics8", "100m")
+        return [path.with_name(path.stem + "_SUBSET.parquet")]
     if name == "extend_1km":
         return [cfg.out_1]
     if name == "extend_100m":
@@ -359,25 +362,95 @@ def run_real(run, monkeypatch):
     return start
 
 
-@pytest.mark.parametrize("enabled", [False, True], ids=["plain", "denoised"])
-@pytest.mark.parametrize("die_in", ["merge", "ages_100m", "extend_1km", "extend_100m", "vacancy"])
-def test_run_after_an_interrupted_force_run_redoes_the_rest(tmp_path, run_real, enabled, die_in):
-    cfg = _run_config(tmp_path, "a_dn" if enabled else "a", enabled=enabled)
-    stages = {s for s in STAGE_NAMES if s != "sanity" and (enabled or s != "denoise")}
-    assert set(run_real(cfg)) == stages and run_real(cfg) == []
+def _note(cfg):
+    return cfg.work_dir / "forced_run.json"
+
+
+@pytest.mark.parametrize("die_in", ["merge", "ages_100m", "extend_1km", "extend_100m"])
+def test_old_files_of_an_interrupted_force_run_are_not_taken_as_finished(tmp_path, run_real, die_in):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
     done = run_real(cfg, die_in=die_in, raw=2, force=True)
-    assert set(run_real(cfg)) == stages - set(done)
+    before = _snapshot(tmp_path)
+    for options in ({}, {"from_stage": "vacancy"}, {"from_stage": "vacancy", "force": True}):
+        with pytest.raises(ValueError, match=rf"{die_in}.*--from {die_in} --force, or .*forced_run\.json"):
+            run_pipeline(cfg, **options)
+    assert _snapshot(tmp_path) == before
+    assert run_real(cfg, from_stage="sanity") == []
+    again = run_real(cfg, from_stage=die_in, force=True)
+    assert set(done) | set(again) == {s for s in STAGE_NAMES if s not in ("sanity", "denoise")}
     assert _raw(cfg.out_1) == _raw(cfg.out_100) == {2}
-    assert run_real(cfg) == [] and not (cfg.work_dir / "forced_run.json").exists()
+    assert run_real(cfg) == [] and not _note(cfg).exists()
 
 
-def test_stages_left_by_a_force_run_belong_to_its_own_output(tmp_path, run_real):
+@pytest.mark.parametrize("die_in, rest", [("tenure", ["tenure", "vacancy"]), ("vacancy", ["vacancy"])])
+def test_columns_that_an_interrupted_force_run_did_not_add_follow_by_themselves(tmp_path, run_real, die_in, rest):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    run_real(cfg, die_in=die_in, force=True)  # the files of extend are new and lack them
+    assert run_real(cfg) == rest and run_real(cfg) == [] and not _note(cfg).exists()
+
+
+def test_interrupted_force_run_with_denoising(tmp_path, run_real):
+    """Denoising redoes outdated stages by itself, but not merge, before which nothing is newer."""
+    cfg = _run_config(tmp_path)
+    run_real(cfg)
+    run_real(cfg, die_in="merge", raw=2, force=True)
+    with pytest.raises(ValueError, match="--from merge --force"):
+        run_real(cfg)
+    run_real(cfg, die_in="gender", force=True)
+    assert run_real(cfg)[0] == "gender"
+    assert _raw(cfg.out_100) == {2} and run_real(cfg) == [] and not _note(cfg).exists()
+
+
+def test_interrupted_force_run_of_another_tag(tmp_path, run_real):
     a, b = (_run_config(tmp_path, tag, enabled=False) for tag in "ab")
     run_real(a)
     run_real(b)
-    run_real(a, die_in="extend_1km", raw=2, force=True)
-    assert run_real(b) == []
-    assert run_real(a) == ["extend_1km", *FINAL]
+    run_real(a, die_in="extend_1km", force=True)
+    assert run_real(b) == []  # the output files of A are not its own
+    run_real(a, die_in="gender", force=True)
+    with pytest.raises(ValueError, match="gender, topics8_1km.*regiostar. Compute"):
+        run_real(b)  # the work files are
+
+
+def test_national_and_subset_run_do_not_hide_what_the_other_left(tmp_path, run_real):
+    national = _run_config(tmp_path, "a", enabled=False)
+    subset = _run_config(tmp_path, "a", enabled=False, subset=True)
+    run_real(national)
+    run_real(subset)
+    # the shared 1 km file has lost the added columns
+    run_real(subset, die_in="extend_100m", force=True, from_stage="extend")
+    with pytest.raises(ValueError, match="tenure, vacancy. Compute them again with --from extend --force, or"):
+        run_real(national)
+    run_real(subset, force=True, from_stage="extend")
+    assert run_real(national) == run_real(subset) == []
+    # a subset run cannot write the national tables of topics8
+    run_real(national, die_in="topics8_100m", raw=2, force=True)
+    for options in ({}, {"force": True}, {"force": True, "from_stage": "topics8"}):
+        with pytest.raises(ValueError, match='--from topics8_100m --force and a config with mode = "national"'):
+            run_real(subset, **options)
+    run_real(national, from_stage="topics8_100m", force=True)
+    assert _raw(national.out_100) == {2} and run_real(national) == []
+
+
+def test_force_run_over_work_files_with_their_old_names(tmp_path, run_real):
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    new = cfg.work_dir / names.work("aggs", "100m")
+    new.rename(new.with_name(names.legacy_aliases(new.name)[0]))
+    run_real(cfg, force=True)
+    assert not _note(cfg).exists()
+
+
+def test_failed_tenure_rerun_names_the_way_out(tmp_path, run_real, monkeypatch):
+    """--from tenure --force on a finished file fails; the next run must not try the same again."""
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg)
+    run_real(cfg, die_in="tenure", force=True, from_stage="tenure")
+    with pytest.raises(ValueError, match="--from extend --force"):
+        run_real(cfg)
+    assert run_real(cfg, force=True, from_stage="extend") == ["extend_1km", *FINAL] and run_real(cfg) == []
 
 
 def test_finished_runs_of_several_tags_and_scopes_stay_cached(tmp_path, run):
