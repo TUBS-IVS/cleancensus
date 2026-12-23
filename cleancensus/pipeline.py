@@ -689,7 +689,7 @@ def _check_municipal_keys(cfg: Config, actions: dict[str, str]) -> None:
     found = _first_old_table(cfg, actions, _KEY_SOURCE, lambda stage: is_old(*_outputs(stage, cfg)))
     if found:
         path, repeat = _outputs(found[0], cfg)[0], found[1]
-    elif (cfg.mode == "national" and actions.get("extend_100m", "run") != "run"
+    elif (actions.get("extend_100m", "run") != "run" and cfg.mode == "national"
           and any(actions.get(s) == "run" for s in ("tenure", "vacancy", "sanity")) and is_old(cfg.out_100)):
         path = cfg.out_100
         repeat = f"{_switch_on(['ages_100m', *_KEY_SOURCE, 'extend_100m'], actions)}--from gemeinde --force"
