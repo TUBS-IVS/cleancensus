@@ -7,7 +7,7 @@ import numpy as np
 
 from cleancensus.denoise import Noise, published_given_true
 from cleancensus.harmonization import BLEND_OWN, BLEND_STD
-from cleancensus.tenure import SPEC_DASH
+from cleancensus.tenure import SPEC_EXPECTED
 from tools.readme_figures import svgkit as kit
 
 # topic -> (name in the figure, unit that is counted)
@@ -213,8 +213,11 @@ def trust(width: int = kit.WIDE) -> tuple[str, dict]:
     for tick in range(0, int(most) + 1, 2):
         body.append(kit.text(str(tick), place(tick, 0)[0], bottom + 34, kit.SMALL, kit.MUTED, anchor="middle"))
     body.append(kit.lines(words, (left + right) / 2, bottom + 74, 25, kit.MUTED, anchor="middle"))
-    series = [("Standard", standard, kit.PUBLISHED), ("Owners and renters", curve(SPEC_DASH.blend, 2), kit.GREEN),
-              ("Dwellings and buildings by type", curve(BLEND_OWN, 10), kit.RESTORED)]
+    if SPEC_EXPECTED.blend != BLEND_OWN:  # the figure draws one curve for both groups
+        raise ValueError(f"owners and renters weigh {SPEC_EXPECTED.blend}, dwellings and buildings by type "
+                         f"{BLEND_OWN}: draw one curve for each")
+    series = [("Standard", standard, kit.PUBLISHED),
+              ("Dwellings and buildings by type, owners and renters", curve(BLEND_OWN, 10), kit.RESTORED)]
     for i, (name, points, color) in enumerate(series):
         body.append(f'<path fill="none" stroke="{color}" stroke-width="5" stroke-linejoin="round" d="{path(points)}"/>')
         if wide:
@@ -236,10 +239,10 @@ def trust(width: int = kit.WIDE) -> tuple[str, dict]:
     low, cases = BLEND_STD.w_min, BLEND_STD.t_pc
     description = (f"Weight of the published numbers of a cell against the pattern of its square. In the standard case it rises from "
                    f"{low:.0%} in an empty cell to 100 % from {cases:.0f} cases per category on. It is {BLEND_OWN.w_min:.1%} for "
-                   "dwellings and buildings by type and starts at 80 % for owners and renters.").replace("%", " %").replace("  ", " ")
+                   "dwellings and buildings by type and for owners and renters.").replace("%", " %").replace("  ", " ")
     return (kit.document(width, height, "Weight of the numbers of a cell", description, css, body, defs),
             {"standard": [low, cases, BLEND_STD.w_max], "own": [BLEND_OWN.w_min],
-             "owners_and_renters": [SPEC_DASH.blend.w_min, SPEC_DASH.blend.t_pc, SPEC_DASH.blend.w_max]})
+             "owners_and_renters": [SPEC_EXPECTED.blend.w_min]})
 
 
 def noise(width: int = kit.WIDE) -> tuple[str, dict]:

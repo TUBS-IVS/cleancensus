@@ -133,7 +133,7 @@ applies to single switches:
   (with its `_adj` total) at 1 km and 100 m if `HH_Familientyp` is a topic. If a column is missing, they stop with a message that
   names the file, the column and the switch. A cached or prepared file counts as made with shared groups if its one-person
   households agree in the tables of the household size and the living arrangement in every row (within 0.001 households). If
-  these columns are missing, the file is accepted, with a warning.
+  no row has a one-person household or a column is missing, the file is accepted, with a warning in the second case.
 - **`residents_outside_households`:** The stage `extend` needs the published residents and the published average household size at
   100 m (`Einwohner_Bevoelkerungszahl_100m-Gitter`, `DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter`). If one is missing,
   it stops with a message that names the file, the column and the switch.
