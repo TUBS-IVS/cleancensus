@@ -1080,7 +1080,7 @@ def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, se
     message = _refusal(cfg)
     assert str(path) in message and "shares the 1 km file" in message and "version_tag" in message
     assert f"{setting} is true in the file and false in the config" in message
-    assert not caplog.records
+    assert "again afterwards" not in caplog.text
     plan(cfg, force=True)  # asked for: the next run of the other mode is refused
     assert f"compute {path.name} again afterwards" in caplog.text
     plan(dataclasses.replace(cfg, **{setting: True}, **_linked(setting, True)))
@@ -1128,6 +1128,77 @@ def test_a_setting_that_does_not_reach_the_1km_file_does_not_protect_it(tmp_path
     path = _put_output(national, "100m", {**fit, "two_level_topics": False})
     message = _refusal(cfg)
     assert str(path) in message and "two_level_topics is false" in message and "fine_age_groups" not in message
+
+
+def _put_scoped(cfg):
+    return [_put_output(cfg, level, extend_fit(cfg, level)) for level in ("1km", "100m")]
+
+
+def test_a_subset_of_another_region_is_refused(tmp_path):
+    """Same version_tag, other districts: the finished file holds the cells of the former ones."""
+    cfg = _output_config(tmp_path, NEW, subset=True)
+    path = _put_scoped(cfg)[1]
+    other = dataclasses.replace(cfg, ars_prefixes=["03102", "03101"])
+    for options in ({}, {"from_stage": "sanity"}):
+        message = _refusal(other, **options)
+        assert str(path) in message and "topics" not in message
+        assert 'ars_prefixes is ["03101"] in the file and ["03101", "03102"] in the config' in message
+        assert 'keep it with [scope] ars_prefixes = ["03101"]' in message
+    # the 1 km file covers Germany, so only the 100 m file has to be computed again
+    assert "--from extend_100m --force" in message
+    actions = {s["name"]: s["action"] for s in plan(other, force=True, from_stage="extend_100m")}
+    assert (actions["extend_1km"], actions["extend_100m"]) == ("skip-cached", "run")
+    cfg.out_1.unlink()  # extend_100m alone could not run without it
+    assert "--from extend --force" in _refusal(other)
+
+
+def test_the_order_of_districts_and_topics_does_not_matter(tmp_path):
+    cfg = dataclasses.replace(_output_config(tmp_path, NEW, subset=True), ars_prefixes=["03102", "03101"])
+    _put_scoped(cfg)
+    same = dataclasses.replace(cfg, ars_prefixes=["03101", "03102", "03101"], topics=cfg.topics[::-1])
+    assert {s["name"]: s["action"] for s in plan(same)}["extend_100m"] == "skip-cached"
+
+
+@pytest.mark.parametrize("subset", [False, True])
+def test_outputs_with_other_topics_are_refused(tmp_path, subset):
+    cfg = _output_config(tmp_path, NEW, subset=subset)
+    files = _put_scoped(cfg)
+    fewer = dataclasses.replace(cfg, topics=cfg.topics[1:])
+    for path in files:
+        message = _refusal(fewer)
+        assert str(path) in message and "--from extend --force" in message and "ars_prefixes" not in message
+        assert f"[harmonize] topics = {json.dumps(sorted(cfg.topics))}" in message
+        _put_output(cfg, "1km", extend_fit(fewer, "1km"))
+
+
+@pytest.mark.parametrize("subset", [False, True])
+def test_national_and_subset_share_the_1km_file_only_with_the_same_topics(tmp_path, subset):
+    cfg = _output_config(tmp_path, NEW, subset=subset)
+    other = _output_config(tmp_path, NEW, subset=not subset)
+    path = _put_output(other, "100m", extend_fit(other, "100m"))
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_1km"] == "run"  # the region is no conflict
+    message = _refusal(dataclasses.replace(cfg, topics=cfg.topics[1:]))
+    assert str(path) in message and "shares the 1 km file" in message and "ars_prefixes" not in message
+
+
+def test_a_file_that_does_not_name_its_region_and_topics_is_accepted_with_a_warning(tmp_path, caplog):
+    """Files from before they were stored. Nobody can tell what is in them, but they stay usable."""
+    cfg = _output_config(tmp_path, NEW, subset=True)
+    path = [_put_output(cfg, level, NEW) for level in ("1km", "100m")][1]
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_100m"] == "skip-cached"
+    assert f"{path} does not name its topics, ars_prefixes" in caplog.text
+    caplog.clear()
+    _put_scoped(cfg)
+    plan(cfg)
+    assert "does not name" not in caplog.text
+
+
+@pytest.mark.parametrize("subset", [False, True])
+def test_a_run_warns_if_the_file_that_shares_its_1km_file_does_not_name_its_topics(tmp_path, subset, caplog):
+    cfg = _output_config(tmp_path, NEW, subset=subset)
+    path = _put_output(_output_config(tmp_path, NEW, subset=not subset), "100m", NEW)
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_1km"] == "run"
+    assert f"{path} does not name its topics, because" in caplog.text  # the region does not matter here
 
 
 def test_files_without_tenure_columns_yet_are_accepted(tmp_path):

@@ -61,11 +61,11 @@ def test_both_extend_stages_store_their_settings(tmp_path, switch, types):
     # null: the fit of prepared ages is not known
     expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true",
                 "building_types_from_dwellings": types == "true", "fine_age_groups": None,
-                "fill_hidden_cells": True, "shared_household_groups": True}
-    for level, path in (("1km", cfg.out_1), ("100m", cfg.out_100)):
-        # residents_outside_households exists at 100 m only; null at 1 km: the config asks nothing there
-        level_expected = {**expected, "residents_outside_households": True if level == "100m" else None}
-        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == level_expected
+                "fill_hidden_cells": True, "shared_household_groups": True, "topics": sorted(cfg.topics)}
+    # residents_outside_households exists at 100 m only; null at 1 km: the config asks nothing there
+    for level, path, own in (("1km", cfg.out_1, {"residents_outside_households": None}),
+                             ("100m", cfg.out_100, {"residents_outside_households": True, "ars_prefixes": []})):
+        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == {**expected, **own}
 
 
 @pytest.mark.parametrize("fine", [True, False])
@@ -87,4 +87,5 @@ def test_the_switch_of_the_ages_is_stored_if_the_ages_come_from_work_files(tmp_p
 
 def test_subset_file_stores_its_settings(tmp_path, monkeypatch):
     cfg, _ = _run_extend(tmp_path, monkeypatch, _frame(CELLS).assign(Kreis=1), SUBSET)
-    assert stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")) == stages.extend_fit(cfg, "100m")
+    fit = stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"))
+    assert fit == stages.extend_fit(cfg, "100m") and fit["ars_prefixes"] == sorted(cfg.ars_prefixes) != []
