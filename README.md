@@ -205,11 +205,12 @@ the regression, the error amounts to 2.41 years on average. With the regression,
 decreases in each of the 400 districts of Germany.
 
 This improvement applies to the average and not to every cell. For 66 % of the residents, the mean age of their cell moves closer
-to the published value, and for the others, it moves away from it.
+to the published value, and for the others, it moves away from it. The check only covers the ages. The number of households is
+estimated too high in cells with few households ([known limits](docs/METHOD.md#known-limits)).
 
 The regression is part of every run from the raw data. With `enabled = false` in the section
-[`[denoise]`](docs/CONFIG.md#denoise), the files are computed without it. The noise model, further results and the known limits
-are described in the [method description](docs/METHOD.md#7-denoising-of-the-100-m-cells-denoise).
+[`[denoise]`](docs/CONFIG.md#denoise), the files are computed without it. The noise model and further results are described in the
+[method description](docs/METHOD.md#7-denoising-of-the-100-m-cells-denoise).
 
 ### Topics
 
@@ -389,7 +390,7 @@ uv run cleancensus --config config_denoise.toml                  # national run
 | `config_mid_controls.toml` | The same content without the [regression against the census noise](#regression-against-the-census-noise), for comparisons | `v7_midctrl` |
 | `config_full.toml` | All 14 additional topics | `v3_full_dn` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2_dn` |
-| `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo_dn` |
+| `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run with the regression | `demo_dn` |
 | `config_e2e.toml` | National test of all stages | `e2e_dn` |
 | `config.example.toml` | Template for [prepared input files](#prepared-input-files) | `v2` |
 

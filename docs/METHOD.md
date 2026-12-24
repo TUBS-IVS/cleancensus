@@ -62,8 +62,8 @@ Only the `_adj` totals and the category columns change. The rules for the househ
 
 | Stage | Steps |
 |---|---|
-| `topics8_1km`, `topics8_100m` | Complete the own values of the household tables (shared groups) → denoising (100 m, optional) → fill the cells (hidden cells) → adjusted totals ([section 1](#1-total-adjustment-make_child_totals_adj)) → fit, with the living arrangement in a second step (shared groups) |
-| `extend_1km`, `extend_100m` | Denoising (100 m, optional) → buildings from the dwellings ([section 3](#buildings-by-type)) → fill the cells (hidden cells) → adjusted totals → fit, with the family type taken from the living arrangement (shared groups) |
+| `topics8_1km`, `topics8_100m` | Complete the own values of the household tables (shared groups) → denoising (100 m) → fill the cells (hidden cells) → adjusted totals ([section 1](#1-total-adjustment-make_child_totals_adj)) → fit, with the living arrangement in a second step (shared groups) |
+| `extend_1km`, `extend_100m` | Denoising (100 m) → buildings from the dwellings ([section 3](#buildings-by-type)) → fill the cells (hidden cells) → adjusted totals → fit, with the family type taken from the living arrangement (shared groups) |
 | `extend_100m` | The residents outside private households are computed from the published numbers of the cell and do not depend on the fit |
 | `tenure` | Expected owners, then the fit of [section 5](#100-m-downscaling) |
 | `vacancy` | Unchanged |
@@ -954,11 +954,14 @@ The error decreases by 32 % in both parts. It also decreases in each of the othe
 The comparison refers to the ages of the cells and not to a finished synthetic population. Its limits and the script are documented
 in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 8 of
 the [README](../README.md#regression-against-the-census-noise) shows the distribution of the error over Germany. It originates from a
-[separate calculation](../tools/readme_figures/README.md#origin-of-the-numbers), whose errors for both parts deviate from the table by
-at most 0.01 years.
+[separate calculation](../tools/readme_figures/README.md#origin-of-the-numbers) for Germany as a whole.
 
 ### Known limits
 
+- **Households of small cells.** The estimated number of households is too high in cells with few households, above all in cells with
+  3 published households ([values](#inhabited-cells-without-published-households)). As the cells of a square add up to its number,
+  larger cells receive too few households. The ages are not affected. Without
+  denoising, the error is smaller.
 - **Trace of the noise of the cell.** The number of the 1 km square, from which the published count of the cell is subtracted in step 1,
   has noise of its own. A weak trace of the noise of the cell therefore reaches its prediction. If the other cells of the square were
   added up instead, dense squares would contain considerably more noise.

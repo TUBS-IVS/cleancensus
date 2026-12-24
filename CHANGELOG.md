@@ -27,9 +27,11 @@ for single changes.
 - **Configs without `derived_tenure` or `derived_vacancy`** now get these columns. The next run also adds them to the finished
   files of the same `version_tag`. With `false`, the files stay as they are.
 - **Shipped configs:** `config_full.toml`, `config_tier1_2.toml`, `config_demo.toml` and `config_e2e.toml` run with denoising
-  and have tags ending in `_dn`. Their intermediate files are in `data/work_denoise/`, so that the first run computes all
-  stages. `config_mid_controls.toml` remains the run without denoising, for comparisons. `config.example.toml` derives the
-  vacant dwellings, too.
+  and have tags ending in `_dn`. Their intermediate files are in `data/work_denoise/`. The first national run computes all
+  stages, unless another run with denoising has already filled this folder. `config_demo.toml` now requires such a national
+  run with denoising, for example of `config_denoise.toml`. `config_mid_controls.toml` remains the run without denoising, for
+  comparisons. `config.example.toml` derives the vacant dwellings, too.
+- **Known limit:** denoising gives cells with few households too many of them ([docs/METHOD.md](docs/METHOD.md#known-limits)).
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
