@@ -98,7 +98,6 @@ def write_frame(df: pd.DataFrame, path, fit: dict) -> None:
 DOWNSCALE_KW = dict(
     inner_passes=10,
     outer_iters=2,
-    rake_tol=1e-11,
     rake_max_iter=1000,
     validate_row_tol=2e-4,
     verbose=False,

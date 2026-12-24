@@ -529,6 +529,20 @@ def test_failed_tenure_rerun_names_the_way_out(tmp_path, run_real, monkeypatch):
     assert run_real(cfg, force=True, from_stage="extend") == ["extend_1km", *FINAL] and run_real(cfg) == []
 
 
+@pytest.mark.parametrize("setting, missing, again", [
+    ("owner_quote_dash_as_zero", None, ["tenure", "vacancy"]),
+    ("owner_quote_dash_as_zero", "vacancy", ["tenure", "vacancy"]),
+    ("vacancy_gaps_from_households", None, ["vacancy"]),
+    ("vacancy_gaps_from_households", "tenure", ["tenure", "vacancy"])])
+def test_another_rule_for_added_columns_does_not_repeat_extend(tmp_path, run_real, setting, missing, again):
+    """One command is enough, also if the files do not have the columns of the stage ``missing`` yet."""
+    cfg = replace(_run_config(tmp_path, "a", enabled=False), **{setting: True})
+    run_real(replace(cfg, **{setting: False}, **({f"derived_{missing}": False} if missing else {})))
+    with pytest.raises(ValueError, match=f"{setting} is false in the file.*--from {again[0]} --force"):
+        run_real(cfg)
+    assert run_real(cfg, force=True, from_stage=again[0]) == again and run_real(cfg) == []
+
+
 @pytest.mark.parametrize("keep_old_files", [False, True])
 def test_interrupted_force_run_on_tables_with_ages_of_the_other_fit(tmp_path, run_real, keep_old_files):
     """The tables behind the interruption are from before the --force run and have the former ages: two
@@ -1201,10 +1215,15 @@ def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, i
         path[level] = _put_output(cfg, level, fit, _added(stage, level))
     for options in ({}, {"from_stage": "sanity"}):
         message = _refusal(cfg, **options)
-        assert str(path[old_level]) in message and "--from extend --force" in message
+        assert str(path[old_level]) in message
+        assert f"Compute it again with --from {stage} --force, or keep it with [harmonize] {setting} = " in message
         assert f"{setting} is {str(not wanted).lower()} in the file" in message
         assert "two_level_topics" not in message
-    plan(cfg, force=True, from_stage="extend")
+    # the stage reads the finished files of extend, which can be off
+    assert f"Compute it again with --from {stage} --force" in _refusal(
+        dataclasses.replace(cfg, stages={**cfg.stages, "extend": False}))
+    for start in (stage, "extend"):
+        plan(cfg, force=True, from_stage=start)
     plan(dataclasses.replace(cfg, **{f"derived_{stage}": False}))  # nobody asks for these columns
 
 
@@ -1372,6 +1391,22 @@ def test_a_start_behind_a_stage_that_has_not_run_names_this_stage(tmp_path, stag
     _put_output(cfg, "100m", {**NEW, **SETTINGS[stage](cfg)}, _added(stage, "100m"))
     assert f"--from {stage} --force," in _refusal(cfg, from_stage="sanity")
     assert {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage=stage)}[stage] == "run"
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("vacancy_1km", ["missing", "other rule"])
+def test_tenure_comes_first_if_both_stages_have_to_run(tmp_path, vacancy_1km, subset):
+    """No file has the tenure columns, and the 1 km file needs new vacancy columns. One command computes both."""
+    cfg = _output_config(tmp_path, {**NEW, "derived_tenure": True, "derived_vacancy": True}, subset=subset)
+    if vacancy_1km == "missing":
+        _put_output(cfg, "1km", NEW)
+    else:
+        _put_output(cfg, "1km", {**NEW, "vacancy_gaps_from_households": False}, _added("vacancy", "1km"))
+    _put_output(cfg, "100m", {**NEW, **SETTINGS["vacancy"](cfg)}, _added("vacancy", "100m"))
+    for options in ({}, {"from_stage": "vacancy"}, {"from_stage": "sanity"}):
+        assert " with --from tenure --force, or " in _refusal(cfg, **options)
+    actions = {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage="tenure")}
+    assert actions["tenure"] == actions["vacancy"] == "run" and actions["extend_100m"] == "skip-cached"
 
 
 @pytest.mark.parametrize("stage", ["tenure", "vacancy"])

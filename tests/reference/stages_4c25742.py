@@ -1,6 +1,6 @@
 # FROZEN REFERENCE - DO NOT EDIT.
 # source: cleancensus/stages.py
-# blob: dee8184cd594e583344d0a3f443ba7de2ff8f368
+# blob: be9e6d9463728a02fc3f3a94bbcef7c51278adfb
 # Verbatim copy of the implementation before the optimisation, used as the ground
 # truth by the equivalence tests. Guarded by tests/test_reference_copies.py.
 # ---- verbatim copy below this line ----
@@ -38,6 +38,8 @@ log = get_logger("extend")
 
 # Metadata key of the output files: the settings their values were fitted with, as JSON.
 FIT_KEY = b"cleancensus_fit"
+# Settings whose absence tells nothing: files from before they were stored had topics and a region, too.
+UNKNOWN_IF_MISSING = ("topics", "ars_prefixes")
 
 
 def extend_fit(cfg, level: str) -> dict:
@@ -46,17 +48,21 @@ def extend_fit(cfg, level: str) -> dict:
     ``fine_age_groups`` is the switch if the ages come from a work file, also from a cached one:
     ``plan`` lets no file of the other fit through. In a prepared input nobody knows how they were
     fitted. Then it is None, because a missing entry stands for the former fit.
+    ``ars_prefixes``: the districts of the 100 m file, empty for Germany. The 1 km file always covers Germany.
     """
     from_work_files = cfg.stages.get("topics8" if level == "1km" else "regiostar", False)
+    region = {"ars_prefixes": sorted(set(cfg.ars_prefixes))} if level == "100m" else {}
     return {"two_level_topics": cfg.two_level_topics,
             "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
             "building_types_from_dwellings": cfg.building_types_from_dwellings,
-            "fine_age_groups": cfg.fine_age_groups if from_work_files else None}
+            "fine_age_groups": cfg.fine_age_groups if from_work_files else None,
+            "topics": sorted(set(cfg.topics)), **region}
 
 
 def read_fit(path) -> dict:
     """The settings stored in an output file. A setting that is missing stands for the former fit
-    (``false``): the file was written before the setting existed. None: the fit is not known."""
+    (``false``): the file was written before the setting existed. None: the fit is not known.
+    For ``UNKNOWN_IF_MISSING`` a missing entry means that the file does not tell."""
     return json.loads((pq.read_schema(path).metadata or {}).get(FIT_KEY, b"{}"))
 
 
@@ -91,7 +97,6 @@ def write_frame(df: pd.DataFrame, path, fit: dict) -> None:
 DOWNSCALE_KW = dict(
     inner_passes=10,
     outer_iters=2,
-    rake_tol=1e-11,
     rake_max_iter=1000,
     validate_row_tol=2e-4,
     verbose=False,

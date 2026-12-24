@@ -4,12 +4,14 @@ import re
 from pathlib import Path
 from xml.etree import ElementTree
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from tools.readme_figures import svgkit as kit
-from tools.readme_figures.build import figures
+from cleancensus import z22
+from tools.readme_figures import fit, svgkit as kit
+from tools.readme_figures.build import figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census
 
@@ -39,6 +41,23 @@ def test_a_card_refuses_a_text_that_does_not_fit(monkeypatch):
     monkeypatch.setitem(CARDS, "ages", (draw, title, "far too many words for the two lines of a card " * 3))
     with pytest.raises(ValueError, match="does not fit"):
         card("ages")
+
+
+def test_the_shown_steps_of_the_fit_lead_to_the_result_of_the_pipeline():
+    example = load("ipf.json")
+    np.testing.assert_allclose(fit.steps(example)[-1], example["cells_harmonized"], atol=2e-6)
+
+
+def test_a_region_contains_the_cells_that_only_other_tables_list(tmp_path, monkeypatch):
+    folder = tmp_path / "z22" / "100m"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(z22, "FEATURE_MAP", {("dwellings", 1): "Dwellings", ("persons", 1): "Persons"})
+    pq.write_table(pa.table({"x": [4341150], "y": [2691750], "value": [5]}), folder / "dwellings_1.parquet")
+    pq.write_table(pa.table({"x": [4341150, 4341250, 4351250], "y": [2691750] * 3, "value": [8, 3, 4]}),
+                   folder / "persons_1.parquet")
+    census, wanted = Census(tmp_path), (["Dwellings_100m-Gitter"], (4341000, 2691000), 1_000)
+    assert census.region("100m", *wanted)["Dwellings_100m-Gitter"].tolist() == [5]
+    assert census.region("100m", *wanted, every_cell=True)["Dwellings_100m-Gitter"].tolist() == [5, 0]
 
 
 def test_numbers_stored_as_text_are_read_as_numbers(tmp_path):

@@ -53,8 +53,8 @@ def consistency(tag: str, *, subset: bool = False) -> str:
 
 
 def output(level, tag: str, *, subset: bool = False) -> str:
-    """Final output filename. Schema is fixed; subset gets a ``_subset`` suffix."""
-    suffix = "_subset" if subset else ""
+    """Final output filename. Schema is fixed; subset gets a ``_SUBSET`` suffix."""
+    suffix = "_SUBSET" if subset else ""
     return f"zensus2022_grid_{_lvl(level)}_de_{tag}{suffix}.parquet"
 
 

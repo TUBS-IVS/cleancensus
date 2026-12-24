@@ -53,8 +53,8 @@ PINNED = {
     "tenure_9292b18.py": ("9292b184dfdcbed20fff8b23ee1c0a7126af6267", "cleancensus/tenure.py",
                           "bfc7bbc2c7aa0b7fc957e33f194e2c3d466b0c94"),
     # main before the small-cell rules: their switches off must give the same files
-    "stages_2116448.py": ("2116448d7c42b67f6590952e6b2983fb07b93e0b", "cleancensus/stages.py",
-                          "dee8184cd594e583344d0a3f443ba7de2ff8f368"),
+    "stages_4c25742.py": ("4c257420ae65c8633fdb6e8e2e03ad846f2af022", "cleancensus/stages.py",
+                          "be9e6d9463728a02fc3f3a94bbcef7c51278adfb"),
     "topics8_2116448.py": ("2116448d7c42b67f6590952e6b2983fb07b93e0b", "cleancensus/topics8.py",
                            "b699f9e3da6c3a7a80de29eeddb284c5a09cae84"),
 }

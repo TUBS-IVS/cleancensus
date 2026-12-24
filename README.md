@@ -77,6 +77,20 @@ buildings never show their number. The harmonization recognizes them by their pu
 assigns the missing buildings to them. Subsequently, the cells add up to their square again. The square itself is adjusted to the
 10 km table and therefore changes slightly from 165 to 166.1.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/diagonal-phone.svg">
+    <img src="docs/assets/readme/diagonal.svg" width="100%" alt="Animated scatter plot for the dwellings with 120 to 129 m² around Braunschweig. Each point compares the number of a square with the sum of its 100 m cells. Only 72 of 1,062 squares equal the sum of their published cells, and most points lie below the diagonal. After the harmonization, all points lie on the diagonal.">
+  </picture>
+  <br><b>Figure 3.</b> Dwellings with 120 to 129 m² in each square compared with the sum of its cells.
+</p>
+
+Figure 3 extends this comparison to a region of 50 × 50 km around Braunschweig and to the dwellings with 120 to 129 m². Of the 1,062
+squares with a published number, only 72 agree with the sum of their cells. In most of the other squares, the cells contain too few
+dwellings, and in 141 squares, they show none at all. In total, 29 % of the dwellings are missing in the cells. After the
+harmonization, every square equals the sum of its cells. This agreement is enforced by the fit and therefore does not prove that the
+number of a single cell is correct.
+
 Models that use the published tables directly work with these contradictions. For example, iterative proportional fitting has no
 exact solution if the households by size and the households by type have different totals.
 
@@ -90,10 +104,10 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
     <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
     <img src="docs/assets/readme/pipeline.svg" width="100%" alt="Dependency graph of the 16 stages. Light runs from the merged tables and the population totals through two lanes, one for the squares of 1 km and one for the cells of 100 m, to the checks of the finished files.">
   </picture>
-  <br><b>Figure 3.</b> Stages of the pipeline in the order of their computation.
+  <br><b>Figure 4.</b> Stages of the pipeline in the order of their computation.
 </p>
 
-Each dot in Figure 3 represents a stage, and each line represents a dependency. One lane contains the calculations for the 1 km
+Each dot in Figure 4 represents a stage, and each line represents a dependency. One lane contains the calculations for the 1 km
 squares and the other one those for the 100 m cells. Stages that do not depend on each other run at the same time. The violet
 rings mark the stages that use denoised numbers if the optional denoising is switched on.
 
@@ -117,17 +131,29 @@ The main steps are summarized below. Each card refers to the description of the 
     <source media="(max-width: 600px)" srcset="docs/assets/readme/trust-phone.svg">
     <img src="docs/assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For owners and renters it rises from 80 % to 100 % at ten cases, and for dwellings and buildings by type it is close to 100 % in every cell.">
   </picture>
-  <br><b>Figure 4.</b> Weight of the numbers of a cell depending on the size of the cell.
+  <br><b>Figure 5.</b> Weight of the numbers of a cell depending on the size of the cell.
 </p>
 
 The numbers of a small cell consist largely of census noise. Therefore, the fit blends the numbers of each cell with the pattern
-of its square, and the weight of the cell increases with its size (Figure 4). In most tables, the numbers of the cell count in
+of its square, and the weight of the cell increases with its size (Figure 5). In most tables, the numbers of the cell count in
 full from five cases per category. Dwellings and buildings by type count almost in full in every cell, since building types
 cluster and the average of a square says little about a single cell. The owner-occupancy rate lies in between.
 
 Subsequently, iterative proportional fitting adjusts the cells of a square until they match both the total of each cell and the
-sums of the square. The [method description](docs/METHOD.md) contains the equations and the treatment of special cases, and the
-scientific background is given in the [paper](#citation).
+sums of the square. Figure 6 shows the steps for the households of a small square. The columns are scaled to the sums of the square
+and the rows to the totals of the cells in turn. Although each scaling disturbs the other sums again, the largest gap decreases from
+4.0 households after the blend to 0.1 after two rounds, and further rounds remove the rest.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/ipf-phone.svg">
+    <img src="docs/assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 7.0 households. After the blend with the pattern of the square, the largest gap is 4.0. Scaling the columns and the rows in turn reduces it to 1.1, 0.5, 0.2 and 0.1, until all sums agree.">
+  </picture>
+  <br><b>Figure 6.</b> Fit of the households with and without seniors in a square whose households live in three cells.
+</p>
+
+The [method description](docs/METHOD.md) contains the equations and the treatment of special cases, and the scientific background
+is given in the [paper](#citation).
 
 ### Topics
 
@@ -169,7 +195,7 @@ on, the owners and renters and the vacant dwellings.
 | `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell (optional) |
 
 The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in
-the 16 stages of Figure 3.
+the 16 stages of Figure 4.
 
 </details>
 
@@ -180,13 +206,13 @@ the 16 stages of Figure 3.
     <source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg">
     <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 52.9 %, published 52.9 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
   </picture>
-  <br><b>Figure 5.</b> Values before and after the corrections of this version.
+  <br><b>Figure 7.</b> Values before and after the corrections of this version.
 </p>
 
-This version corrects several errors of earlier files. For the three values in the upper part of Figure 5, a published value is
+This version corrects several errors of earlier files. For the three values in the upper part of Figure 7, a published value is
 available for comparison. The three errors in the lower part were determined separately. For buildings and dwellings, the
-publication was simulated for a given stock of buildings around Braunschweig. The number of children was compared with the
-official table of the municipalities in Lower Saxony.
+publication was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to
+it. The number of children was compared with the official table of the municipalities in Lower Saxony.
 
 - **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
   their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
@@ -228,7 +254,7 @@ The following maps are drawn from the national file `v6_midctrl`, i.e. without d
 
 ![Two maps of Germany at 100 m: population density and share of households that own their home](docs/assets/hero_grids.png)
 
-<p align="center"><b>Figure 6.</b> Population density and home ownership in Germany.</p>
+<p align="center"><b>Figure 8.</b> Population density and home ownership in Germany.</p>
 
 In this file, 44 % of all households own their home.
 
@@ -249,7 +275,7 @@ In this file, 44 % of all households own their home.
   </tr>
 </table>
 
-<p align="center"><b>Figure 7.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
+<p align="center"><b>Figure 9.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
 
 The frame marks the extent of the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the
 published rates of the cells, and cells without a rate remain empty. Other regions are drawn with
@@ -262,7 +288,7 @@ The share of men is only a rough estimate in small municipalities
 
 ![Two maps of Germany in squares of 5 km: vacant dwellings and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-<p align="center"><b>Figure 8.</b> Vacant dwellings and average household size in Germany.</p>
+<p align="center"><b>Figure 10.</b> Vacant dwellings and average household size in Germany.</p>
 
 In this file, 4.3 % of all dwellings are vacant. Vacancy is higher in the east of Germany (6.2 % including Berlin) than in the west
 (3.8 %). The largest households are found in the northwest and in rural Bavaria, and the smallest ones in the large cities, on the
@@ -302,9 +328,11 @@ A national run with all 14 additional topics took 14.7 min on average (three run
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
 15 December 2026, i.e. before the corrections of this version.
 
-The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on a Linux server on
-23 December 2026. Each run took 44 min, and its largest process used 49 GB, both without and with denoising. The two measurements
-are not comparable, since the computers differ. In addition, about 1.5 GB of raw data are downloaded once.
+The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on 23 December 2026 on a
+virtual Linux server with 64 cores, which ran other programs at the same time. Each run took 44 min, and its largest process used
+49 GB, both without and with denoising. The two measurements are therefore not comparable.
+
+About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 
 By default, the stages use all available processor cores except two. `CLEANCENSUS_MAX_WORKERS=N` sets the number of worker
 processes per stage. Since several stages can run at the same time, the total number can be higher. The results do not depend on
@@ -323,8 +351,8 @@ The files are written to `data/outputs/` and carry the version tag of the config
 
 | File | Content |
 |---|---|
-| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m |
-| `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km |
+| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m (8.9 GB for `v6_midctrl`) |
+| `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km (0.4 GB) |
 | `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
 | `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
 | `run_manifest_<tag>.json` | Configuration, version, run times and file sizes |

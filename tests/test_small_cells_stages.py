@@ -27,14 +27,14 @@ from cleancensus.plausibility import HH_RAW, POP, SIZE_COLS, UNPUBLISHED
 from cleancensus.shared_groups import family_columns, is_shared, living_columns
 from cleancensus.topics import build_new_topic_specs
 from tests._bitwise import assert_bitwise_equal
-from tests.reference import stages_2116448, topics8_2116448
+from tests.reference import stages_4c25742, topics8_2116448
 from tests.test_denoise_integration import ON as DENOISE
 from tests.test_denoise_integration import SmallPipeline
 
 BUILDINGS = ["Geb_Gebaeudetyp", "Geb_AnzahlWohnungen", "Geb_Baujahr", "Geb_Energietraeger"]
 TOPICS = [*BUILDINGS, "Whg_Gebaeudetyp", "Whg_Heizungsart", "HH_Seniorenstatus", "HH_Familientyp",
           "Pers_StaatsangGruppen", "Pers_Religion", "Fam_Groesse", "Fam_TypNachKindern"]
-NOW, FORMER = (topics8, stages), (topics8_2116448, stages_2116448)
+NOW, FORMER = (topics8, stages), (topics8_2116448, stages_4c25742)
 LEVELS = {"1km": "GITTER_ID_10km", "100m": "GITTER_ID_1km"}     # level -> the square a row belongs to
 RULES = ("singles", "single_parents", "couples", "multi_person_without_nuclear_family")
 
