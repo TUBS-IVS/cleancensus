@@ -713,6 +713,7 @@ def _put_births(cfg, level, *, two_level, foreign=20.0, name=None):
 def _birth_config(tmp_path, two_level, *, topics8=True, extra=""):
     """Without the fine age groups: the 1 km tables of ``_put_births`` do not have them."""
     return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = false\ntwo_level_topics = {str(two_level).lower()}\n"
+                          "derived_tenure = false\nderived_vacancy = false\n"
                           f"[stages]\ntopics8 = {str(topics8).lower()}\naggs = true\n{extra}\n")
 
 
