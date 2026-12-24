@@ -14,8 +14,9 @@ than dwellings in the rooms table, the households beyond that count are taken ou
 quote is applied, at 1 km and at 100 m, and are added to the renters at the end. Reasons,
 assumptions and national size: docs/METHOD.md, "Households beyond the rooms table".
 
-Port of tenure_v3.py, parameterized by Config instead of module constants. Squares without
-such households, in 10 km groups without them, get the numbers of the legacy script.
+Port of tenure_v3.py, parameterized by Config instead of module constants. With owner_quote_dash_as_zero
+and expected_owners both false, squares without such households, in 10 km groups without them, get the
+numbers of the legacy script.
 
 In the new pipeline, tenure extends the SAME version files (cfg.out_1 / cfg.out_100)
 rather than writing separate v3 outputs.

@@ -26,33 +26,32 @@ HIDDEN_RENTERS = ((5.0, 0.2), (7.0, 0.4), (FEW, 0.8))  # 100 %: renters below th
 QUOTE_MORE = 1.0            # quote below 100 %, none rented: owners on top
 NOT_LISTED_SHARE = 0.5
 
-KINDS = ("no published number of households", "dash, few households, none rented", "dash, few households, some rented",
-         "any other dash", "100 %", "quote below 100 %, few households, none rented", "any other quote", "not listed")
-
 
 def _numbers(values) -> np.ndarray:
     return pd.to_numeric(pd.Series(values), errors="coerce").fillna(0.0).to_numpy(float)
 
 
-def _kinds(quote, dash, households, rented) -> tuple[np.ndarray, np.ndarray]:
-    """Per row its place in KINDS and the share of owners. The first kind that fits counts."""
+def _kinds(quote, dash, households, rented) -> tuple[tuple[str, ...], np.ndarray, np.ndarray]:
+    """The names of the kinds, and per row the place of its kind in them and the share of owners.
+
+    The first kind that fits counts."""
     q, published, r = _numbers(quote), _numbers(households), _numbers(rented)
     dash = np.asarray(dash, dtype=bool)
     n = np.maximum(published, 3.0)  # the smallest number that the census publishes
     few, none_rented = n < FEW, r <= 0
     renters = np.select([n < below for below, _ in HIDDEN_RENTERS], [hidden for _, hidden in HIDDEN_RENTERS], 0.0)
     rows = [
-        (published <= 0, NO_COUNT_SHARE),
-        (dash & few & none_rented, DASH_SHARE * np.minimum(n, DASH_MOST) / n),
-        (dash & few & (r < n - 1), DASH_SOME_RENTED / n),
-        (dash, 0.0),
-        (q >= FULL_QUOTE, 1.0 - renters / n),
-        ((q > 0) & few & none_rented, q / 100.0 + QUOTE_MORE / n),
-        (q > 0, q / 100.0),
-        (np.ones(len(n), dtype=bool), NOT_LISTED_SHARE),
+        ("no published number of households", published <= 0, NO_COUNT_SHARE),
+        ("dash, few households, none rented", dash & few & none_rented, DASH_SHARE * np.minimum(n, DASH_MOST) / n),
+        ("dash, few households, some rented", dash & few & (r < n - 1), DASH_SOME_RENTED / n),
+        ("any other dash", dash, 0.0),
+        ("100 %", q >= FULL_QUOTE, 1.0 - renters / n),
+        ("quote below 100 %, few households, none rented", (q > 0) & few & none_rented, q / 100.0 + QUOTE_MORE / n),
+        ("any other quote", q > 0, q / 100.0),
+        ("not listed", np.ones(len(n), dtype=bool), NOT_LISTED_SHARE),
     ]
-    which, share = zip(*rows)
-    return np.select(which, range(len(KINDS))), np.clip(np.select(which, share), 0.0, 1.0)
+    names, which, share = zip(*rows)
+    return names, np.select(which, range(len(names))), np.clip(np.select(which, share), 0.0, 1.0)
 
 
 def owner_share(quote, dash, households, rented) -> np.ndarray:
@@ -61,17 +60,17 @@ def owner_share(quote, dash, households, rented) -> np.ndarray:
     ``quote``: published owner quote in percent, 0 or missing without one. ``dash``: the quote table lists the row
     with a dash. ``households`` and ``rented``: published households and rented dwellings.
     """
-    return _kinds(quote, dash, households, rented)[1]
+    return _kinds(quote, dash, households, rented)[2]
 
 
 def expected_owners(level: str, quote, dash, published, rented, households) -> np.ndarray:
     """Owners among the adjusted ``households``: ``owner_share`` of the published numbers. Logs every kind of row."""
-    kind, share = _kinds(quote, dash, published, rented)
+    names, kind, share = _kinds(quote, dash, published, rented)
     households = _numbers(households)
     inhabited = households > 0
-    rows = np.bincount(kind[inhabited], minlength=len(KINDS))
-    in_them = np.bincount(kind, weights=households, minlength=len(KINDS))
-    for name, n, total in zip(KINDS, rows, in_them, strict=True):
+    rows = np.bincount(kind[inhabited], minlength=len(names))
+    in_them = np.bincount(kind, weights=households, minlength=len(names))
+    for name, n, total in zip(names, rows, in_them, strict=True):
         log.info(f"expected owners, {level}, {name}: rows={n:,} households={total:,.0f}")
     owners = share * households
     log.info(f"expected owners, {level}: {owners.sum():,.0f} of {households.sum():,.0f} households, before the fit")

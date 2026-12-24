@@ -184,14 +184,19 @@ def _run(root, mode="national", harmonize=""):
 
 
 @MODES
-def test_squares_and_cells_get_the_owners_of_the_same_rule(tmp_path, mode):
+def test_squares_and_cells_get_the_owners_of_the_same_rule(tmp_path, mode, caplog):
     cells, squares, cfg = _run(tmp_path / "on", mode)
     np.testing.assert_allclose(squares[OWN_1], [own for *_, own in SQUARES.values()], atol=1e-3)
     for name in cells.index:
         if CELLS[name][-1] is not None:
             assert cells.loc[name, OWN_100] == pytest.approx(CELLS[name][-1], abs=0.05), name
     np.testing.assert_allclose(cells.loc[["p1", "p2"], OWN_100], [3.0, 0.0], atol=0.05)
-    assert check_tenure(cfg) == (mode == "national")  # the owner share of Germany does not apply to this toy grid
+    with caplog.at_level("INFO", logger="cleancensus"):
+        failures = check_tenure(cfg)
+    failed = [message for message in caplog.messages if message.startswith("[FAIL]")]
+    # Only the owner share of Germany, which does not apply to this toy grid. It is checked in a national run.
+    wanted = ["[FAIL] national owner share in [0.40, 0.50]"] * (mode == "national")
+    assert failures == len(failed) and [message.split(" rate=")[0] for message in failed] == wanted
 
 
 @MODES
