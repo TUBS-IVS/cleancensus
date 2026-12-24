@@ -29,7 +29,7 @@ synthetic populations, for example in the transport model [eqasim-bs](https://gi
 > [!IMPORTANT]
 > The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
 > have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
-> version tags before `v6_midctrl`.
+> version tags before `v7_midctrl`.
 
 <p align="center">
   <picture>
@@ -326,8 +326,8 @@ uv run cleancensus --config config_mid_controls.toml             # national run
 
 | File | Content | Version tag |
 |---|---|---|
-| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v6_midctrl` |
-| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v6_midctrl_dn` |
+| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl` |
+| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v7_midctrl_dn` |
 | `config_full.toml` | All 14 additional topics | `v3_full` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2` |
 | `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo` |

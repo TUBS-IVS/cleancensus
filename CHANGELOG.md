@@ -19,7 +19,7 @@ for single changes.
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
-- `config_mid_controls.toml` (`version_tag = "v6_midctrl"`) and `config_denoise.toml` now harmonize
+- `config_mid_controls.toml` and `config_denoise.toml` now harmonize
   `Geb_Gebaeudetyp` together with `Whg_Gebaeudetyp`. Before, only the dwellings were matched to the 1 km cells, so a
   cell could have apartments but no apartment building in the building table.
 - `config.example.toml` names both topics, too. New test: no `config*.toml` may harmonize `Whg_Gebaeudetyp` without
@@ -85,8 +85,9 @@ switches of the next sections restore the former fit of their own tables, not a 
 - The `sanity` stage writes a consistency report, `consistency_<version_tag>.csv`: which accounting rules
   hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
   (`[run] consistency_report`, default `true`).
-- **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
-  `v6_midctrl` and `v6_midctrl_dn`. The values change, so the old names stay with the old files.
+- **New file names:** the values change, so the national profiles `config_mid_controls.toml` and `config_denoise.toml` write new
+  names, and the old names stay with the old files: `v6_midctrl` and `v6_midctrl_dn` with this change, `v7_midctrl` and
+  `v7_midctrl_dn` since the [rules for small cells](#small-cells-homes-shared-household-groups-and-expected-owners-change).
 
 ### Ages change
 
