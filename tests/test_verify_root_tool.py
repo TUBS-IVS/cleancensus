@@ -145,6 +145,8 @@ def _fake_network_and_builder(monkeypatch):
     monkeypatch.setattr(z22, "_download_file", fake_download)
     monkeypatch.setattr(z22, "build_merged_table", fake_build)
     monkeypatch.setattr(destatis_csv, "merge_destatis_tables", lambda level, d, **k: None)
+    monkeypatch.setattr(destatis_csv, "require_fine_ages", lambda raw_dir: None)
+    monkeypatch.setattr(destatis_csv, "check_fine_ages_total", lambda *a, **k: None)
 
 
 @pytest.mark.usefixtures("symlinks")

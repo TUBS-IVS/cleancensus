@@ -27,19 +27,21 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `visible` | Sum of all categories of a table over Germany, 100 m relative to 10 km | `tables/topics.json` |
 | `square` | Buildings with 3 to 6 dwellings in the square kilometer of Braunschweig with the most residents | `tables/example.json` |
 | `diagonal` | Dwellings with 120 to 129 m² in every square kilometer of 25 squares of 10 km around Braunschweig: number of the square and sum of its cells | `tables/diagonal.csv` |
-| `ipf` | Households with and without seniors in a square kilometer whose households live in three cells: published numbers and the sums to be met | `tables/ipf.json` |
+| `ipf` | Households with and without seniors in a square kilometer with three inhabited cells, all with published households: published numbers and the sums to be met | `tables/ipf.json` |
 | `regression` | One cell of 100 m that is not used for learning: census numbers, coefficients and estimates of the regression | `tables/regression.json` |
 | `mean-age` | Residents by the error of the calculated mean age of their cell, in classes of half a year | `tables/mean_age.json` |
 | `corrections` | Values before and after the corrections, copied from the design notes named in the table | `tables/corrections.json` |
 | `pipeline` | Stages and dependencies | `REGISTRY` in `cleancensus/pipeline.py` |
-| `trust` | Weight of the numbers of a cell | `TrustBlend` in `cleancensus/harmonization.py` |
+| `trust` | Weight of the numbers of a cell: standard, and the weight of dwellings, buildings by type, owners and renters | `TrustBlend` in `cleancensus/harmonization.py`, `SPEC_EXPECTED` in `cleancensus/tenure.py` |
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
 | `card-*` | Symbols without data | – |
 
 All numbers of the figures are listed in [`facts.json`](../../docs/assets/readme/facts.json). The harmonized numbers of `square`,
-`diagonal` and `ipf` are computed with the functions of the pipeline for the surrounding squares of 10 km. The pipeline also fits
-each square on its own, so that the examples correspond to a national run. The steps of `ipf` between the published numbers and the
-result are computed while drawing, and a test compares the last one with the result of the pipeline.
+`diagonal` and `ipf` are computed with the functions of the pipeline for the surrounding squares of 10 km. Like the pipeline,
+they fill inhabited cells without published households before the fit and fit each square of 10 km on its own, so that the
+examples correspond to a national run. `ipf` shows a square without such cells, which `extract` checks. The steps of `ipf`
+between the published numbers and the result are computed while drawing, and a test compares the last one with the result of
+the pipeline.
 
 For `regression` and `mean-age`, the regression is learned without the area around Braunschweig, as in the
 [acceptance test](../../docs/METHOD.md#measurement-and-acceptance). In `regression`, the length of a bar is the deviation of a number

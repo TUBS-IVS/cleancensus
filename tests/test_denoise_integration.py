@@ -21,7 +21,7 @@ from cleancensus.harmonization import BLEND_OWN, BLEND_STD, TrustBlend, build_to
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
 from cleancensus.stages import read_fit
 from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
-                                RENT_100, run_tenure)
+                                RENT_100, RENTED_1, RENTED_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
 from cleancensus.vacancy import (DWG_1, DWG_ADJ_1, HH_1, OCC_1, OCC_100, QUOTE_1 as VACANCY_1,
                                  QUOTE_100 as VACANCY_100, VAC_1, VAC_100, run_vacancy)
@@ -57,10 +57,13 @@ class SmallPipeline:
     that has no such attribute.  With the 20 squares of ``small_pipeline`` no
     regression is learned and the estimate is the local profile; ``learned_pipeline``
     has enough cells for some size classes.
+
+    ``small_cells`` switches on the rules for hidden cells and shared household groups. As in the
+    published tables, all household tables then have the same totals.
     """
 
-    def __init__(self, directory, n_squares=20):
-        self._directory, self._runs = directory, 0
+    def __init__(self, directory, n_squares=20, small_cells=False):
+        self._directory, self._runs, self._small_cells = directory, 0, small_cells
         self.tables = cache(self.run)
         _, self._cells, self._parents = make_census(5, n_squares=n_squares)
         self._add_topics()
@@ -84,6 +87,8 @@ class SmallPipeline:
             total = spec.child_row_total_col
             if total.startswith("Insgesamt_Bevoelkerung_"):
                 extra[total] = cells[POPULATION]
+            elif total in HOUSEHOLD_TOTALS and total != HH_TOTAL and self._small_cells:
+                extra[total] = cells[HH_TOTAL]
             elif total in HOUSEHOLD_TOTALS and total != HH_TOTAL:
                 # Each table has its own noise and its own unpublished cells.
                 extra[total] = ((cells[HH_TOTAL] + rng.integers(-3, 4, len(cells))).clip(lower=3)
@@ -127,6 +132,8 @@ class SmallPipeline:
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
             two_level_topics=True, full_weight_dwelling_types=True, building_types_from_dwellings=True,
+            fill_hidden_cells=self._small_cells, residents_outside_households=False,
+            shared_household_groups=self._small_cells,
             fine_age_groups=True, stages={"ages": True})
         if denoise is not None:
             cfg.denoise = denoise
@@ -330,7 +337,8 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
         if dormitory:
             cells.loc[cell, [DWG_100, DWG_ADJ_100]] = 0.0
         cfg = SimpleNamespace(mode="national", out_1=tmp_path / f"{name}_1km.parquet",
-                              out_100=tmp_path / f"{name}_100m.parquet", owner_quote_dash_as_zero=False)
+                              out_100=tmp_path / f"{name}_100m.parquet", owner_quote_dash_as_zero=False,
+                              expected_owners=False)
         squares.to_parquet(cfg.out_1, index=False)
         cells.to_parquet(cfg.out_100, index=False)
         run_tenure(cfg)
@@ -361,12 +369,14 @@ def test_tenure_and_vacancy_at_their_defaults_on_denoised_tables(small_pipeline,
     # The owner quote is a number, a dash or not listed, a vacancy rate stands in every fourth cell.
     cells[QUOTE_100] = np.where(number % 3 == 0, 50.0, 0.0)
     cells[VACANCY_100] = np.where(number % 4 == 3, 5.0, 0.0)
+    cells[RENTED_100] = np.where(number % 5 == 0, 3.0, 0.0)
     squares = small_pipeline.parents[[DWG_ADJ_1, HH_TOTAL_ADJ.replace("_100m-", "_1km-")]].reset_index()
     published = cells.groupby("GITTER_ID_1km")[[DWG_100, HH_TOTAL]].sum().loc[squares["GITTER_ID_1km"]]
     squares[[DWG_1, HH_1]] = published.to_numpy()
     with_rate = np.arange(len(squares)) % 2 == 0
     squares = squares.assign(GITTER_ID_10km="T", **{
-        QUOTE_1: np.where(np.arange(len(squares)) == 1, 0.0, 30.0), VACANCY_1: np.where(with_rate, 4.0, 0.0)})
+        QUOTE_1: np.where(np.arange(len(squares)) == 1, 0.0, 30.0), VACANCY_1: np.where(with_rate, 4.0, 0.0),
+        RENTED_1: 3.0})
     dashes = {"100m": cells["GITTER_ID_100m"][number % 3 == 1], "1km": squares["GITTER_ID_1km"][1:2]}
     monkeypatch.setattr("cleancensus.tenure.dash_cells", lambda cfg, level, feature: pd.Index(dashes[level]))
     squares.to_parquet(cfg.out_1, index=False)
@@ -374,7 +384,8 @@ def test_tenure_and_vacancy_at_their_defaults_on_denoised_tables(small_pipeline,
     run_tenure(cfg)
     run_vacancy(cfg)
     out, out_1 = pd.read_parquet(cfg.out_100), pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km")
-    assert read_fit(cfg.out_100) == {"owner_quote_dash_as_zero": True, "vacancy_gaps_from_households": True}
+    assert read_fit(cfg.out_100) == {"owner_quote_dash_as_zero": True, "expected_owners": True,
+                                          "vacancy_gaps_from_households": True}
 
     assert_close(out[OWN_100] + out[RENT_100], on[HH_TOTAL_ADJ], abs=1e-3)
     assert (on[HH_TOTAL_ADJ] - off[HH_TOTAL_ADJ]).abs().max() > 1

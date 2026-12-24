@@ -394,8 +394,8 @@ def test_finished_output_of_the_other_fit_is_refused(tmp_path):
     assert extend_fit(cfg, "1km")["fine_age_groups"] is extend_fit(cfg, "100m")["fine_age_groups"] is True
     _put(cfg, TABLES, True)
     cfg.outputs_dir.mkdir(parents=True)
-    before = {k: v for k, v in extend_fit(cfg, "1km").items() if k != "fine_age_groups"}  # a file from before the switch
-    for path in (cfg.out_1, cfg.out_100):
+    for level, path in (("1km", cfg.out_1), ("100m", cfg.out_100)):    # files from before the switch
+        before = {k: v for k, v in extend_fit(cfg, level).items() if k != "fine_age_groups"}
         write_frame(pd.DataFrame({"x": [1.0]}), path, before)
     for options in ({}, {"from_stage": "sanity"}):
         message = _refusal(cfg, **options)

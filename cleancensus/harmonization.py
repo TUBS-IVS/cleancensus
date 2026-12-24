@@ -17,7 +17,7 @@ Configure topics in build_topic_specs_for_level(), run 10km→1km and/or 1km→1
 from __future__ import annotations
 import numpy as np
 import pandas as pd
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional
 from tqdm import tqdm
 
@@ -176,7 +176,9 @@ class TopicSpec:
       - child HARD row-total column (usually "Insgesamt_*", ideally *_adj).
     Optional:
       - alpha (damping),
-      - blend (TrustBlend) for row weights w_i.
+      - blend (TrustBlend) for row weights w_i,
+      - own_weight_col: a child column with a weight per row. Where it is > 0, it replaces
+        w_i of that row (the own values of the row count that much). NaN counts as 0.
     """
     name: str
     parent_cat_cols: List[str]
@@ -184,6 +186,7 @@ class TopicSpec:
     child_row_total_col: str
     alpha: float = 0.85
     blend: TrustBlend = field(default_factory=TrustBlend)
+    own_weight_col: Optional[str] = None
 
 
 def _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_col, spec: TopicSpec) -> None:
@@ -195,6 +198,8 @@ def _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_co
         raise KeyError(f"[{spec.name}] Missing child cols: {missing_child[:5]}{'...' if len(missing_child)>5 else ''}")
     if spec.child_row_total_col not in child_df.columns:
         raise KeyError(f"[{spec.name}] Missing child total col: {spec.child_row_total_col}")
+    if spec.own_weight_col is not None and spec.own_weight_col not in child_df.columns:
+        raise KeyError(f"[{spec.name}] Missing child weight col: {spec.own_weight_col}")
     if len(spec.parent_cat_cols) != len(spec.child_cat_cols):
         raise ValueError(f"[{spec.name}] Category length mismatch parent({len(spec.parent_cat_cols)}) "
                          f"vs child({len(spec.child_cat_cols)})")
@@ -272,12 +277,14 @@ def _kernel_kw(inner_passes: int = 10, outer_iters: int = 2, rake_max_iter: int 
                 validate_row_tol=validate_row_tol, verbose=verbose)
 
 
-def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
+def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw, own=None):
     """Downscale a contiguous run of parent groups of one topic.
 
     Rows of group k are ``starts[k]:starts[k+1]`` of ``L`` (local category counts) and
     ``t_all`` (row totals); ``P[k]`` is its parent vector (``has_p[k]`` False: no parent
-    row). Returns ``(X, counters)``. Module-level so worker processes can import it.
+    row). ``own``: the weight per row of ``spec.own_weight_col``, where > 0 it replaces the blend
+    weight of the row (None: no such column). Returns ``(X, counters)``. Module-level so worker
+    processes can import it.
     """
     inner_passes, outer_iters = kw["inner_passes"], kw["outer_iters"]
     rake_max_iter, validate_row_tol = kw["rake_max_iter"], kw["validate_row_tol"]
@@ -342,6 +349,9 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
         # Loop-invariant blend target (only X changes between passes):
         #   target_ik = w_i * local_ik + (1 - w_i) * parent_share_k * t_i
         w = spec.blend.weights(t, K)
+        if own is not None:
+            o = own[a:b]
+            w = np.where(o > 0, o, w)
         target = w[:, None] * L[a:b] + (1.0 - w)[:, None] * nat_exp
 
         for _ in range(outer_iters):
@@ -472,6 +482,8 @@ def _assert_parallel_safe(specs: List[TopicSpec], child_parent_id_col: str) -> N
         writes = set(si.child_cat_cols)
         for sj in specs[i + 1:]:
             reads = set(sj.child_cat_cols) | {sj.child_row_total_col, child_parent_id_col}
+            if sj.own_weight_col is not None:
+                reads.add(sj.own_weight_col)
             overlap = writes & reads
             if overlap:
                 raise ValueError(
@@ -573,6 +585,8 @@ def downscale_topics_parallel(
         K = len(spec.child_cat_cols)
         L_full = _local_matrix(child_df, spec.child_cat_cols)
         t_full = pd.to_numeric(child_df[spec.child_row_total_col], errors="coerce").fillna(0.0).to_numpy(float)
+        own_full = (None if spec.own_weight_col is None else
+                    pd.to_numeric(child_df[spec.own_weight_col], errors="coerce").fillna(0.0).to_numpy(float))
         parent_map = _parent_sums(parent_df, spec.parent_cat_cols, pids_parent)
 
         k_topic = max(1, round(n_chunks * topic_cost[ti] / total_cost))
@@ -580,15 +594,15 @@ def downscale_topics_parallel(
             pids = order[k0:k1]
             pos = np.concatenate(pos_list[k0:k1])
             P, has_p = _parent_matrix(pids, parent_map, K)
-            payloads.append((spec, pids, group_starts(sizes[k0:k1]),
-                             L_full[pos], t_full[pos], P, has_p, kw))
+            payload = (spec, pids, group_starts(sizes[k0:k1]), L_full[pos], t_full[pos], P, has_p, kw)
+            payloads.append(payload if own_full is None else (*payload, own_full[pos]))
             costs.append(float(weights[k0:k1].sum()) * K)
             owners.append(ti)
             positions.append(pos)
         outs[ti] = np.full((n, K), np.nan)
         n_parents[ti] = len(parent_map)
         parts[ti] = []
-        del L_full, t_full
+        del L_full, t_full, own_full
 
     remaining = {ti: owners.count(ti) for ti in range(len(specs))}
     if _log_progress:
@@ -643,6 +657,18 @@ def levelize(cols_10km: List[str], level: str) -> List[str]:
     from_str = "_10km-Gitter"
     to_str   = f"_{level}-Gitter"
     return [c.replace(from_str, to_str) for c in cols_10km]
+
+
+def number_matrix(df: pd.DataFrame, columns: List[str]) -> np.ndarray:
+    """
+    A new float64 array with one column per name; missing values and text without a number count as 0.
+    Column by column, so that 3 million rows are copied once. The array is column-major, as from pandas:
+    the memory layout decides the last digit of row sums.
+    """
+    values = np.empty((len(df), len(columns)), order="F")
+    for position, column in enumerate(columns):
+        values[:, position] = pd.to_numeric(df[column], errors="coerce").fillna(0.0).to_numpy(float)
+    return values
 
 # ---------------------------------------------------------------------
 # 4.5) Normalize parent category vectors to their parent totals
@@ -943,14 +969,7 @@ def apply_adj_for_all_topics(
             )
             if verbose:
                 log.info(f"Created {adj_col} for topic '{spec.name}'")
-        specs_out.append(TopicSpec(
-            name=spec.name,
-            parent_cat_cols=spec.parent_cat_cols,
-            child_cat_cols=spec.child_cat_cols,
-            child_row_total_col=adj_col,
-            alpha=spec.alpha,
-            blend=spec.blend,
-        ))
+        specs_out.append(replace(spec, child_row_total_col=adj_col))
     return specs_out
 
 

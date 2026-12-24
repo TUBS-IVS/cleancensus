@@ -10,6 +10,7 @@ from typing import Iterable
 import numpy as np
 import pandas as pd
 
+from cleancensus.harmonization import number_matrix
 from cleancensus.logsetup import get_logger
 
 log = get_logger("building_types")
@@ -50,10 +51,6 @@ def check_dwellings(columns: Iterable[str], level: str, path) -> None:
                              f"fitted ones. Use the tables from before that run; {off}")
 
 
-def _counts(df: pd.DataFrame, columns: list[str]) -> np.ndarray:
-    return df[columns].apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(float)
-
-
 def fill_from_dwellings(df: pd.DataFrame, level: str) -> pd.DataFrame:
     """The ten building types and their total ("1km" or "100m"), hidden numbers estimated from the dwellings.
 
@@ -61,8 +58,8 @@ def fill_from_dwellings(df: pd.DataFrame, level: str) -> pd.DataFrame:
     Published numbers are returned as they are; missing values count as 0. ``df`` stays unchanged.
     """
     types = [f"{kind}_Geb_Gebaeudetyp_Groesse_{level}-Gitter" for kind in DWELLINGS_PER_BUILDING]
-    buildings, dwellings = _counts(df, types), _counts(df, dwelling_columns(level))
-    total = _counts(df, [total_column(level)])[:, 0]
+    buildings, dwellings = number_matrix(df, types), number_matrix(df, dwelling_columns(level))
+    total = number_matrix(df, [total_column(level)])[:, 0]
 
     estimate = dwellings / np.array([*DWELLINGS_PER_BUILDING.values()])
     estimate = np.where(_AT_LEAST_ONE & (dwellings > 0), np.maximum(estimate, 1.0), estimate)

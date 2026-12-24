@@ -49,6 +49,14 @@ PINNED = {
                                  "d3978e30318de9b798710656e0aaab1539774681"),
     "z22_5615909.py": ("5615909680f219844f31616c51cdde4164d13a99", "cleancensus/z22.py",
                        "de50bced2181e375a83429598288229a750efdf4"),
+    # the owners before [harmonize] expected_owners: what the switch gives when it is off
+    "tenure_9292b18.py": ("9292b184dfdcbed20fff8b23ee1c0a7126af6267", "cleancensus/tenure.py",
+                          "bfc7bbc2c7aa0b7fc957e33f194e2c3d466b0c94"),
+    # main before the small-cell rules: their switches off must give the same files
+    "stages_4c25742.py": ("4c257420ae65c8633fdb6e8e2e03ad846f2af022", "cleancensus/stages.py",
+                          "be9e6d9463728a02fc3f3a94bbcef7c51278adfb"),
+    "topics8_2116448.py": ("2116448d7c42b67f6590952e6b2983fb07b93e0b", "cleancensus/topics8.py",
+                           "b699f9e3da6c3a7a80de29eeddb284c5a09cae84"),
 }
 
 
@@ -141,7 +149,8 @@ def test_provenance_finds_content_that_first_arose_in_a_merge(tmp_path, monkeypa
 
     base = [f"line {i}\n" for i in range(10)]
     f = tmp_path / "f.txt"
-    git("init", "-q", "-b", "main")
+    git("init", "-q")
+    git("symbolic-ref", "HEAD", "refs/heads/main")  # "init -b" needs git 2.28
     f.write_text("".join(base), encoding="utf-8")
     git("add", "f.txt")
     git("commit", "-q", "-m", "base")

@@ -142,11 +142,11 @@ def test_undeclared_square_and_cells_without_a_square_in_blocks():
 SUBSET = '[scope]\nmode = "subset"\nars_prefixes = ["03101"]'
 
 
-def _config(tmp_path, extra="", run=""):
+def _config(tmp_path, extra="", run="", harmonize=""):
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "c.toml").write_text(
         '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n'
-        f'[harmonize]\ntopics = ["Geb_Gebaeudetyp"]\n[run]\n{run}\n{extra}\n', encoding="utf-8")
+        f'[harmonize]\ntopics = ["Geb_Gebaeudetyp"]\n{harmonize}\n[run]\n{run}\n{extra}\n', encoding="utf-8")
     cfg = load_config(tmp_path / "c.toml")
     cfg.inputs_dir.mkdir(exist_ok=True)
     cfg.outputs_dir.mkdir(exist_ok=True)
@@ -187,6 +187,27 @@ def test_report_separates_guaranteed_rules(tmp_path, caplog, monkeypatch):
     assert not [w for w in warnings if "Whg_Gebaeudetyp" in w or "dwellings" in w]
     info = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
     assert any("consistency_t.csv" in m for m in info)
+
+
+GROUP_RULES = ("singles", "single_parents", "couples", "multi_person_without_nuclear_family")
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_shared_household_groups_are_guaranteed_only_with_the_switch(tmp_path, shared):
+    cfg = _config(tmp_path, harmonize=f"shared_household_groups = {str(shared).lower()}")
+    _write_outputs(cfg)
+    for level, path in (("100m", cfg.out_100), ("1km", cfg.out_1)):
+        frame = pd.read_parquet(path)
+        for topic, values in (("Haushaltsgroesse", (3, 0, 4, 0, 0, 0)), ("Lebensform", (3, 4, 0, 0, 0, 0, 0)),
+                              ("HH_Familientyp", (3, 0, 4, 0, 0))):
+            _fill(frame, level, topic, [float(v) for v in values], float(sum(values)))
+        frame.to_parquet(path, index=False)
+    consistency.report_consistency(cfg)
+    report = pd.read_csv(cfg.outputs_dir / "consistency_t.csv")
+    groups = report[report["rule"].isin(GROUP_RULES)]
+    assert set(groups["rule"]) == set(GROUP_RULES) and (groups["guaranteed"] == shared).all()
+    others = report[report["rule"].isin(["households", "couples_with_children_vs_size"])]
+    assert len(others) and not others["guaranteed"].any()
 
 
 def test_findings_never_fail_a_run(tmp_path):

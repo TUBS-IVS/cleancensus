@@ -31,11 +31,19 @@ from cleancensus.harmonization import (
     impute_orphan_rows_100m,
 )
 from cleancensus.hierarchy import downscale_topics, fitting_specs
-from cleancensus import names
+from cleancensus import hidden_cells, names
 from cleancensus.logsetup import get_logger
+from cleancensus.shared_groups import LIVING, check_family_columns, complete, family_columns, impute_orphans
+from cleancensus.shared_groups import downscale_topics as downscale_shared
 from cleancensus.stages import DOWNSCALE_KW
 
 log = get_logger("topics8")
+
+
+def _active_rules(specs, fill_hidden: bool, shared_groups: bool) -> tuple[bool, bool]:
+    """Whether hidden cells are filled and household groups shared: only if a topic of the run is concerned."""
+    return (fill_hidden and bool(hidden_cells.fillable(specs)),
+            shared_groups and any(spec.name == LIVING for spec in specs))
 
 
 # ---------------------------------------------------------------------------
@@ -44,12 +52,16 @@ log = get_logger("topics8")
 
 def run_topics8_1km(
     df10_path: str | Path, df1_path: str | Path, out_1_path: str | Path, *, two_level: bool = True,
+    fill_hidden: bool = False, shared_groups: bool = False,
 ) -> None:
     """Port of the notebook 10km->1km block for the 8 original categorical topics.
 
     Reads the 10km and 1km pickles, applies the 8-topic harmonization, and writes
     the enriched 1km parquet to out_1_path. ``two_level`` fits country of birth as
     domestic/foreign first and the foreign groups second (see hierarchy.downscale_topics).
+    ``fill_hidden`` fills inhabited squares without published households (hidden_cells.py),
+    ``shared_groups`` fits the household tables to the same groups (shared_groups.py). The
+    published totals of the output stay.
     """
     df10_path = Path(df10_path)
     df1_path = Path(df1_path)
@@ -80,6 +92,15 @@ def run_topics8_1km(
     log.info("building specs ...")
     specs = build_topic_specs_for_level("1km")
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
+    fills, shares = _active_rules(specs, fill_hidden, shared_groups)
+    if fills:
+        hidden_cells.check_columns(df1.columns, "1km", df1_path, specs)
+    if shares:
+        check_family_columns(df10.columns, "10km", df10_path)
+        check_family_columns(df1.columns, "1km", df1_path)
+        for df, level in ((df10, "10km"), (df1, "1km")):
+            completed = complete(df, level)
+            df[completed.columns] = completed
 
     normalize_parent_categories_for_specs(
         parent_df=df10,
@@ -87,6 +108,9 @@ def run_topics8_1km(
         child_level="1km",
         verbose=True,
     )
+    if fills:
+        published = hidden_cells.published_totals(df1, specs)
+        specs = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
 
     specs = apply_adj_for_all_topics(
         parent_df=df10,
@@ -100,7 +124,8 @@ def run_topics8_1km(
     # Topics are independent (downscale_topics_parallel asserts that no topic reads a
     # column another one writes), so running them together and applying the results in
     # spec order equals the former one-topic-at-a-time loop.
-    results = downscale_topics(
+    fit = downscale_shared if shares else downscale_topics
+    results = fit(
         parent_df=df10,
         child_df=df1,
         parent_id_col="GITTER_ID_10km",
@@ -114,6 +139,8 @@ def run_topics8_1km(
         res = results[spec.name]
         for c in spec.child_cat_cols:
             df1[c] = res[c].values
+    if fills:
+        hidden_cells.restore_published(df1, specs, published)
 
     out_1_path.parent.mkdir(parents=True, exist_ok=True)
     with replacing(out_1_path) as tmp:
@@ -133,6 +160,8 @@ def run_topics8_100m(
     cfg=None,
     *,
     two_level: bool = True,
+    fill_hidden: bool = False,
+    shared_groups: bool = False,
 ) -> None:
     """Port of the notebook 1km->100m block + inline happyorphans pass.
 
@@ -150,6 +179,8 @@ def run_topics8_100m(
     cfg : Config, optional
         With [denoise] enabled the IPF uses the denoised household sizes and totals.
         The raw totals of the output stay raw.
+    two_level, fill_hidden, shared_groups : bool
+        As in run_topics8_1km. Cells without a square are completed but not filled.
     """
     import pyarrow as pa
     import pyarrow.dataset as ds
@@ -173,6 +204,13 @@ def run_topics8_100m(
         needed_cols_100.update(spec.child_cat_cols)
     # Intersect with columns actually present in the file
     _pq_avail = set(pq.ParquetFile(path_100).schema_arrow.names)
+    fills, shares = _active_rules(topics_100m, fill_hidden, shared_groups)
+    if fills:
+        hidden_cells.check_columns(_pq_avail, "100m", path_100, topics_100m)
+        needed_cols_100.add(hidden_cells.residents_column("100m"))
+    if shares:
+        check_family_columns(_pq_avail, "100m", path_100)
+        needed_cols_100.update(family_columns("100m"))
     needed_cols_100 = sorted(needed_cols_100 & _pq_avail)
 
     log.info(f"reading {path_100} (cols={len(needed_cols_100)}) ...")
@@ -193,6 +231,13 @@ def run_topics8_100m(
         df100_min.reset_index(drop=True, inplace=True)
         log.info(f"subset: {len(df1):,} parent 1km cells, {len(df100_min):,} 100m cells")
 
+    # Columns that only the two rules read go again without a copy of the frame (del, not drop).
+    if shares:
+        completed = complete(df100_min, "100m").astype(np.float32)
+        df100_min[completed.columns] = completed
+        for c in family_columns("100m"):
+            del df100_min[c]
+
     # Orphan flag: 100m cells whose 1km parent is not in df1
     p_1km = set(df1["GITTER_ID_1km"].unique())
     df100_min["is_orphan"] = ~df100_min["GITTER_ID_1km"].isin(p_1km)
@@ -201,6 +246,9 @@ def run_topics8_100m(
 
     log.info(f"non-orphan 100m cells: {len(df100_ok):,} | orphan: {df100_min['is_orphan'].sum():,}")
 
+    if fills:
+        hidden = hidden_cells.hidden_rows(df100_ok, "100m")  # by the published households, so before denoising
+        del df100_min[hidden_cells.residents_column("100m")]
     if getattr(cfg, "denoise", DenoiseConfig()).enabled:
         # Only df100_ok, the input of the IPF. df100_min keeps the raw totals, which fill
         # the orphans and are written in subset mode.
@@ -209,6 +257,9 @@ def run_topics8_100m(
             df100_ok, cfg, sizes.child_cat_cols + household_total_columns(df100_ok))
         topics_100m = [replace(s, blend=TrustBlend(w_min=1.0)) if s is sizes else s
                        for s in topics_100m]
+    if fills:
+        # Also only df100_ok: rows without a square and the published totals of the output stay.
+        topics_100m = hidden_cells.fill_in_place(df100_ok, "100m", topics_100m, hidden)
 
     # Create *_adj totals and flip specs
     topics_100m = apply_adj_for_all_topics(
@@ -227,7 +278,8 @@ def run_topics8_100m(
     # Downscale each topic (parallel worker processes; results identical to
     # the sequential loop — topics are independent, disjoint column sets)
     log.info(f"downscaling {len(topics_100m)} topics (parallel workers) ...")
-    results = downscale_topics(
+    fit = downscale_shared if shares else downscale_topics
+    results = fit(
         parent_df=df1_ok,
         child_df=df100_ok,
         parent_id_col="GITTER_ID_1km",
@@ -249,13 +301,16 @@ def run_topics8_100m(
         if raw_tot in df100_min.columns:
             df100_min.loc[mask, spec.child_row_total_col] = df100_min.loc[mask, raw_tot].values
 
-    impute_orphan_rows_100m(
-        df=df100_min,
-        specs=fitting_specs(topics_100m, two_level=two_level),
-        orphan_flag_col="is_orphan",
-        dtype_out=np.float32,
-        verbose=True,
-    )
+    if shares:
+        impute_orphans(df100_min, specs=topics_100m, two_level=two_level)
+    else:
+        impute_orphan_rows_100m(
+            df=df100_min,
+            specs=fitting_specs(topics_100m, two_level=two_level),
+            orphan_flag_col="is_orphan",
+            dtype_out=np.float32,
+            verbose=True,
+        )
 
     out_100_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -330,6 +385,11 @@ def run_topics8_100m(
 # Config-driven orchestration wrapper
 # ---------------------------------------------------------------------------
 
+def _switches(cfg) -> dict[str, bool]:
+    return dict(two_level=cfg.two_level_topics, fill_hidden=cfg.fill_hidden_cells,
+                shared_groups=cfg.shared_household_groups)
+
+
 def run_topics8_1km_stage(cfg) -> None:
     """Pipeline entry point for the topics8 1km pass (10km -> 1km)."""
     work_dir = cfg.work_dir
@@ -338,7 +398,7 @@ def run_topics8_1km_stage(cfg) -> None:
     df1_path = names.resolve(work_dir, names.work("ages", "1km"))
     out_1 = work_dir / names.work("topics8", "1km")
     log.info("running 1km pass ...")
-    run_topics8_1km(df10_path, df1_path, out_1, two_level=cfg.two_level_topics)
+    run_topics8_1km(df10_path, df1_path, out_1, **_switches(cfg))
 
 
 def run_topics8_100m_stage(cfg) -> None:
@@ -355,10 +415,10 @@ def run_topics8_100m_stage(cfg) -> None:
     if parents is not None:
         subset_out = out_100.with_name(out_100.stem + "_SUBSET.parquet")
         log.info(f"running 100m subset pass -> {subset_out}")
-        run_topics8_100m(out_1, path_100, subset_out, parents=parents, cfg=cfg, two_level=cfg.two_level_topics)
+        run_topics8_100m(out_1, path_100, subset_out, parents=parents, cfg=cfg, **_switches(cfg))
     else:
         log.info("running 100m national pass ...")
-        run_topics8_100m(out_1, path_100, out_100, parents=None, cfg=cfg, two_level=cfg.two_level_topics)
+        run_topics8_100m(out_1, path_100, out_100, parents=None, cfg=cfg, **_switches(cfg))
 
 
 def run_topics8(cfg) -> None:
