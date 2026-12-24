@@ -4,6 +4,9 @@ topic from the Eigentuemerquote ratio, anchored to the harmonized household tota
 Dash in the quote: the published table lists cells without owners with a dash. It is a value, not a
 gap; cells that are not listed have no value. Only the raw table tells them apart, so this stage
 reads it ([harmonize] owner_quote_dash_as_zero; docs/METHOD.md, "Quote semantics").
+Every square and cell gets the owners expected for its kind of row, from its quote, its published households and
+its rented dwellings ([harmonize] expected_owners; docs/METHOD.md, "Expected owners"). These owners count in
+full in the fit, whatever the size of the cell.
 
 Universe: the quote is the share of owner-occupied dwellings among the occupied dwellings in
 residential buildings, without dormitories and homes. Where a cell has clearly more households
@@ -27,10 +30,12 @@ from dataclasses import replace
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from cleancensus.atomic import replacing
+from cleancensus.expected_owners import RENTED, check_columns, expected_owners
 from cleancensus.harmonization import (
-    TopicSpec, TrustBlend, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
+    TopicSpec, TrustBlend, BLEND_OWN, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.logsetup import get_logger
 from cleancensus.stages import DOWNSCALE_KW, fit_metadata, missing_columns, read_fit, write_frame
@@ -44,8 +49,10 @@ QUOTE_1 = "Eigentuemerquote_Eigentuemerquote_1km-Gitter"
 QUOTE_100 = "Eigentuemerquote_Eigentuemerquote_100m-Gitter"
 HH_ADJ_1 = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_1km-Gitter_adj"
 HH_ADJ_100 = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Gitter_adj"
+HH_1 = HH_ADJ_1.removesuffix("_adj")
 HH_100, DWG_100 = HH_ADJ_100.removesuffix("_adj"), DWG_ADJ_100.removesuffix("_adj")
 COUNT_COLS = [HH_ADJ_100, DWG_ADJ_100, HH_100, DWG_100]
+RENTED_1, RENTED_100 = f"{RENTED}_1km-Gitter", f"{RENTED}_100m-Gitter"
 QUOTE_FEATURE = ("owner_occupier", 0)     # the quote in the raw z22data files
 OWN_1, RENT_1 = "EigentuemerHH_Tenure_1km-Gitter", "MieterHH_Tenure_1km-Gitter"
 OWN_100, RENT_100 = "EigentuemerHH_Tenure_100m-Gitter", "MieterHH_Tenure_100m-Gitter"
@@ -63,6 +70,9 @@ SPEC = TopicSpec(
 # weight stays below 1 so that cells without owners can still take some where the square has more than its
 # other cells hold.
 SPEC_DASH = replace(SPEC, blend=TrustBlend(w_min=0.80, t_pc=10.0, w_max=0.999))
+# The expected owners already hold what the perturbation hides: after them the quote of the square says nothing
+# more about a cell with a quote (docs/METHOD.md, "Expected owners").
+SPEC_EXPECTED = replace(SPEC, blend=BLEND_OWN)
 
 # Households a cell must have beyond its dwellings before the rule applies. Smaller differences
 # are noise: the published counts are perturbed, and counts below 3 are not published.
@@ -136,22 +146,9 @@ def _listed_with_dash(cfg, level: str, ids: pd.Series, quote: pd.Series) -> np.n
     return dash
 
 
-def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None,
-                        no_owner: np.ndarray | None = None, in_cells: pd.Series | None = None) -> pd.DataFrame:
-    """Derive owner/renter counts at 1km. Missing quotes (==0) with households get
-    the HH-weighted mean quote of their 10km group (national mean as last resort).
-
-    ``inside``: households within the rooms table, indexed by GITTER_ID_1km, for the squares
-    that also have households beyond it. The quote and its means use only these.
-    ``no_owner``: mask of the squares listed with a dash. Their quote is 0, not missing.
-    ``in_cells``: _owners_by_square of all cells. Squares without a number get at least these."""
-    q = pd.to_numeric(df1[QUOTE_1], errors="coerce").fillna(0.0).clip(0.0, 100.0)
-    total = pd.to_numeric(df1[HH_ADJ_1], errors="coerce").fillna(0.0)
-    hh = total
-    if inside is not None:
-        known = df1["GITTER_ID_1km"].map(inside)
-        hh = total.where(known.isna(), known.astype(total.dtype))
-
+def _owners_from_quotes(df1: pd.DataFrame, q: pd.Series, hh: pd.Series, no_owner: np.ndarray | None) -> pd.Series:
+    """Quote x households. Missing quotes (==0) with households get the HH-weighted mean quote of
+    their 10km group (national mean as last resort)."""
     has_quote = q > 0 if no_owner is None else (q > 0) | no_owner
     missing = ~has_quote & (hh > 0)
     have = has_quote & (hh > 0)
@@ -172,8 +169,30 @@ def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None,
         f"| filled from 10km group={int(missing.sum()) - n_natfill:,} "
         f"| filled national mean={n_natfill:,} (nat mean={nat_mean:.1f}%)"
     )
+    return q_eff / 100.0 * hh
 
-    own = q_eff / 100.0 * hh
+
+def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None,
+                        no_owner: np.ndarray | None = None, in_cells: pd.Series | None = None,
+                        expected: bool = False) -> pd.DataFrame:
+    """Derive owner/renter counts at 1km, from the quotes or, if ``expected``, by the rule for every kind of row.
+
+    ``inside``: households within the rooms table, indexed by GITTER_ID_1km, for the squares
+    that also have households beyond it. The quote, its means and the rule use only these.
+    ``no_owner``: mask of the squares listed with a dash. Their quote is 0, not missing.
+    ``in_cells``: _owners_by_square of all cells. Squares without a number get at least these."""
+    q = pd.to_numeric(df1[QUOTE_1], errors="coerce").fillna(0.0).clip(0.0, 100.0)
+    total = pd.to_numeric(df1[HH_ADJ_1], errors="coerce").fillna(0.0)
+    hh = total
+    known = pd.Series(np.nan, index=df1.index) if inside is None else df1["GITTER_ID_1km"].map(inside)
+    if inside is not None:
+        hh = total.where(known.isna(), known.astype(total.dtype))
+
+    if expected:
+        published = pd.to_numeric(df1[HH_1], errors="coerce").where(known.isna(), known)
+        own = pd.Series(expected_owners("1km", q, no_owner, published, df1[RENTED_1], hh), index=df1.index)
+    else:
+        own = _owners_from_quotes(df1, q, hh, no_owner)
     if in_cells is not None:
         least = df1["GITTER_ID_1km"].map(in_cells).fillna(0.0).clip(upper=hh)
         raised = (q <= 0) & (least > own)
@@ -184,15 +203,33 @@ def build_parent_tenure(df1: pd.DataFrame, inside: pd.Series | None = None,
     return df1
 
 
+def _quotes_as_published(df100: pd.DataFrame, q: pd.Series, hh: pd.Series, no_owner: np.ndarray | None) -> None:
+    """Start values of the cells: quote x households, nothing for a cell without a quote (the fit fills it)."""
+    sig = q > 0
+    if no_owner is not None:
+        log.info(f"cells listed with a dash (no owner)={int((no_owner & (hh > 0)).sum()):,} "
+                 f"| households in them={hh[no_owner].sum():,.0f}")
+        sig = sig | no_owner
+    log.info(
+        f"inhabited={int((hh > 0).sum()):,} "
+        f"| local signal={int((sig & (hh > 0)).sum()):,} "
+        f"| no signal (parent-share fill)={int(((~sig) & (hh > 0)).sum()):,}"
+    )
+    df100[OWN_100] = np.where(sig, q / 100.0 * hh, 0.0).astype(np.float32)
+    df100[RENT_100] = np.where(sig, (hh - df100[OWN_100]).clip(lower=0), 0.0).astype(np.float32)
+
+
 def _add_tenure(df1: pd.DataFrame, df100: pd.DataFrame, inside: pd.Series,
                 dashes: tuple[np.ndarray, np.ndarray] | None = None,
-                in_cells: pd.Series | None = None) -> pd.DataFrame:
+                in_cells: pd.Series | None = None, rented: np.ndarray | None = None) -> pd.DataFrame:
     """Add the tenure columns to both frames (df100 in place) and return the 1km frame.
 
     df100 needs GITTER_ID_1km, is_orphan, QUOTE_100 and COUNT_COLS. ``inside`` is
     _inside_by_square and ``in_cells`` _owners_by_square of all cells, also in subset mode:
     df1 holds all squares there. ``dashes`` are the masks of the rows of df1 and df100 listed
     with a dash (no owner). None for both reads every quote of 0 as missing.
+    ``rented``: the published rented dwellings of the rows of df100. With them every row gets its
+    expected owners, which also needs HH_1 and RENTED_1 in df1. None: [harmonize] expected_owners is off.
     """
     no_owner_1, no_owner_100 = dashes or (None, None)
     df100["is_orphan"] = df100["is_orphan"] | ~df100["GITTER_ID_1km"].isin(
@@ -208,23 +245,19 @@ def _add_tenure(df1: pd.DataFrame, df100: pd.DataFrame, inside: pd.Series,
         f"cells with households beyond the rooms table={int((beyond > 0).sum()):,} "
         f"| these households (set to renters)={beyond.sum():,.0f} of {total.sum():,.0f}"
     )
-    df1 = build_parent_tenure(df1, inside, no_owner_1, in_cells)
+    df1 = build_parent_tenure(df1, inside, no_owner_1, in_cells, expected=rented is not None)
 
-    sig = q > 0
-    if no_owner_100 is not None:
-        log.info(f"cells listed with a dash (no owner)={int((no_owner_100 & (hh > 0)).sum()):,} "
-                 f"| households in them={hh[no_owner_100].sum():,.0f}")
-        sig = sig | no_owner_100
-    log.info(
-        f"inhabited={int((hh > 0).sum()):,} "
-        f"| local signal={int((sig & (hh > 0)).sum()):,} "
-        f"| no signal (parent-share fill)={int(((~sig) & (hh > 0)).sum()):,}"
-    )
-    df100[OWN_100] = np.where(sig, q / 100.0 * hh, 0.0).astype(np.float32)
-    df100[RENT_100] = np.where(sig, (hh - df100[OWN_100]).clip(lower=0), 0.0).astype(np.float32)
+    if rented is not None:
+        published = df100[HH_100].where(beyond == 0, df100[DWG_100])
+        df100[OWN_100] = expected_owners("100m", q, no_owner_100, published, rented, hh).astype(np.float32)
+        df100[RENT_100] = (hh - df100[OWN_100]).clip(lower=0).astype(np.float32)
+        spec = SPEC_EXPECTED
+    else:
+        _quotes_as_published(df100, q, hh, no_owner_100)
+        spec = SPEC if dashes is None else SPEC_DASH
 
     # The downscale sees only the households within the rooms table, at both levels.
-    spec = replace(SPEC if dashes is None else SPEC_DASH, child_row_total_col=_INSIDE)
+    spec = replace(spec, child_row_total_col=_INSIDE)
     df100_ok = df100.loc[ok].copy()
     df1_ok = df1.loc[df1["GITTER_ID_1km"].isin(df100_ok["GITTER_ID_1km"])].copy()
     known = df1_ok["GITTER_ID_1km"].map(inside)
@@ -262,6 +295,11 @@ def run_tenure(cfg) -> None:
       - National mode: streams cfg.out_100 -> .tmp.parquet, then replaces in place.
       - Subset mode:   reads/mutates/overwrites the _SUBSET.parquet frame.
     """
+    rented_col = [RENTED_100] * cfg.expected_owners
+    if cfg.expected_owners:
+        source_100 = cfg.resolved_path_100 if cfg.mode == "subset" else cfg.out_100
+        check_columns(pq.read_schema(cfg.out_1).names, [HH_1, RENTED_1], cfg.out_1)
+        check_columns(pq.read_schema(source_100).names, rented_col, source_100)
     df1 = pd.read_parquet(cfg.out_1)
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
     dash_as_zero, dashes, in_cells = cfg.owner_quote_dash_as_zero, None, None
@@ -283,7 +321,7 @@ def run_tenure(cfg) -> None:
         p_1km_sub = set(df100["GITTER_ID_1km"].unique())
         df_src = pd.read_parquet(
             cfg.resolved_path_100,
-            columns=["GITTER_ID_1km", "is_orphan", *source_cols] + ["GITTER_ID_100m"] * dash_as_zero)
+            columns=["GITTER_ID_1km", "is_orphan", *source_cols, *rented_col] + ["GITTER_ID_100m"] * dash_as_zero)
         df_src["GITTER_ID_1km"] = df_src["GITTER_ID_1km"].astype(str).str.strip()
         inside = _inside_by_square(df_src)
         used = df_src["GITTER_ID_1km"].isin(p_1km_sub)
@@ -295,8 +333,9 @@ def run_tenure(cfg) -> None:
         # Align by position (same scan order as stage_b)
         for c in source_cols:
             df100[c] = df_src[c].values
+        rented = df_src[RENTED_100].to_numpy() if cfg.expected_owners else None  # not a column of the subset file
 
-        df1 = _add_tenure(df1, df100, inside, dashes, in_cells)
+        df1 = _add_tenure(df1, df100, inside, dashes, in_cells, rented)
         write_frame(df1, cfg.out_1, _fit(cfg, cfg.out_1))
         log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
         write_frame(df100, subset_path, _fit(cfg, subset_path))
@@ -306,9 +345,8 @@ def run_tenure(cfg) -> None:
     # National mode: read the needed columns from cfg.out_100, then stream append
     import pyarrow as pa
     import pyarrow.dataset as ds
-    import pyarrow.parquet as pq
 
-    cols = ["GITTER_ID_1km", "is_orphan", QUOTE_100, *COUNT_COLS] + ["GITTER_ID_100m"] * dash_as_zero
+    cols = ["GITTER_ID_1km", "is_orphan", QUOTE_100, *COUNT_COLS, *rented_col] + ["GITTER_ID_100m"] * dash_as_zero
     df100 = pd.read_parquet(cfg.out_100, columns=cols).reset_index(drop=True)
     if dash_as_zero:
         dashes = dashes_1, _listed_with_dash(cfg, "100m", df100.pop("GITTER_ID_100m"), df100[QUOTE_100])
@@ -316,8 +354,9 @@ def run_tenure(cfg) -> None:
     df100["is_orphan"] = df100["is_orphan"].astype(bool)
     if dash_as_zero:
         in_cells = _owners_by_square(df100)
+    rented = df100.pop(RENTED_100).to_numpy() if cfg.expected_owners else None
 
-    df1 = _add_tenure(df1, df100, _inside_by_square(df100), dashes, in_cells)
+    df1 = _add_tenure(df1, df100, _inside_by_square(df100), dashes, in_cells, rented)
     write_frame(df1, cfg.out_1, _fit(cfg, cfg.out_1))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
@@ -373,8 +412,6 @@ def check_tenure(cfg) -> int:
     senior_col = (
         "Insgesamt_Haushalte_Seniorenstatus_eines_privaten_Haushalts_100m-Gitter_adj"
     )
-    import pyarrow.parquet as pq
-
     rerun = "an output of an older version needs --from extend --force"
     available = set(pq.ParquetFile(path_100).schema_arrow.names)
     columns = [OWN_100, RENT_100, *COUNT_COLS, "is_orphan"]

@@ -49,6 +49,9 @@ PINNED = {
                                  "d3978e30318de9b798710656e0aaab1539774681"),
     "z22_5615909.py": ("5615909680f219844f31616c51cdde4164d13a99", "cleancensus/z22.py",
                        "de50bced2181e375a83429598288229a750efdf4"),
+    # the owners before [harmonize] expected_owners: what the switch gives when it is off
+    "tenure_9292b18.py": ("9292b184dfdcbed20fff8b23ee1c0a7126af6267", "cleancensus/tenure.py",
+                          "bfc7bbc2c7aa0b7fc957e33f194e2c3d466b0c94"),
 }
 
 

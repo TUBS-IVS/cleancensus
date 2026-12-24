@@ -4,6 +4,9 @@ Square A: a block (dash), houses with a quote, a cell that is not listed, a smal
 Square B holds only blocks with a dash, although 5 % of its households own. Square N is itself
 listed with a dash, square U is not listed. Square P is listed with a dash, although one of its cells
 publishes owners. All squares lie in one 10 km group. The subset leaves out square B.
+
+The numbers hold for the quote alone, [harmonize] expected_owners = false; the rule on top of the dash has its
+own file, test_expected_owners.
 """
 from __future__ import annotations
 
@@ -18,8 +21,8 @@ from cleancensus.config import load_config
 from cleancensus.harmonization import BLEND_STD, downscale_topics_parallel
 from cleancensus.stages import read_fit
 from cleancensus.tenure import (
-    COUNT_COLS, DWG_ADJ_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1, RENT_100,
-    check_tenure, run_tenure,
+    COUNT_COLS, HH_1, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1, RENT_100, RENTED_1,
+    RENTED_100, check_tenure, run_tenure,
 )
 
 # name: square, households, published owner quote (None: dash, NaN: not listed)
@@ -45,12 +48,13 @@ def _write_raw(folder, level, quotes, x0, y, step):
                    folder / "owner_occupier_0.parquet")
 
 
-def _run(root, mode="national", switch="true", raw=True):
+def _run(root, mode="national", switch="true", raw=True, expected="false"):
     root.mkdir()
     scope = f'mode = "{mode}"' + ('\nars_prefixes = ["03101"]' if mode == "subset" else "")
     (root / "c.toml").write_text(
         f'[data]\ninputs_dir = "data/inputs"\noutputs_dir = "data/outputs"\nversion_tag = "t"\n'
-        f'[harmonize]\nowner_quote_dash_as_zero = {switch}\n[scope]\n{scope}\n', encoding="utf-8")
+        f'[harmonize]\nowner_quote_dash_as_zero = {switch}\nexpected_owners = {expected}\n[scope]\n{scope}\n',
+        encoding="utf-8")
     cfg = load_config(root / "c.toml")
     cfg.inputs_dir.mkdir(parents=True)
     cfg.outputs_dir.mkdir()
@@ -64,20 +68,22 @@ def _run(root, mode="national", switch="true", raw=True):
         HH_ADJ_100: [hh for _, hh, _ in CELLS.values()], QUOTE_100: [published(q) for _, _, q in CELLS.values()]})
     for c in COUNT_COLS:
         cells[c] = cells[HH_ADJ_100]
-    cells["is_orphan"] = False
+    cells["is_orphan"], cells[RENTED_100] = False, 3.0
     households = cells.groupby("GITTER_ID_1km")[HH_ADJ_100].sum()
     pd.DataFrame({
         "GITTER_ID_1km": ID_1.values(), "GITTER_ID_10km": "T", QUOTE_1: [published(q) for q in SQUARES.values()],
-        HH_ADJ_1: [households[i] for i in ID_1.values()]}).to_parquet(cfg.out_1, index=False)
+        HH_ADJ_1: [households[i] for i in ID_1.values()], HH_1: [households[i] for i in ID_1.values()],
+        RENTED_1: 3.0}).to_parquet(cfg.out_1, index=False)
     path = cfg.out_100
     if mode == "subset":
         cells.to_parquet(cfg.path_100, index=False)
         path = path.with_name(path.stem + "_SUBSET.parquet")
-        cells = cells[cells["GITTER_ID_1km"] != ID_1["B"]].drop(columns=["GITTER_ID_100m", QUOTE_100, *COUNT_COLS])
+        cells = cells[cells["GITTER_ID_1km"] != ID_1["B"]].drop(
+            columns=["GITTER_ID_100m", QUOTE_100, RENTED_100, *COUNT_COLS])
     cells.to_parquet(path, index=False)
     run_tenure(cfg)
     assert read_fit(cfg.out_1) == read_fit(path) == {"owner_quote_dash_as_zero": switch == "true",
-                                                        "expected_owners": switch == "true"}
+                                                        "expected_owners": expected == "true"}
     out = pd.read_parquet(path)
     out.index = [name for name, (square, _, _) in CELLS.items() if mode == "national" or square != "B"]
     return out, pd.read_parquet(cfg.out_1).set_axis(list(SQUARES)), cfg
@@ -155,10 +161,10 @@ def test_cells_and_squares_still_add_up(tmp_path):
     np.testing.assert_allclose(cells.loc[["b1", "b2"], OWN_100], [2.0, 3.0], atol=1e-2)
 
 
-@pytest.mark.parametrize("switch", ["true", "false"])
-def test_a_subset_has_the_values_of_the_national_run(tmp_path, switch):
-    national, squares, _ = _run(tmp_path / "national", switch=switch)
-    subset, squares_too, _ = _run(tmp_path / "subset", "subset", switch)
+@pytest.mark.parametrize("switch, expected", [("true", "true"), ("true", "false"), ("false", "false")])
+def test_a_subset_has_the_values_of_the_national_run(tmp_path, switch, expected):
+    national, squares, _ = _run(tmp_path / "national", switch=switch, expected=expected)
+    subset, squares_too, _ = _run(tmp_path / "subset", "subset", switch, expected=expected)
     assert len(subset) == len(national) - 2
     pd.testing.assert_frame_equal(subset[[OWN_100, RENT_100]], national.loc[subset.index, [OWN_100, RENT_100]])
     pd.testing.assert_frame_equal(squares_too, squares)
@@ -225,6 +231,7 @@ def test_dash_cells_reads_numbers_and_text(tmp_path):
         "CRS3035RES100mN2689100E4337100", "CRS3035RES100mN2689100E4337200", "CRS3035RES100mN2689100E4337300"]
 
 
-def test_sanity_accepts_the_result(tmp_path):
-    _, _, cfg = _run(tmp_path / "on", "subset")
+@pytest.mark.parametrize("expected", ["true", "false"])
+def test_sanity_accepts_the_result(tmp_path, expected):
+    _, _, cfg = _run(tmp_path / "on", "subset", expected=expected)
     assert check_tenure(cfg) == 0
