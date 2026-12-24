@@ -27,7 +27,8 @@ def _stop(*_a, **_k):
 def _cfg(tmp_path):
     work = tmp_path / "data" / "work"
     work.mkdir(parents=True)
-    return SimpleNamespace(work_dir=work, mode="national", two_level_topics=True)
+    return SimpleNamespace(work_dir=work, mode="national", two_level_topics=True, fill_hidden_cells=True,
+                           shared_household_groups=True)
 
 
 def _ages_1km_frame():

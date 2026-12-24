@@ -94,7 +94,8 @@ def _run_extend(tmp_path, monkeypatch, cells, scope):
     monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
     parent = build_new_topic_specs("1km", names=["HH_Seniorenstatus"])[0]
     child = build_new_topic_specs("100m", names=["HH_Seniorenstatus"])[0]
-    cells = cells.assign(is_orphan=False, Land=3, Regierungsbezirk=1)
+    cells = cells.assign(is_orphan=False, Land=3, Regierungsbezirk=1,
+                         **{"Einwohner_Bevoelkerungszahl_100m-Gitter": cells[pl.POP]})
     cells[child.child_row_total_col] = cells[pl.HH_ADJ]
     cells[child.child_cat_cols] = 0.0
     cells[child.child_cat_cols[0]] = cells[pl.HH_ADJ]

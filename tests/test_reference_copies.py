@@ -49,6 +49,11 @@ PINNED = {
                                  "d3978e30318de9b798710656e0aaab1539774681"),
     "z22_5615909.py": ("5615909680f219844f31616c51cdde4164d13a99", "cleancensus/z22.py",
                        "de50bced2181e375a83429598288229a750efdf4"),
+    # main before the small-cell rules: their switches off must give the same files
+    "stages_2116448.py": ("2116448d7c42b67f6590952e6b2983fb07b93e0b", "cleancensus/stages.py",
+                          "dee8184cd594e583344d0a3f443ba7de2ff8f368"),
+    "topics8_2116448.py": ("2116448d7c42b67f6590952e6b2983fb07b93e0b", "cleancensus/topics8.py",
+                           "b699f9e3da6c3a7a80de29eeddb284c5a09cae84"),
 }
 
 

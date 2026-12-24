@@ -61,7 +61,8 @@ IDS_100M = [f"CRS3035RES100mN2689{n}00E{e}{x}00" for e in (4337, 4338) for n in 
 def _category_columns(level, total):
     """Every topic column of a level, with everything in the first category."""
     out = {}
-    for s in build_topic_specs_for_level(level) + build_new_topic_specs(level, names=[TOPIC]):
+    out[f"Einwohner_Bevoelkerungszahl_{level}-Gitter"] = total
+    for s in build_topic_specs_for_level(level) + build_new_topic_specs(level, names=[TOPIC, "HH_Familientyp"]):
         out.update({c: total * (i == 0) for i, c in enumerate(s.child_cat_cols)})
         out[s.child_row_total_col] = out[s.child_row_total_col + "_adj"] = total
     return out
