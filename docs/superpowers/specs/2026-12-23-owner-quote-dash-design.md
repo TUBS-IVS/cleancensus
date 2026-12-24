@@ -105,6 +105,12 @@ sondern stehen in anderen Zellen desselben Quadrats. Der Erwartungswert löst da
 braucht aber das Rauschmodell und gehört damit zum Entrauschen. Er bleibt eine Möglichkeit für später, ebenso die Tabelle der vermieteten
 Wohnungen als zweite Quelle.
 
+**Richtigstellung vom 2026-12-24.** Die Schätzung von 420.000 bis 460.000 Eigentümern in Strichzellen, die Zeile „geschätzte Wahrheit“
+(105 bis 114 Tsd.) in der Tabelle oben und der Absatz „Was die Regel nicht kann“ beruhen auf dem Rauschmodell. Dieses gilt für Klassenwerte
+in kleinen Zellen nicht. Die Quadratsummen ergeben rund 228.000 Eigentümer in Strichzellen. Die Datei mit 225.979 hatte also die richtige
+Summe, aber in den falschen Zellen. Das Gewicht dieses Entwurfs gilt weiter mit `expected_owners = false`. Der Erwartungswert je Art der
+Zelle ersetzt es voreingestellt, siehe den [Entwurf zu kleinen Zellen](2026-12-24-small-cells-design.md), Teil 3b.
+
 ## Abnahme mit der fertigen Stufe
 
 Ganz Deutschland, 23.12.2026, Stufe `tenure` auf einer fertigen Zelldatei. Schalter aus: jede Spalte gleich dem Stand davor. Schalter

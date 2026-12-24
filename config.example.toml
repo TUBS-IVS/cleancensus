@@ -43,6 +43,10 @@ vacancy_gaps_from_households = true  # vacancy: cells without a published rate h
 fine_age_groups = true         # ages: also fit to the eleven fine age groups at 10 km and 1 km (needs their Destatis archive); false = former fit without them
 full_weight_dwelling_types = true  # dwellings by building type: fit to the cell's own values; false = former pull of small cells to the mix of their square
 building_types_from_dwellings = true  # buildings by type: the same, and hidden numbers from the dwellings of the cell; false = former fit
+fill_hidden_cells = true       # inhabited cells without a published household count get the households, dwellings, buildings and families expected for their residents; false = former fit
+residents_outside_households = true  # column Pers_ausserhalb_HH_100m-Gitter: residents outside private households (homes), estimated per cell; false = column left out
+shared_household_groups = true  # household size, living arrangement and family type show the same one-person households, couples, single parents and others; false = every table fitted on its own
+expected_owners = true         # tenure: every square and cell gets the owners expected for its kind of row (needs owner_quote_dash_as_zero); false = former owners from the quote
 
 [scope]
 mode = "national"              # "national" or "subset"

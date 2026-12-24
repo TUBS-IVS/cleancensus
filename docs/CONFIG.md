@@ -96,9 +96,13 @@ versions:
 | `two_level_topics` | Fits `Geburtsland` and `Pers_StaatsangGruppen` in two steps, first Deutschland and Ausland, then the four groups inside Ausland ([method](METHOD.md#two-level-topics)) | `topics8` |
 | `full_weight_dwelling_types` | Fits dwellings by building type to the numbers of the cell itself instead of the average of its square ([method](METHOD.md#dwellings-by-building-type)) | `extend` |
 | `building_types_from_dwellings` | Does the same for buildings by type and estimates hidden buildings from the dwellings of the cell ([method](METHOD.md#buildings-by-type)). Only with the topic `Geb_Gebaeudetyp` | `extend` |
-| `owner_quote_dash_as_zero` | Reads a dash in the published owner rate as "no owner" and gives the rate a higher weight ([method](METHOD.md#quote-semantics)). Only with `derived_tenure` | `tenure` |
+| `owner_quote_dash_as_zero` | Reads a dash in the published owner rate as "no owner" ([method](METHOD.md#quote-semantics)). With `expected_owners = false`, it also gives the rate a higher weight. Only with `derived_tenure` | `tenure` |
 | `vacancy_gaps_from_households` | Derives the vacant dwellings of cells without a rate from the published dwellings and households ([data](DATA.md#vacancy-columns-when-derived_vacancy--true)). Only with `derived_vacancy` | `vacancy` |
 | `fine_age_groups` | Also fits the ages of the 10 km and 1 km squares to eleven fine age groups ([method](METHOD.md#single-ages-ages-stage)) | `merge` |
+| `fill_hidden_cells` | Gives inhabited cells without a published household count the households, dwellings, buildings and families that are expected for their residents ([method](METHOD.md#inhabited-cells-without-published-households)) | `topics8` |
+| `residents_outside_households` | Adds the column `Pers_ausserhalb_HH_100m-Gitter` with the estimated residents outside private households ([method](METHOD.md#residents-outside-private-households)) | `extend` |
+| `shared_household_groups` | Fits household size, living arrangement and family type to the same one-person households, couples, single parents and other households ([method](METHOD.md#shared-household-groups)) | `topics8` |
+| `expected_owners` | Gives every square and cell the owners that are expected for its kind of row ([method](METHOD.md#expected-owners)). Only with `derived_tenure` and `owner_quote_dash_as_zero` | `tenure` |
 
 Existing files keep their values until they are computed again from the stage in the last column on, for example with
 `--from topics8 --force`. A run is refused before it starts if it would build on intermediate files with other settings, or if
@@ -110,6 +114,29 @@ applies to single switches:
 - **`owner_quote_dash_as_zero`:** The stage `tenure` reads `data/raw/z22/{1km,100m}/owner_occupier_0.parquet`, even in runs with
   prepared input files, and downloads the two files (10 MB) if they are missing. It stops if these files and the table of the run
   originate from different versions of the census table.
+- **`expected_owners`:** The rule needs `owner_quote_dash_as_zero`, since it reads a dash as a kind of row of its own. If
+  `owner_quote_dash_as_zero = false` and `expected_owners` is not set, `expected_owners` is `false` as well, so that the former fit
+  results. If both are set explicitly as `expected_owners = true` and `owner_quote_dash_as_zero = false`, the configuration is
+  refused. With `expected_owners = false` and `owner_quote_dash_as_zero = true`, the dash counts as 0 owners and the rate has the
+  higher weight of the [100 m downscaling](METHOD.md#100-m-downscaling). The stage `tenure` reads the published households and the
+  rented dwellings (`Wohngebaeude_Anzahl_Wohnungen`) at both levels. If a column is missing, it stops with a message that names
+  the file, the column and the switch.
+- **`fill_hidden_cells`:** The stages `topics8` and `extend` read the published residents, the published household count and the
+  totals and categories of every table that they fill. If one of these columns is missing, they stop with a message that names
+  the file, the column and the switch. They also refuse a table of a filled topic that is the output of an earlier run (it has the
+  column `{total}_adj`): the rule needs the published numbers. A cached or prepared file that was made with the other setting is
+  refused as well. A file counts as filled if more than half of its rows with up to 20 residents and without a published household
+  count have adjusted households. If no row of this kind exists, or a column is missing, the file is accepted, with a warning in
+  the second case.
+- **`shared_household_groups`:** The stage `topics8` needs the published columns of the family type (`HH_Familientyp`) at all three
+  levels, since they complete the household sizes and living arrangements. The stage `extend` needs the fitted living arrangement
+  (with its `_adj` total) at 1 km and 100 m if `HH_Familientyp` is a topic. If a column is missing, they stop with a message that
+  names the file, the column and the switch. A cached or prepared file counts as made with shared groups if its one-person
+  households agree in the tables of the household size and the living arrangement in every row (within 0.001 households). If
+  these columns are missing, the file is accepted, with a warning.
+- **`residents_outside_households`:** The stage `extend` needs the published residents and the published average household size at
+  100 m (`Einwohner_Bevoelkerungszahl_100m-Gitter`, `DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter`). If one is missing,
+  it stops with a message that names the file, the column and the switch.
 - **`fine_age_groups`:** The stage `merge` stops if the archive of the table is missing. If the ages originate from prepared input
   files, their fit is not checked.
 
@@ -257,8 +284,14 @@ version_tag = "v3_midctrl_geb"         # the existing files are not overwritten
 [harmonize]
 topics = ["Geb_Gebaeudetyp"]
 building_types_from_dwellings = false  # the dwellings by type in the existing file are fitted, not published
+fill_hidden_cells = false              # the existing files were made without these two rules
+shared_household_groups = false
 ```
 
-All other columns of the 100 m file are copied without changes. The 1 km file is written again, and its empty values become 0. If the
-switch in the last line is `true`, this input is refused. To estimate hidden buildings from the dwellings, `extend` has to compute both
-topics from the tables on which the existing files are based.
+All other columns of the 100 m file are copied without changes, and the column `Pers_ausserhalb_HH_100m-Gitter` is added
+(`residents_outside_households = false` leaves it out). The 1 km file is written again, and its empty values become 0. If
+`building_types_from_dwellings` is `true`, this input is refused. The same holds for the last two switches if the existing files
+come from a version before the rules for hidden cells and shared groups: their household tables are then of the other setting
+([stored settings](DATA.md#settings-stored-in-the-output-files)). If the existing files were made with both rules, the last two
+switches are not needed. To estimate hidden buildings from the dwellings, `extend` has to compute both topics from the tables on
+which the existing files are based.

@@ -15,12 +15,13 @@ Several rules were added after the paper. Where such a rule can be switched off,
 | [Overview](#overview) | Order of the calculation |
 | [1. Total adjustment](#1-total-adjustment-make_child_totals_adj) | Totals of the squares and cells |
 | [2. Parent normalization](#2-parent-normalization-normalize_parent_categories_for_specs) | Categories of the 10 km squares |
-| [3. Trust-blended downscaling](#3-trust-blended-downscaling-downscale_topic) | Fit of the categories, weights of the tables, topics with two levels |
+| [3. Trust-blended downscaling](#3-trust-blended-downscaling-downscale_topic) | Fit of the categories, weights of the tables, cells without published households, topics with two levels, shared household groups |
 | [4. Orphan imputation](#4-orphan-imputation-impute_orphan_rows_100m) | Cells without a square |
-| [5. Tenure derivation](#5-tenure-derivation) | Owners and renters, vacant dwellings |
+| [5. Tenure derivation](#5-tenure-derivation) | Owners and renters, expected owners, vacant dwellings |
 | [6. Universe table](#6-universe-table) | Units of the tables and their totals |
 | [7. Denoising](#7-denoising-of-the-100-m-cells-optional-denoise) | Optional correction of the census noise |
-| [8. Residents by age and sex](#8-residents-by-age-and-sex) | Residents, single ages, age by sex |
+| [8. Residents by age and sex](#8-residents-by-age-and-sex) | Residents, residents outside private households, single ages, age by sex |
+| [9. Checks from outside and constants](#9-checks-from-outside-and-constants) | Comparison with the municipal tables, measuring the constants again |
 
 ---
 
@@ -42,6 +43,33 @@ flowchart TD
 Steps 1 and 3 are carried out for every topic at both levels. Step 2 is only needed for the 10 km squares, since the categories of
 the 1 km squares already add up to their totals after their own fit. Step 4 is limited to the 100 m cells, and step 5
 (`run_sanity`) follows after all topics.
+
+### Rules for small cells and homes
+
+Four rules for small cells and homes were added after the paper. Each has a switch in [`[harmonize]`](CONFIG.md#harmonize) that is
+`true` by default. With all four switched off, the columns of the former fit result bit by bit.
+
+| Rule | Switch | Section |
+|---|---|---|
+| Inhabited cells without published households receive the households, dwellings, buildings and families that are expected for their residents | `fill_hidden_cells` | [Inhabited cells without published households](#inhabited-cells-without-published-households) |
+| One-person households, couples, single parents and other households are the same in every household table | `shared_household_groups` | [Shared household groups](#shared-household-groups) |
+| The residents outside private households are estimated per 100 m cell | `residents_outside_households` | [Residents outside private households](#residents-outside-private-households) |
+| The owners of a cell are the number expected for its kind of cell | `expected_owners` | [Expected owners](#expected-owners) |
+
+Published totals (`Insgesamt_…` without `_adj`) and the mark `hh_count_unpublished_100m-Gitter` stay as published in all outputs.
+Only the `_adj` totals and the category columns change. The rules for the households and the buildings work in the stages
+`topics8` and `extend`, the rule for the owners in the stage `tenure`. A stage lists its steps in this order:
+
+| Stage | Steps |
+|---|---|
+| `topics8_1km`, `topics8_100m` | Complete the own values of the household tables (shared groups) → denoising (100 m, optional) → fill the cells (hidden cells) → adjusted totals ([section 1](#1-total-adjustment-make_child_totals_adj)) → fit, with the living arrangement in a second step (shared groups) |
+| `extend_1km`, `extend_100m` | Denoising (100 m, optional) → buildings from the dwellings ([section 3](#buildings-by-type)) → fill the cells (hidden cells) → adjusted totals → fit, with the family type taken from the living arrangement (shared groups) |
+| `extend_100m` | The residents outside private households are computed from the published numbers of the cell and do not depend on the fit |
+| `tenure` | Expected owners, then the fit of [section 5](#100-m-downscaling) |
+| `vacancy` | Unchanged |
+
+The rules for hidden cells and shared groups act in both stages and must have the same setting there. A file that was made with
+the other setting is recognized by its content and refused ([CONFIG.md](CONFIG.md#harmonize)).
 
 ---
 
@@ -121,7 +149,9 @@ in full if the cell has at least five cases per category (Figure 1). The followi
 |---|---|---|
 | Standard | `0.40 + 0.60 · min(1, t / (5 · K))` | – |
 | Dwellings by building type, buildings by type | `0.999` | `full_weight_dwelling_types`, `building_types_from_dwellings` |
-| Owners and renters at 100 m ([section 5](#100-m-downscaling)) | `0.80 + 0.20 · min(1, t / 20)`, at most `0.999` | `owner_quote_dash_as_zero` |
+| Rows filled by the rule for hidden cells ([below](#inhabited-cells-without-published-households)), all tables concerned | `0.999` in the filled rows, standard in all others | `fill_hidden_cells` |
+| Owners and renters at 100 m, with expected owners ([section 5](#expected-owners)) | `0.999` in every row | `expected_owners` |
+| Owners and renters at 100 m, without expected owners ([section 5](#100-m-downscaling)) | `0.80 + 0.20 · min(1, t / 20)`, at most `0.999` | `owner_quote_dash_as_zero` |
 | Vacant dwellings at 100 m ([DATA.md](DATA.md#vacancy-columns-when-derived_vacancy--true)) | Standard, at most `0.999` | `vacancy_gaps_from_households` |
 | Denoised household sizes at 100 m ([section 7](#7-denoising-of-the-100-m-cells-optional-denoise)) | `1` | `[denoise] enabled` |
 
@@ -136,8 +166,10 @@ pull every cell below 50 dwellings toward this mix and place apartments in cells
 former fit). The remaining 0.1 % keeps every type possible in every cell, since the raking cannot always meet the sums of the
 square with a weight of exactly 1. A cell without any published type receives what the other cells of its square leave over.
 
-For the household tables, in contrast, the pull toward the square improves the result. The test, its numbers and the rejected
-alternatives are documented in the [design note](superpowers/specs/2026-12-23-own-dwelling-types-design.md).
+For the household tables, in contrast, the pull toward the square improves the result. Household size, living arrangement and
+family type are no longer fitted independently of each other: each takes over the groups that the table before has fixed
+([shared household groups](#shared-household-groups)). The test, its numbers and the rejected alternatives for the dwellings
+are documented in the [design note](superpowers/specs/2026-12-23-own-dwelling-types-design.md).
 
 ### Buildings by type
 
@@ -154,14 +186,135 @@ either. Before the fit, two gaps are filled at both levels (`building_types.py`)
 2. A row without a published total receives the sum of these estimates over all types, at least 1 and at most 2 (the true mean is
    1.7). It is then scaled to the parent like every other total.
 
-Published numbers enter the fit without changes, and cells without a square keep their published values. Since the other building
-tables have no estimated totals, the adjusted total of `Geb_Gebaeudetyp` differs from theirs. This also holds for the neighbors of
+Published numbers enter the fit without changes, and cells without a square keep their published values. This estimate runs before
+the rule for [cells without published households](#inhabited-cells-without-published-households) and takes precedence over it. In
+a cell without published households and with up to 20 residents, the other four building tables receive the expected total of that
+rule. In all other cells without a published building total, they receive no estimate. The adjusted total of `Geb_Gebaeudetyp`
+therefore still differs from theirs wherever its estimate from the dwellings applies. This also holds for the neighbors of
 a filled cell, which make room for it. The sanity check therefore only compares cells with a published total, scaled per square,
 whereas the sums of the squares are checked for every table.
 
 The estimate requires published dwellings. After a fit, nearly every cell has a trace of every type, so that the output of an
 earlier run is refused as input. The test, its numbers and the rejected alternatives are documented in the
 [design note](superpowers/specs/2026-12-23-building-types-from-dwellings-design.md).
+
+### Inhabited cells without published households
+
+The census publishes no household count below 3. A cell with residents but without a published count is missing in all household
+tables, and mostly in the tables of dwellings, buildings and families as well. Without a rule, its harmonized count is 0, or an
+equal share of its square if no cell of the square has a number. At 100 m, 554,938 cells with 2,993,185 residents are of this kind.
+The other cells of the square make up for the difference, since the fit scales every row to the square. In the former fit, cells
+with 3 published households held 3.34 households on average, whereas the squares indicate 2.72, and about 765,000 households lived
+in the cells without a count. With `fill_hidden_cells` (default), each of these cells receives the contents that are expected for
+its published residents. The rule gives every cell of a group the same expected value and estimates no original value of a
+single cell.
+
+**Rows concerned.** The rule applies to rows with published residents (`Einwohner_Bevoelkerungszahl`) and without a published
+household count, at 100 m and at 1 km (14,968 squares with 94,843 residents). A missing count counts as 0. Rows above 20 residents
+are homes and stay as they are. Cells without a square (45 cells) are not filled.
+
+**Totals.** A row receives the following numbers by its published residents. The classes of 1 and 2 residents do not occur and
+count as 3 residents.
+
+| Published residents | 3 | 4 | 5 | 6 | 7–8 | 9–10 | 11–12 | 13–15 | 16–20 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Households | 1.160 | 1.301 | 1.452 | 1.624 | 1.914 | 2.304 | 2.677 | 2.657 | 1.594 |
+| Families | 0.892 | 0.971 | 1.051 | 1.126 | 1.243 | 1.383 | 1.497 | 1.129 | 0.221 |
+| Dwellings (tables by rooms and floor area) | 1.108 | 1.208 | 1.350 | 1.495 | 1.735 | 2.078 | 2.353 | 2.259 | 1.504 |
+| Dwellings (tables by energy source, building type and heating system) | 1.211 | 1.312 | 1.456 | 1.640 | 1.876 | 2.204 | 2.557 | 2.462 | 1.836 |
+| Buildings | 1.160 | 1.211 | 1.277 | 1.441 | 1.606 | 1.894 | 2.194 | 1.997 | 1.424 |
+
+The standard errors of the households are 0.009 at 3 residents, 0.036 at 9 to 10 and 0.148 at 16 to 20. The 1 km squares give the
+same values as the 10 km squares within their errors, so one table holds for both levels. Each table is filled only where its own
+total is missing. Of the cells concerned, 46,127 to 49,889 (depending on the table) have a published number of dwellings and 38,271
+a published number of buildings, and these numbers stay. Where a total is missing, no class is published either (22 tables, both
+levels, without exception). The total of every table is exactly the sum of its classes, since sizes and profiles are scaled to
+the total of the row.
+
+**Household sizes.** The measured sizes add up to more households than the total (1.29 instead of 1.16 at 3 residents). They are
+therefore shifted so that the households and the persons in private households both fit. Every size is multiplied by
+`exp(θ · persons)`, with one θ per class of residents and 6.4 persons in the class "6 and more". The persons in private households
+are measured on the squares as well (2.78, 4.00, 4.74, 5.61, 6.59, 8.05, 9.88, 10.80 and 8.47 for the classes above). They lie
+mostly below the published residents, since the published number is too high in hidden cells on average, by 0.7 at 7 to 8
+residents and by 1.1 at 9 to 10. The sizes are scaled to the households of the row.
+
+| Published residents | 1 | 2 | 3 | 4 | 5 | 6 and more |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 | 0.165 | 0.567 | 0.289 | 0.096 | 0.034 | 0.009 |
+| 4 | 0.203 | 0.241 | 0.303 | 0.427 | 0.082 | 0.045 |
+| 5 | 0.256 | 0.281 | 0.248 | 0.278 | 0.307 | 0.083 |
+| 6 | 0.260 | 0.347 | 0.214 | 0.385 | 0.146 | 0.272 |
+| 7–8 | 0.271 | 0.432 | 0.290 | 0.406 | 0.241 | 0.276 |
+| 9–10 | 0.304 | 0.506 | 0.392 | 0.450 | 0.294 | 0.358 |
+| 11–12 | 0.236 | 0.526 | 0.474 | 0.621 | 0.402 | 0.418 |
+| 13–15 | 0.159 | 0.388 | 0.385 | 0.743 | 0.394 | 0.589 |
+| 16–20 | 0.049 | 0.065 | 0.093 | 0.197 | 0.280 | 0.909 |
+
+**Profiles of the other tables.** The classes of every other table follow one fixed profile, which is scaled to the total of the
+row.
+
+| Table | Profile in percent, in the order of the columns |
+|---|---|
+| `Lebensform`, without one-person households | 61.2 / 0.1 / 7.8 / 6.3 / 2.2 / 2.7 |
+| `HH_Seniorenstatus` | 19.8 / 21.3 / 58.9 |
+| `Raeume` | 0.2 / 1.4 / 6.3 / 14.5 / 20.2 / 19.6 / 37.7 |
+| `Wohnflaeche` | 0 / 0 / 0 / 0 / 1.2 / 2.1 / 4.0 / 4.4 / 6.9 / 4.9 / 12.0 / 6.7 / 7.6 / 8.9 / 7.0 / 3.6 / 30.7 |
+| `Energietraeger` | 31.4 / 36.4 / 18.8 / 0.2 / 5.3 / 2.8 / 0.7 / 3.3 / 1.1 |
+| `Whg_Gebaeudetyp` | 72.3 / 2.7 / 0.7 / 11.5 / 0.4 / 0.1 / 0.8 / 0 / 0 / 11.5 |
+| `Whg_Heizungsart` | 3.4 / 1.7 / 1.0 / 85.7 / 7.0 / 1.2 |
+| `Heizungsart` | 2.7 / 1.4 / 1.0 / 85.1 / 8.2 / 1.5 |
+| `Geb_Gebaeudetyp` | 78.3 / 2.9 / 0.8 / 6.2 / 0.2 / 0.1 / 0.2 / 0 / 0 / 11.3 |
+| `Geb_AnzahlWohnungen` | 87.9 / 12.1 / 0 / 0 / 0 |
+| `Geb_Baujahr` | 19.9 / 13.2 / 29.4 / 10.0 / 11.6 / 8.3 / 6.0 / 1.6 |
+| `Geb_Energietraeger` | 30.4 / 35.7 / 18.7 / 0.3 / 6.3 / 3.5 / 1.0 / 2.6 / 1.6 |
+| `Fam_Groesse` | 41.9 / 25.9 / 22.6 / 7.8 / 1.9 |
+| `Fam_TypNachKindern` | 28.6 / 31.0 / 24.0 / 0.1 / 0 / 0 / 5.3 / 2.9 / 0.5 / 0.4 / 1.9 / 1.1 / 4.3 |
+
+- **Living arrangement and family type.** The one-person households come from the table of the sizes, and the other households are
+  divided by the profile. In the family type, they become couples, single parents and others. Couples without children are
+  66 % of the couples at 3 residents and 30 % above.
+- **Buildings by type.** The profile follows from the dwellings by type, divided by the dwellings per building: 1 in one-family
+  houses, 2 in two-family houses, 4.04 in small multi-family houses and 1.1 in other buildings. Other buildings have 2.79 dwellings
+  in Germany, but 1.05 to 1.12 in hidden cells. A direct measurement gives nearly the same profile (76.5 / 2.4 / 0 / 9.6 / 0 / 0 / 0
+  / 0 / 0 / 11.5), but the census hides most single buildings. All five building tables receive the same total. The estimate from
+  the published dwellings (`building_types_from_dwellings`) runs first and takes precedence.
+- **Weight.** The filled values of a row count with the weight 0.999. With the usual weight of small cells (0.40), the profile of the
+  square would return. All other rows keep their weight.
+- **Order.** The rule runs after the denoising and before the adjusted totals. The rows are chosen by the published household
+  count, so that a published cell that the denoising sets to 0 is not filled. The denoising sets the hidden cells to 0 and does not
+  scale them to their squares, so that the two rules do not disturb each other.
+- **Vacancy.** The rule for the [vacant dwellings](#vacant-dwellings) stays as it is. A filled cell starts without a vacant
+  dwelling. On average, 0.02 to 0.05 vacant dwellings per cell are measured.
+
+The values were chosen against two alternatives:
+
+| Approach | For | Against |
+|---|---|---|
+| **Fixed table by residents and one fixed profile per table (chosen)** | Measured on the squares, can be recomputed, one rule for all tables | Does not know the location |
+| Mix of the square for the classes | Knows the location | Wrong: hidden cells look similar nearly everywhere. Depending on the surroundings, 66 to 80 % of their dwellings are in detached one-family houses, but only 13 to 63 % of all dwellings there |
+| Back-calculation from the noise model | One value per cell | The model does not fit small cells, and no original value of a single cell is to be estimated |
+
+A correction of the visible small numbers (a published 3 stands for 2.72 households on average) was tested as well. Filling lowers
+the error per square of the households from 36.6 to 20.0, and the correction on top of it only to 19.2. It is therefore left out.
+The measurement of the error and of the constants is described in [section 9](#measuring-the-constants-again).
+
+The following numbers hold after the scaling to the squares, before the fit of the classes:
+
+| | Without denoising | With denoising |
+|---|---:|---:|
+| Error per square, households, before the rule → with the rule | 36.6 → 20.0 | 36.0 → 17.2 |
+| Households in the filled cells, per class of residents, share of the table | 98.5 to 101.5 % | 98.2 to 101.8 % |
+| Cells with 3 published households, before the rule → with the rule (measured 2.72) | 3.34 → 2.95 | 3.60 → 3.20 |
+
+The filled dwellings reach 98 to 102 % of their table and the filled buildings 102 to 110 %. In cells with households but without
+a building count, buildings are still missing, and their share is spread over all other cells of the square.
+
+The rule leaves several points open. Cells with households but without residents (24,162 cells with 76,286 households) and cells
+without any number (27,422, on average 0.94 households) stay as they are. The same holds for classes that are missing in small
+cells although the total is published, which the mix of the square still fills, and for the building tables of cells with a
+household count but without a building count, except for the buildings by type. The ages and household forms of persons in homes
+are not estimated. The denoising is unchanged. It raises cells with 3 published households to 3.25 on average, whereas 2.72 are
+measured.
 
 ### Iteration
 
@@ -218,6 +371,55 @@ Cells without a square are filled in the same order. Sanity check 1 tests both l
 requested, and the consistency report tests them for `Geburtsland`. All other topics are not affected.
 `two_level_topics = false` restores the former fit of the six columns side by side.
 
+### Shared household groups
+
+Several household tables count the same households. The one-person households appear in the tables of the household size, the
+living arrangement (`Lebensform`) and the family type (`HH_Familientyp`). Couples, single parents and other households appear in
+the last two. If every table is fitted on its own, each one spreads these households differently over the cells. In the former fit,
+the tables contradicted each other by 1.55 million one-person households (2.19 million with denoising). With
+`shared_household_groups` (default), the tables are fitted one after the other, and each takes over the groups that the table
+before has fixed. Every row then shows the same one-person households, couples, single parents and other households in all three
+tables. The rule applies to the tables that are part of the run: the living arrangement in `topics8` and the family type in
+`extend`. It is the same at 1 km and 100 m.
+
+1. **Own values completed**, before the fit. One-person households and other households take the value of any table that publishes
+   it (where two tables publish it, they are always equal). Couples and single parents take the mean of both tables where the living
+   arrangement and the family type each publish something, and otherwise the one value. The living arrangement divides the couples
+   into three and the single parents into two classes. Its own classes are scaled to the completed value. If it has none, the
+   shares for Germany divide the value (regional table of the households): couples 84.4 / 0.1 / 15.5 % (married, registered, unmarried),
+   single parents 80.8 / 19.2 % (mothers, fathers). A run for one region therefore computes the same values as a run for Germany.
+2. **Household size** is fitted as before.
+3. **Living arrangement:** the one-person households are taken from the household size, and the other six classes are fitted to the
+   remaining households. If a row has more one-person households than households, its other classes are 0, and the log names these
+   rows.
+4. **Family type:** the one-person households, the single parents and the others are taken from the living arrangement. Only the
+   couples are divided into couples without and with children.
+
+In steps 3 and 4, the square (the next coarser level) only determines the shares. Its margins are always scaled to the sum of its
+cells, so that the classes of every row add up to its total. If a square has none of the classes although its cells have such
+households, the shares for Germany apply, and the log names the number of squares. For the living arrangement, they are 69.3 / 0.1 /
+12.7 / 10.5 / 2.5 / 4.9 % without the one-person households. For the family type, couples are 54.2 % without and 45.8 % with
+children. Cells without a square take over the groups in the same way ([section 4](#4-orphan-imputation-impute_orphan_rows_100m)).
+
+The own values of the groups, before any fit, miss their square by the following error per square
+([definition](#measuring-the-constants-again)):
+
+| Group | Household size | Living arrangement | Family type | Completed |
+|---|---:|---:|---:|---:|
+| One-person households | 45.8 | 38.3 | 41.9 | **31.6** |
+| Couples | | 121.0 | 148.9 | **62.7** |
+| Single parents | | 20.2 | 18.2 | **15.0** |
+| Others | | 5.06 | 5.09 | **4.99** |
+
+For the couples, the larger of the two values instead of the mean is worse (122.9). Three ways to share the groups were
+compared:
+
+| Approach | For | Against |
+|---|---|---|
+| **One table after the other, each takes over the fitted groups (chosen)** | The same in every row, existing kernel as for the country of birth | The table that is fitted first decides |
+| Fit all tables together | No ranking | New kernel, longer run time |
+| Average afterwards | Simple | Misses the sums of the squares |
+
 ---
 
 ## 4. Orphan imputation (`impute_orphan_rows_100m`)
@@ -231,6 +433,13 @@ in Germany. Since these cells have no parent, they keep their published total, a
 | B | Total, but no category | Shares of the topic in all other 100 m cells |
 | Z | No total | 0 |
 
+The rule for [cells without published households](#inhabited-cells-without-published-households) does not fill orphans. They keep
+their published totals, also if they have residents and no household count. With `shared_household_groups`, the orphans take over
+the [shared groups](#shared-household-groups) like all other cells: the living arrangement takes the one-person households from the
+household size, and the family type takes its groups from the living arrangement. Only the remaining classes follow the cases of
+the table (`shared_groups.impute_orphans`). The completion of the own values, the first step of the shared groups, applies to
+them as well.
+
 ---
 
 ## 5. Tenure derivation
@@ -243,11 +452,14 @@ derives the number of owner and renter households from it.
 The published table contains three cases. Its description explains the dash with "= exactly zero or changed to zero" (Destatis,
 data set description of the table "Eigentümerquote in Gitterzellen").
 
-| Raw table | Meaning | 100 m cells with households (published counts) | Treatment |
+| Raw table | Meaning | 100 m cells with households (published counts) | Treatment with `expected_owners = false` |
 |---|---|---|---|
 | Number | Owner share of the cell | 32.1 M households | Own value |
 | Listed with a dash | No owner, or so few that the census noise removed them | 392,754 cells, 7.16 M households (harmonized: 7.27 M) | Own value of 0 owners |
 | Not listed | No value | 49,233 cells, 0.3 M households | Rate of the surrounding square |
+
+By default, [expected owners](#expected-owners) replace these treatments. The three cases stay distinguished: the rule reads a
+dash as a row of its own.
 
 The last two cases look the same in the merged tables (first NaN, then 0). Therefore, `tenure` reads the raw table
 `data/raw/z22/{level}/owner_occupier_0.parquet` itself and downloads it if it is missing.
@@ -258,7 +470,9 @@ rejected alternatives are documented in the [design note](superpowers/specs/2026
 
 ### 1 km parent build
 
-For squares with a rate `q` (a number, or a dash with `q = 0`) and `HH` households, the owners and renters are
+With `expected_owners` (default), a square receives the owners of its kind of row, from the same table as a cell
+([expected owners](#expected-owners)). The following applies to `expected_owners = false`. For squares with a rate `q` (a number,
+or a dash with `q = 0`) and `HH` households, the owners and renters are
 
 ```math
 O = \frac{q}{100} \cdot HH \qquad \text{and} \qquad R = HH - O
@@ -267,8 +481,9 @@ O = \frac{q}{100} \cdot HH \qquad \text{and} \qquad R = HH - O
 Squares that have households but are not listed receive the mean rate of the other squares in their 10 km square, weighted by the
 households. If none of these squares has a rate, the national mean is used.
 
-A square without a number, i.e. listed with a dash or not listed, contains at least the owners that its own cells publish, since
-the noise can remove the few owners of a square but leave those of a cell.
+A square without a number, i.e. listed with a dash or not listed, contains at least the owners that its own cells publish (rate of
+the cell times its households, without supplements), since the noise can remove the few owners of a square but leave those of a
+cell. This holds with and without `expected_owners`.
 
 ### Households beyond the rooms table
 
@@ -300,8 +515,10 @@ since the scaling to the 1 km total can increase the difference in a single cell
 ### 100 m downscaling
 
 At 100 m, the owners and renters are derived from the rate of the cell, where a dash counts as 0. They are fitted to the owners and
-renters of the square as described in [section 3](#3-trust-blended-downscaling-downscale_topic). The rate of the cell has a higher
-weight than the published numbers of the other household tables:
+renters of the square as described in [section 3](#3-trust-blended-downscaling-downscale_topic). With `expected_owners`
+(default), the start values of the cells are the [expected owners](#expected-owners), and they count with the weight 0.999 in every
+cell. The rest of this section applies to `expected_owners = false`. The rate of the cell then has a higher weight than the
+published numbers of the other household tables:
 
 ```math
 w = 0.80 + 0.20 \cdot \min\left(1, \frac{t}{20}\right) \quad \text{and at most } 0.999
@@ -316,6 +533,77 @@ can still place its few owners.
 As a consequence, cells with a dash contain fewer owners than in reality, since most of the owners that the noise removed are
 assigned to other cells of the square. Cells that are not listed only receive the shares of their square. With
 `owner_quote_dash_as_zero = false`, the standard weight of section 3 applies.
+
+### Expected owners
+
+In a small cell, the published owner rate is off in a known direction. The census publishes no 1 and no 2, so that a few owners
+become a dash and a few renters become 100 %. In the former fit, about 380,000 owners too many stood in cells with 100 %, and
+about 640,000 owners were missing in the cells without a household count. The sums of the squares give about 228,000 owners in
+the cells with a dash, and the former file held 225,979 there: the sum was right and the cells were wrong. With `expected_owners`
+(default), every row therefore receives the owners that were measured for its kind of row. The rule is the same for 1 km squares
+and 100 m cells and needs `owner_quote_dash_as_zero` ([CONFIG.md](CONFIG.md#harmonize)).
+
+In the following table, `n` is the published number of households (at least 3), `q` the published rate and `r` the rented
+dwellings of the row (`Wohngebaeude_Anzahl_Wohnungen`, the census counts them in its table of the rents). The first kind that
+fits counts. The owners of a row are always between 0 and `n`.
+
+| Kind of row | Owners |
+|---|---|
+| No published households (with a quote or with a dash) | 0.84 × the households of the row |
+| Dash, `n` < 30, no rented dwelling | 0.4 · min(`n`, 8) |
+| Dash, `n` < 30, rented dwellings with 0 < `r` < `n` − 1 | 1.5 |
+| Any other dash | 0 |
+| 100 % | `n` − 0.2 (3 to 4 households), `n` − 0.4 (5 to 6), `n` − 0.8 (7 to 29), `n` (from 30) |
+| Quote below 100 %, `n` < 30, no rented dwelling | `q` · `n` + 1 |
+| Any other quote | `q` · `n` |
+| Published households, but not listed in the quote table | 0.5 · `n` |
+
+- **Rate of 100 %** means `q ≥ 99.995`.
+- **No published households:** 7,643 cells at 100 m have a rate and 4,952 a dash. Their owners are 0.84 times the harmonized
+  households of the cell, which come from the rule for
+  [cells without published households](#inhabited-cells-without-published-households).
+- **Homes:** The share from the table applies to the harmonized households of the cell. A cell with more households than dwellings
+  keeps its [former treatment](#households-beyond-the-rooms-table): `n` is then the published dwellings, and the households beyond
+  them are renters.
+- **Squares:** A square without a number still contains at least the owners that its cells publish (rate times households, without
+  supplements).
+- **Weight:** The expected owners count with the weight 0.999 in every row. Before, the fit pulled small cells toward the rate of
+  their square. After the supplements, nothing of this pull is left in cells with a mixed rate (−0.04 ± 0.04 of the former pull)
+  or with 100 % (0.01 ± 0.01). In cells with a dash, a fifth remains (0.20 ± 0.02), which the scaling to the square takes over.
+- **Rented dwellings** are no independent check of a single cell. Equal groups receive the same noise in the disclosure procedure,
+  so that both numbers lie much closer together than independent noise would allow.
+
+The constants were measured on one half of the squares and tested on the other (error of the owners per square,
+[definition](#measuring-the-constants-again)). The supplements are rounded by hand, which costs nothing measurable:
+
+| Approach | Constants | Error |
+|---|---:|---:|
+| Published owners only | 0 | 46.9 |
+| The former rule | 0 | 46.6 |
+| The former rule and 84 % owners in cells without a household count | 1 | 23.2 |
+| **Fixed supplements by kind of row, rounded by hand (chosen)** | **8** | **18.4** |
+| The same supplements, fitted | 11 | 18.3 |
+| 32 supplements by kind of row and household count | 32 | 19.3 |
+| 43 supplements, also with the rented dwellings | 43 | 18.2 |
+
+More constants, building types or the surroundings bring 3 % at most and are left out. The tool of
+[section 9](#measuring-the-constants-again) prints the fitted values next to the rounded ones of the rule:
+
+| Constant | In the rule | Fitted |
+|---|---:|---:|
+| Dash, no rented dwelling: share of min(`n`, 8) | 0.4 | 0.38 |
+| Dash, some rented dwellings: owners | 1.5 | 1.58 |
+| 100 %, 3 to 4 households: renters | 0.2 | 0.20 |
+| 100 %, 5 to 6 households: renters | 0.4 | 0.40 |
+| 100 %, 7 to 29 households: renters | 0.8 | 0.80 |
+| Rate below 100 %, no rented dwelling: owners on top | 1 | 0.97 |
+| Not listed: share of `n` | 0.5 | 0.51 |
+| No published households: share of the households | 0.84 | 0.84 |
+
+The same rule holds for 1 km squares. Compared with the 10 km squares, most supplements lie within their errors. Three deviate:
+a mixed rate at 30 to 299 households (−0.23 ± 0.04 instead of 0), 100 % at 7 to 29 households (−1.05 ± 0.10 instead of −0.80)
+and a mixed rate without rented dwellings (0.66 ± 0.14 instead of 1). Together these are about 25,000 owners or 0.14 %. Own
+constants for 1 km are not worth this.
 
 ### Universe and anchor
 
@@ -353,8 +641,10 @@ be used as margins for each other.
 The totals are the sums of the 10 km table. The census describes both groups of dwellings as dwellings in buildings with living
 space and gives no reason for the difference of 1.3 million.
 
-Within a universe, all topics have the same `*_adj` total in every cell. The only exception is `Geb_Gebaeudetyp`, whose hidden
-totals are estimated ([section 3](#buildings-by-type)).
+Within a universe, all topics have the same `*_adj` total in every cell. In cells without published households, the rule for
+[hidden cells](#inhabited-cells-without-published-households) gives the tables of a universe the same expected total. The only
+exception is `Geb_Gebaeudetyp`: where the dwellings are published, its hidden total is estimated from them, and the other building
+tables keep their own value ([section 3](#buildings-by-type)).
 
 ---
 
@@ -507,7 +797,8 @@ A count that is not published is treated as a published 0.
 
 - **Fewer than 6 residents, or no published number of households:** Both age tables are the mean of the estimate and the published
   classes, each scaled to the residents beforehand. Without any published class, the estimate is used alone.
-- **No published number of households:** The number of households and all household sizes are 0.
+- **No published number of households:** The number of households and all household sizes are 0. With `fill_hidden_cells`, the
+  rule for [cells without published households](#inhabited-cells-without-published-households) replaces them afterwards.
 - **No residents, or no 1 km square:** The published counts remain unchanged.
 
 The household sizes do not add up to the number of households at this point. The fit of
@@ -558,7 +849,9 @@ The barred fields depend on the learning cells. They are stored in the model (`e
 
 The stage `ages_100m` fits the single ages to the estimated age classes, and `topics8_100m` fits the household sizes to the estimated
 ones. In both cases, the numbers of the cell receive the full weight of 1. All household tables of `topics8_100m` and `extend_100m`
-share the estimated number of households. As a result, the following columns of the 100 m file change:
+share the estimated number of households. The filling of
+[cells without published households](#inhabited-cells-without-published-households) follows after the denoising: it chooses its
+rows by the published counts, and a published cell that the denoising sets to 0 is not filled. As a result, the following columns of the 100 m file change:
 
 - the single ages `AGE_*`, `M_AGE_*` and `F_AGE_*`, their age groups, and the sums `M_TOTAL` and `F_TOTAL`,
 - the categories of all household tables, i.e. size, senior status, family type and life form,
@@ -660,6 +953,42 @@ with 580 persons in Germany), and an inhabited square can have no 100 m cell at 
 the 1 km level are kept in both cases. The cells therefore receive 0 residents, and the residents of the squares are missing at
 100 m. The stage `ages` logs both numbers.
 
+### Residents outside private households
+
+According to the census, 1,489,205 persons live outside private households, in homes, dormitories and similar institutions. No grid
+table shows where. With `residents_outside_households` (default), the stage `extend` adds the column `Pers_ausserhalb_HH_100m-Gitter`
+to the 100 m file. It estimates the residents of a cell who live outside private households from published numbers of the same
+cell. The column exists at 100 m only. For a 1 km square, the number is the sum of its cells.
+
+The rule uses the published residents, the published households and the published average household size. It runs on every row,
+also on cells without a square, and takes the numbers as published, before any denoising:
+
+- **Cell with households and at least 10 residents:** `d = residents − round(average size × households)`. If `d ≥ 6`, the
+  value is `d`, otherwise 0. The average size is rounded to the two decimals in which it is published. If it is missing, the value is 0
+  (9,151 cells with 28,311 households).
+- **Cell with households and fewer than 10 residents:** 0.
+- **Cell without published households:** up to 15 residents, the value is 0. With 16 to 20 residents, it is the residents minus
+  8.5. Above 20 residents, all residents count.
+- **Limit:** The value is at most the adjusted residents of the cell (`POP_TOTAL_100m_adj`).
+
+The adjusted residents of the file still include these persons. The column states how many of them live outside private
+households. The household tables count private households only.
+
+The thresholds were chosen on one half of the 10,786 municipalities, against the official number of each municipality (census
+table 1000A-2081, residents minus persons in private households), and tested on the other half. The estimate sums to 1,431,784 of
+1,489,205 persons (96 %), and the municipalities deviate by 6.3 % in absolute terms. In cells with 3 to 12 residents and without a
+household count, the municipalities confirm no person (0.1 ± 0.2 %). Above 20 residents, they confirm 92 to 96 %. Three
+approaches were compared:
+
+| Approach | For | Against |
+|---|---|---|
+| **Difference between residents and household size (chosen)** | Uses only published numbers of the same cell, matches the municipalities | Small homes below 6 persons stay invisible |
+| Also scale to the number of the municipality | Exact sum per municipality | Needs a further input file, and the rest spreads over cells for which nothing speaks |
+| Homes from a register of buildings or addresses | Exact location | New data source without the number of persons |
+
+The values are estimates, and a 0 does not show that nobody lives outside a private household in the cell. The
+[comparison with the municipal tables](#comparison-with-the-municipal-tables) checks the sum per municipality.
+
 ### Single ages (`ages` stage)
 
 The census publishes age classes instead of single years. The stage divides them into the ages 0 to 100, first from Germany to the
@@ -708,3 +1037,82 @@ municipality. In the national file `v6_midctrl`, it deviates by 2.1 percentage p
 
 The boundaries of the municipalities refer to 1 January 2022, whereas the tables refer to 15 May 2022. The keys that changed in
 between (Schwedt/Oder, Pinnow) are converted in the stage `gemeinde`.
+
+---
+
+## 9. Checks from outside and constants
+
+### Comparison with the municipal tables
+
+The regional tables of the census (`Regionaltabelle_*.xlsx`) give the households, dwellings and ages of every municipality. They do
+not enter the harmonization, so that they are a check from outside. Their household numbers come from the same census, however.
+The comparison therefore tests the distribution in space and not the census itself. The tool compares a finished 100 m file with
+these tables:
+
+```bash
+uv run python -m tools.check_municipalities data/outputs/zensus2022_grid_100m_de_<version_tag>.parquet \
+    --tables data/raw/regionaltabellen --persons 1000A-2081_de_flat.zip --out check.csv
+```
+
+For each table, the tool sums the classes of the cells by municipality and scales them to the total of the municipality in the
+table. The tables are household size, living arrangement, family type, senior status, owners and renters, rooms, energy source and
+age in eleven groups. The measure is the share in the wrong class: with the shares `p_c` of the cells and `p_o` of the table, it
+is the sum over all municipalities of `T · ½ · Σ |p_c − p_o|`, divided by the sum of the table totals `T`. The tool gives it for all
+municipalities and for four size classes by the residents of the municipality: below 500, 500 to 2,000, 2,000 to 10,000 and above
+10,000. A municipality that is in only one of the two sources is counted and named, not scored. A table or column that is
+missing is named and skipped.
+
+With `--persons` (table 1000A-2081), the tool also compares the persons outside private households
+([section 8](#residents-outside-private-households)). The official number is the residents of the municipality minus the persons in
+private households. The result is the sum of both numbers and the absolute deviation, i.e. the sum of the absolute differences per
+municipality divided by the sum of the official numbers. A second cell file (`--compare`) stands next to the first, and the
+difference of the second minus the first is printed per table. The output is the log and a CSV file with one row per file and table.
+
+### Acceptance of a finished file
+
+The rules of this page were accepted for a finished national file, with and without denoising, if the following limits hold. A rule
+that misses its limit is examined and not accepted with a shifted limit.
+
+| Check | Limit | Finished national file |
+|---|---|---|
+| Checks of the stage `sanity` | No failure | TODO(build) |
+| All four switches off | Every column equals the file of the former fit (tested on the Braunschweig region with real data) | TODO(build) |
+| Cells without a household count and up to 12 residents | In every class of residents, 95 to 105 % of the households of the table | TODO(build) |
+| Cells with 3 published households | At most 3.1 households on average, with denoising at most 3.3 | TODO(build) |
+| Comparison with the municipal tables | No table is more than 2 % (relative) worse than in the former fit, and the mean over all tables is better | TODO(build) |
+| Persons missing to the household sizes ([DATA.md](DATA.md#contradictions-between-persons-and-household-sizes)) | Fewer than in the former fit (6.52 million, with denoising 4.65 million) | TODO(build) |
+| Residents outside private households | Sum 1.40 to 1.49 million, absolute deviation of the municipalities at most 7 % | TODO(build) |
+| Consistency rules for one-person households, couples, single parents and others | No deviation at 1 km and 100 m (the report starts at 0.00001 households plus a millionth of the value) | TODO(build) |
+| Expected owners | In every row of the [table](#expected-owners), the sum of the finished cells lies at most 10 % or at most 0.1 owners per cell from the rule. The share for Germany lies between 43.6 and 44.0 % | TODO(build) |
+
+The former file has 43.8 % owners. Before the fit, the rule gives 43.9 % at 1 km and 43.6 % at 100 m.
+
+### Measuring the constants again
+
+All constants of the rules for small cells were measured on the census tables themselves, and the tool
+`tools/small_cell_constants.py` repeats the measurement. It changes nothing and prints the numbers of the tables in this page:
+
+```bash
+uv run python -m tools.small_cell_constants --merged data/work --quotes data/raw/z22 --out constants.json
+```
+
+`--merged` is the folder with `01_merge_100m.parquet`, `01_merge_1km.parquet` and `01_merge_10km.parquet`. `--quotes` holds the
+raw owner rates as `<level>/owner_occupier_0.parquet`, in which a dash is a row without a number.
+
+The census hides counts of 1 and 2, but it hides a 1 km square almost never. The difference "number of the square minus the sum of
+its 100 m cells" therefore shows on average what is missing in the cells. A weighted regression of this difference on the number of
+cells per group gives the expected content of one cell of the group. The measurement uses 129,747 squares with 30 to 3,000
+residents and at least 10 households. For the owners, it uses 126,758 squares, since squares with cells of a home are left out. The
+weight of a square is 1 / (2 + 1.6 · cells), and for the owners 1 / (4 + 3 · cells). The groups depend only on numbers of the cell
+and never on the result of its square. Rules with constants were fitted on one half of the squares and tested on the other half.
+
+The **error per square** in the tables of this page is the mean square of the difference between the number of the square and the
+sum of its cells, before any fit, weighted by the number of cells. Smaller is better. Zero cannot be reached, since every published
+number is perturbed.
+
+The tool measures the totals of the hidden cells by residents, the household sizes (shifted as described in
+[section 3](#inhabited-cells-without-published-households)), the profile of every table, the share of couples without
+children, the buildings of another type in hidden cells, the profile of the buildings by type, and the owners by kind of row. The
+totals, the sizes and the profiles have to agree with the tables of this page to the last digit. The supplements of the owners are
+rounded: the tool prints the fitted value with its error next to the constant of the rule. The module `cleancensus/hidden_cells.py`
+holds the totals, sizes and profiles, and `cleancensus/expected_owners.py` the constants of the owners.
