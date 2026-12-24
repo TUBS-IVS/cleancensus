@@ -19,7 +19,7 @@ Several rules were added after the paper. Where such a rule can be switched off,
 | [4. Orphan imputation](#4-orphan-imputation-impute_orphan_rows_100m) | Cells without a square |
 | [5. Tenure derivation](#5-tenure-derivation) | Owners and renters, vacant dwellings |
 | [6. Universe table](#6-universe-table) | Units of the tables and their totals |
-| [7. Denoising](#7-denoising-of-the-100-m-cells-optional-denoise) | Optional correction of the census noise |
+| [7. Denoising](#7-denoising-of-the-100-m-cells-denoise) | Correction of the census noise by regression |
 | [8. Residents by age and sex](#8-residents-by-age-and-sex) | Residents, single ages, age by sex |
 
 ---
@@ -123,7 +123,7 @@ in full if the cell has at least five cases per category (Figure 1). The followi
 | Dwellings by building type, buildings by type | `0.999` | `full_weight_dwelling_types`, `building_types_from_dwellings` |
 | Owners and renters at 100 m ([section 5](#100-m-downscaling)) | `0.80 + 0.20 · min(1, t / 20)`, at most `0.999` | `owner_quote_dash_as_zero` |
 | Vacant dwellings at 100 m ([DATA.md](DATA.md#vacancy-columns-when-derived_vacancy--true)) | Standard, at most `0.999` | `vacancy_gaps_from_households` |
-| Denoised household sizes at 100 m ([section 7](#7-denoising-of-the-100-m-cells-optional-denoise)) | `1` | `[denoise] enabled` |
+| Denoised household sizes at 100 m ([section 7](#7-denoising-of-the-100-m-cells-denoise)) | `1` | `[denoise] enabled` |
 
 The single ages have weights of their own ([section 8](#single-ages-ages-stage)). All parameters are fixed in the code and
 deliberately not part of the configuration, so that runs remain comparable across studies.
@@ -358,16 +358,17 @@ totals are estimated ([section 3](#buildings-by-type)).
 
 ---
 
-## 7. Denoising of the 100 m cells (optional, `[denoise]`)
+## 7. Denoising of the 100 m cells (`[denoise]`)
 
 The published counts of the census carry a small random shift, which protects individual persons. In a 100 m cell, the tables of
 the ages, the household sizes and the number of households are therefore noisy (21 fields, called *targets* in the following), and
-the fits of sections 3 and 8 would reproduce this noise. With `[denoise] enabled`, the stage `denoise` follows after `merge` and
-replaces these values by an estimate that uses all other published numbers of the cell. If it is switched off, all results remain
-unchanged. The settings are described in [CONFIG.md](CONFIG.md#denoise).
+the fits of sections 3 and 8 would reproduce this noise. The stage `denoise` therefore follows after `merge` and replaces these
+values by an estimate that uses all other published numbers of the cell. It is part of every run from the raw data unless it is
+switched off. The settings are described in [CONFIG.md](CONFIG.md#denoise).
 
 The estimate consists of two parts. First, each target is predicted from the surroundings of the cell and from its other tables.
 Subsequently, the prediction is combined with the published count, and the more reliable of the two receives the higher weight.
+Figure 7 of the [README](../README.md#regression-against-the-census-noise) shows both parts for one cell.
 
 ### Noise model
 
@@ -621,7 +622,10 @@ files without and with denoising (`v6_midctrl` and `v6_midctrl_dn`) were compare
 
 The error decreases by 32 % in both parts. It also decreases in each of the other 15 federal states and in all of their 355 districts.
 The comparison refers to the ages of the cells and not to a finished synthetic population. Its limits and the script are documented
-in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German).
+in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 8 of
+the [README](../README.md#regression-against-the-census-noise) shows the distribution of the error over Germany. It originates from a
+[separate calculation](../tools/readme_figures/README.md#origin-of-the-numbers), whose errors for both parts deviate from the table by
+at most 0.01 years.
 
 ### Known limits
 
@@ -676,7 +680,7 @@ The fine groups (`fine_age_groups`) describe how the classes of the other two ta
 the persons aged 10 to 17 into the ages 10 to 15 and 16 to 17. Without them, this division would be the one of the area above.
 
 They are not used at 100 m. At this level, eleven classes represent a handful of persons, so that the table mainly consists of
-census noise and would make the ages worse. In addition, the denoising ([section 7](#7-denoising-of-the-100-m-cells-optional-denoise))
+census noise and would make the ages worse. In addition, the denoising ([section 7](#7-denoising-of-the-100-m-cells-denoise))
 has no corrected values for them. The cells therefore receive the division of their 1 km square. The measurements are documented in
 the [design note](superpowers/specs/2026-12-23-fine-age-groups-design.md).
 

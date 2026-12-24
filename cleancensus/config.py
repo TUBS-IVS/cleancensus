@@ -10,7 +10,8 @@ from cleancensus import names
 
 @dataclass(frozen=True)
 class DenoiseConfig:
-    """[denoise] — census denoising switch. Off by default (results byte-identical)."""
+    """[denoise] — census denoising switch. load_config sets the default of ``enabled``, see _resolve_denoise;
+    an object that is made without a config file has it off."""
     enabled: bool = False
     noise_sd: float = 1.385
     noise_max_shift: int = 4
@@ -265,11 +266,15 @@ def _resolve_stages(stages_cfg: dict) -> dict:
 
 def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
                      stages: dict) -> DenoiseConfig:
+    # default: on in every run from the raw data. Prepared input files would mix denoised and
+    # published values, so there it is off.
+    off = [s for s in PRODUCER_STAGES if s != "extend" and not stages[s]]
+    values = {"enabled": not off, **denoise}
     convert = {
         "enabled": bool, "noise_sd": float, "noise_max_shift": int, "learn_share": float,
         "seed": int, "model_path": lambda p: (repo_root / p).resolve(),
     }
-    d = DenoiseConfig(**{key: convert[key](value) for key, value in denoise.items()})
+    d = DenoiseConfig(**{key: convert[key](value) for key, value in values.items()})
     if d.noise_sd <= 0:
         raise ValueError(f"[denoise] noise_sd must be > 0, got {d.noise_sd}")
     if d.noise_max_shift < 0:
@@ -283,14 +288,16 @@ def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
     if not 0 < d.learn_share <= 1:
         raise ValueError(f"[denoise] learn_share must be in (0, 1], got {d.learn_share}")
     if d.enabled and not version_tag.endswith("_dn"):
+        by_default = "" if "enabled" in denoise else " by default"
         raise ValueError(
-            f"[denoise] enabled requires a [data] version_tag ending in '_dn' "
-            f"(got {version_tag!r}), so a run never overwrites a file without denoising")
+            f"[denoise] is on{by_default} and requires a [data] version_tag ending in '_dn' "
+            f"(got {version_tag!r}), so a run never overwrites a file without denoising. "
+            f"Use version_tag = '{version_tag}_dn', or [denoise] enabled = false for a run without denoising")
     if version_tag.endswith("_dn") and not d.enabled:
+        needed = f" and all raw->prepared stages in [stages]; off: {off}" if off else ""
         raise ValueError(
             f"[data] version_tag {version_tag!r}: the ending '_dn' marks denoised files and "
-            f"requires [denoise] enabled = true")
-    off = [s for s in PRODUCER_STAGES if s != "extend" and not stages[s]]
+            f"requires [denoise] enabled = true{needed}")
     if d.enabled and off:
         raise ValueError(
             f"[denoise] enabled requires all raw->prepared stages in [stages]; off: {off}. "
@@ -382,8 +389,9 @@ def load_config(path: str | Path) -> Config:
         outputs_dir=outputs_dir,
         version_tag=version_tag,
         topics=_resolve_topics(harmonize),
-        derived_tenure=bool(harmonize.get("derived_tenure", False)),
-        derived_vacancy=bool(harmonize.get("derived_vacancy", False)),
+        # default: on, unless extend is off, whose files they add their columns to
+        derived_tenure=bool(harmonize.get("derived_tenure", stages["extend"])),
+        derived_vacancy=bool(harmonize.get("derived_vacancy", stages["extend"])),
         mode=mode,
         ars_prefixes=ars,
         sanity=sanity,

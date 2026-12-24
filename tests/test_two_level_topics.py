@@ -250,7 +250,8 @@ def run_extend(root, two_level):
     root.mkdir(parents=True, exist_ok=True)
     (root / "c.toml").write_text(
         '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n'
-        f'[harmonize]\ntopics = {EXTEND_TOPICS!r}\ntwo_level_topics = {str(two_level).lower()}\n'.replace("'", '"'),
+        f'[harmonize]\ntopics = {EXTEND_TOPICS!r}\ntwo_level_topics = {str(two_level).lower()}\n'
+        'derived_tenure = false\nderived_vacancy = false\n'.replace("'", '"'),
         encoding="utf-8")
     cfg = load_config(root / "c.toml")
     cfg.inputs_dir.mkdir()

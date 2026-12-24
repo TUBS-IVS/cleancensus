@@ -3,13 +3,16 @@
 Every run is described by one TOML file, which is passed with `--config`:
 
 ```bash
-uv run cleancensus --config config_mid_controls.toml --dry-run   # shows the plan without computing anything
-uv run cleancensus --config config_mid_controls.toml
+uv run cleancensus --config config_denoise.toml --dry-run   # shows the plan without computing anything
+uv run cleancensus --config config_denoise.toml
 ```
 
 The files that are part of the repository are listed in the [README](../README.md#quick-start), and `config.example.toml` can be used
 as a template. Relative paths refer to the folder of the configuration file. An unknown section or key stops the run with a list of
 the valid ones, so that typing errors are noticed. Switches must be `true` or `false` without quotes.
+
+All corrections and derived values are switched on by default if the stages of the run allow them, and each of them has its own
+switch. For example, prepared input files cannot be [denoised](#denoise).
 
 | Section | Content |
 |---|---|
@@ -19,7 +22,7 @@ the valid ones, so that typing errors are noticed. Switches must be `true` or `f
 | [`[scope]`](#scope) | Germany or selected districts |
 | [`[run]`](#run) | Final check, reports, manifest |
 | [`[stages]`](#stages) | Stages from the raw data to the prepared table |
-| [`[denoise]`](#denoise) | Optional denoising |
+| [`[denoise]`](#denoise) | Correction of the census noise |
 | [Examples](#examples) | Selected districts, additional topic for an existing file |
 
 ---
@@ -79,8 +82,10 @@ The first four keys determine what is harmonized:
 |---|---|---|
 | `topics` | – | List of [topics](DATA.md#topics), or `"all"` for all 14 additional topics |
 | `tiers` | – | List with the values 1, 2 or 3, which selects all topics of these tiers, for example `[1, 2]` |
-| `derived_tenure` | `false` | Derives [owners and renters](DATA.md#tenure-columns-when-derived_tenure--true). No specific topic is required |
-| `derived_vacancy` | `false` | Derives [occupied and vacant dwellings](DATA.md#vacancy-columns-when-derived_vacancy--true) |
+| `derived_tenure` | `true` | Derives [owners and renters](DATA.md#tenure-columns-when-derived_tenure--true). No specific topic is required |
+| `derived_vacancy` | `true` | Derives [occupied and vacant dwellings](DATA.md#vacancy-columns-when-derived_vacancy--true) |
+
+The last two are off by default if the stage `extend` is switched off, since they add their columns to its files.
 
 Either `topics` or `tiers` can be set, and an error is raised if both are given. If neither is set, `Whg_Gebaeudetyp` and
 `HH_Seniorenstatus` are harmonized, since the German travel survey Mobilität in Deutschland (MiD) 2023 contains both attributes, i.e.
@@ -162,15 +167,14 @@ first stage, even with `--dry-run`. If only some of the first stages are needed,
 
 ### `[denoise]`
 
-The section switches on the optional denoising of the 100 m cells, as in
-[`config_denoise.toml`](../config_denoise.toml) for Germany. The fits of the ages and of all household tables then use
-corrected values, as described in [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise). If it is switched off, the
-results are identical to those of a run without this section. The stage `denoise` follows after `merge`, and the stages `ages_100m`,
-`topics8_100m` and `extend_100m` wait for it.
+The section controls the denoising of the 100 m cells. The fits of the ages and of all household tables use corrected values, as
+described in [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-denoise). The stage `denoise` follows after `merge`, and the stages
+`ages_100m`, `topics8_100m` and `extend_100m` wait for it. With `enabled = false`, they use the published numbers instead, as in
+[`config_mid_controls.toml`](../config_mid_controls.toml).
 
 | Key | Default | Effect |
 |---|---|---|
-| `enabled` | `false` | Switches the denoising on. The `version_tag` must then end in `_dn`, and a tag with this ending is refused otherwise |
+| `enabled` | `true` in runs from the raw data, otherwise `false` | Switches the denoising on. The `version_tag` must then end in `_dn`, and a tag with this ending is refused otherwise |
 | `noise_sd` | `1.385` | Standard deviation of the shift of a published count. The value has to be above 0 and, with `noise_max_shift = 4`, below 2.81 (1.70 with 3, 3.86 with 5) |
 | `noise_max_shift` | `4` | Largest shift in either direction, at least 3 |
 | `learn_share` | `0.09` | Share of the 1 km squares whose cells are used for learning, above 0 and at most 1 |
@@ -181,7 +185,12 @@ The limits of the noise values result from the fact that 1 and 2 are never publi
 counts could not have a mean of 0, and the configuration is refused.
 
 **Required stages.** All stages from `merge` to `regiostar` have to be switched on, since prepared input files would mix corrected
-and published values. Finished stages are skipped and do not have to be switched off.
+and published values. This is what the default refers to as a run from the raw data. Finished stages are skipped and do not have to
+be switched off.
+
+**Older configurations.** A configuration from the raw data without this section used to run without denoising. It is refused now
+if its `version_tag` does not end in `_dn`, so that existing files are not overwritten. Either the ending is added, or the former
+result is kept with `enabled = false`.
 
 **Folder.** All intermediate files are written into `data/work_denoise/` instead of `data/work/`, so that no file without denoising is
 overwritten. All tags with `_dn` share this folder. The stage `denoise` only counts as finished if its report contains exactly the
@@ -228,8 +237,6 @@ version_tag = "v6_zgb"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]
-derived_tenure = true
-derived_vacancy = true
 
 [scope]
 mode = "subset"
@@ -256,6 +263,8 @@ version_tag = "v3_midctrl_geb"         # the existing files are not overwritten
 
 [harmonize]
 topics = ["Geb_Gebaeudetyp"]
+derived_tenure = false                 # keeps the owners, renters and vacant dwellings of the existing file
+derived_vacancy = false
 building_types_from_dwellings = false  # the dwellings by type in the existing file are fitted, not published
 ```
 

@@ -36,7 +36,7 @@ version_tag = "v2"             # suffix for output files, e.g. zensus2022_grid_1
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus"] # explicit topic names
 # Dwellings and buildings by type belong together: with only one of them, a cell can have flats but no block of flats.
 derived_tenure = true          # owner/renter households derived from Eigentuemerquote
-derived_vacancy = false        # occupied/vacant dwellings derived from Leerstandsquote, for the 41.8 million dwellings of the rooms table
+derived_vacancy = true         # occupied/vacant dwellings derived from Leerstandsquote, for the 41.8 million dwellings of the rooms table
 two_level_topics = true        # country of birth / citizenship groups: domestic vs. foreign first, then the foreign groups; false = former single six-way fit
 owner_quote_dash_as_zero = true  # tenure: a dash in the published owner quote means no owner; false = former reading as a missing value
 vacancy_gaps_from_households = true  # vacancy: cells without a published rate hold almost no vacant dwelling; false = former fill with the rate of their square
@@ -52,3 +52,8 @@ mode = "national"              # "national" or "subset"
 sanity = "fail"                # "fail" = abort on invariant violation | "warn" | "skip"
 consistency_report = true    # sanity ends with consistency_<version_tag>.csv (findings never fail the run)
 write_manifest = true          # write run_manifest_<version_tag>.json next to the outputs
+
+# Runs from the raw data (all [stages] on) also correct the census noise in the ages and households of the 100 m cells.
+# Their version_tag must end in "_dn". See docs/CONFIG.md for further keys; prepared input files cannot be denoised.
+# [denoise]
+# enabled = true               # default in runs from the raw data; false = former fit to the published numbers

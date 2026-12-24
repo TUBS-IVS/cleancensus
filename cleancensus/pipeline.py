@@ -28,7 +28,7 @@ only if a config actually enables them.
 
 Implemented raw->prepared stages (R3, R4, R5, R6):
   - merge       : ingest from z22data GitHub mirror (JsLth), build merged per-level tables (R3)
-  - denoise     : denoised age, household-size and household-total counts per 100m cell (optional)
+  - denoise     : denoised age, household-size and household-total counts per 100m cell
   - totals      : collapse population total columns + proportional cross-level adjustment (R3)
   - ages_1km    : single-year ages: 10km fit + 10km->1km downscale (R4)
   - ages_100m   : single-year ages: 1km->100m downscale (R4)
@@ -40,7 +40,7 @@ Implemented raw->prepared stages (R3, R4, R5, R6):
   - regiostar   : BBSR RegioStaR 2022 municipality classification join (reconstructed, R6)
   - extend_1km / extend_100m : additional topics, stage_a (10km->1km) / stage_b (1km->100m)
 
-denoise (optional, ``[denoise].enabled``, not ``[stages]``) reads the merged tables and
+denoise (gated by ``[denoise].enabled``, not ``[stages]``) reads the merged tables and
 writes denoised 100 m values to work_dir; ages_100m, topics8_100m and extend_100m wait for it.
 
 tenure, vacancy and sanity are not "producer" stages: tenure is gated by

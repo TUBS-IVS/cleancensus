@@ -1,3 +1,5 @@
+# config_denoise.toml without the denoising, for comparisons.
+#
 # MiD/quaSIM control harmonization scope = the MiD-controllable topics plus the building table.
 # The minimal set the eqasim-bs popsim_mid control catalog needs harmonized to _adj:
 #   Whg_Gebaeudetyp   -> building_type control (MiD haustyp)
@@ -33,3 +35,6 @@ topics8   = true
 aggs      = true
 regiostar = true
 extend    = true
+
+[denoise]
+enabled = false          # on by default
