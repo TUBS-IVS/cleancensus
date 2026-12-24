@@ -30,7 +30,8 @@ def _row(specs, cols_of, total_of, values, **ids):
     total, one, many = values
     # Nobody lives here, so fill_hidden_cells has nothing to fill.
     level = total_of(specs[0]).rsplit("_", 1)[1]
-    row = ids | {f"Einwohner_Bevoelkerungszahl_{level}": 0.0, HH_RAW.replace("100m-Gitter", level): 0.0}
+    row = ids | {f"Einwohner_Bevoelkerungszahl_{level}": 0.0, HH_RAW.replace("100m-Gitter", level): 0.0,
+                 f"DurchschnHHGroesse_Durchschn_Haushaltsgroesse_{level}": 0.0}
     for spec in specs:
         cols = cols_of(spec)
         row[total_of(spec)] = float(total)

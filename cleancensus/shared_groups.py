@@ -253,10 +253,12 @@ def impute_orphans(df: pd.DataFrame, *, specs: Sequence[TopicSpec], two_level: b
 def is_shared(path, level: str) -> bool | None:
     """Whether household size and living arrangement of a file have the same one-person households in every row.
 
-    None: one of the two columns is missing.
+    None: one of the two columns is missing, or no row has a one-person household in either table.
     """
     columns = [_classes(topic, level)[0] for topic in (SIZE, LIVING)]
     if set(columns) - set(pq.read_schema(path).names):
         return None
     size, living = number_matrix(pd.read_parquet(path, columns=columns), columns).T
+    if not ((size > 0) | (living > 0)).any():
+        return None
     return bool((np.abs(size - living) <= _ATOL).all())

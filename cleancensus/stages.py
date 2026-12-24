@@ -13,7 +13,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from cleancensus import hidden_cells
+from cleancensus import hidden_cells, residents_outside
 from cleancensus.atomic import replacing
 from cleancensus.building_types import check_dwellings, dwelling_columns, fill_from_dwellings, total_column
 from cleancensus.config import DenoiseConfig
@@ -306,15 +306,18 @@ def run_stage_b(cfg) -> None:
     denoised = getattr(cfg, "denoise", DenoiseConfig()).enabled
     if denoised:
         needed.add("GITTER_ID_100m")
-    only_for_fill = []
+    read_not_written = []       # read for a rule, deleted before the output is built
     fills, shares = _fills_hidden_cells(cfg, specs), _shares_groups(cfg)
     if _fills_building_types(cfg):
         check_dwellings(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
-        only_for_fill = [c for c in dwelling_columns("100m") if c not in needed]
+        read_not_written = [c for c in dwelling_columns("100m") if c not in needed]
     if fills:
         hidden_cells.check_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100, specs)
-        only_for_fill.append(hidden_cells.residents_column("100m"))
-    needed.update(only_for_fill)
+        read_not_written.append(hidden_cells.residents_column("100m"))
+    if cfg.residents_outside_households:
+        residents_outside.check_columns(pq.read_schema(cfg.resolved_path_100).names, cfg.resolved_path_100)
+        read_not_written.extend(c for c in residents_outside.NEEDED if c not in needed and c not in read_not_written)
+    needed.update(read_not_written)
     if shares:
         check_living_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
         needed.update(living_columns("100m"))
@@ -366,7 +369,9 @@ def run_stage_b(cfg) -> None:
         df100_ok[filled.columns] = filled
     if fills:
         specs = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
-    for c in only_for_fill:
+    if cfg.residents_outside_households:     # the cells of the file, from the numbers as published
+        df100_min[residents_outside.COLUMN] = residents_outside.residents_outside_households(df100_min)
+    for c in read_not_written:
         del df100_min[c]        # drop would copy the frame
 
     specs = apply_adj_for_all_topics(
@@ -439,6 +444,8 @@ def run_stage_b(cfg) -> None:
     for spec in specs:
         new_cols.append(spec.child_row_total_col)
         new_cols.extend(spec.child_cat_cols)
+    if cfg.residents_outside_households:
+        new_cols.append(residents_outside.COLUMN)
 
     base_fields = [f for f in dataset.schema]
     extra_fields = [
