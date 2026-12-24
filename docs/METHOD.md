@@ -109,7 +109,7 @@ w_i = w_{\min} + (1 - w_{\min}) \cdot \min\left(1, \frac{t_i}{t_{pc} \cdot K}\ri
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="assets/readme/trust-phone.svg">
-    <img src="assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For owners and renters it rises from 80 % to 100 % at ten cases, and for dwellings and buildings by type it is close to 100 % in every cell.">
+    <img src="assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For dwellings and buildings by type and for owners and renters it is close to 100 % in every cell.">
   </picture>
   <br><b>Figure 1.</b> Weight of the numbers of a cell depending on the size of the cell.
 </p>
@@ -121,7 +121,7 @@ in full if the cell has at least five cases per category (Figure 1). The followi
 |---|---|---|
 | Standard | `0.40 + 0.60 · min(1, t / (5 · K))` | – |
 | Dwellings by building type, buildings by type | `0.999` | `full_weight_dwelling_types`, `building_types_from_dwellings` |
-| Owners and renters at 100 m ([section 5](#100-m-downscaling)) | `0.80 + 0.20 · min(1, t / 20)`, at most `0.999` | `owner_quote_dash_as_zero` |
+| Owners and renters at 100 m ([section 5](#100-m-downscaling)) | `0.999`; without `expected_owners`: `0.80 + 0.20 · min(1, t / 20)`, at most `0.999` | `expected_owners`, `owner_quote_dash_as_zero` |
 | Vacant dwellings at 100 m ([DATA.md](DATA.md#vacancy-columns-when-derived_vacancy--true)) | Standard, at most `0.999` | `vacancy_gaps_from_households` |
 | Denoised household sizes at 100 m ([section 7](#7-denoising-of-the-100-m-cells-optional-denoise)) | `1` | `[denoise] enabled` |
 
@@ -186,7 +186,7 @@ Categories that do not occur in the parent remain 0.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="assets/readme/ipf-phone.svg">
-    <img src="assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 7.0 households. After the blend with the pattern of the square, the largest gap is 4.0. Scaling the columns and the rows in turn reduces it to 1.1, 0.5, 0.2 and 0.1, until all sums agree.">
+    <img src="assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 3.3 households. After the blend with the pattern of the square, the largest gap is 2.2. Scaling the columns and the rows in turn reduces it to 1.2, 0.5, 0.3 and 0.1, until all sums agree.">
   </picture>
   <br><b>Figure 2.</b> Fit of the households with and without seniors in a square whose households live in three cells.
 </p>

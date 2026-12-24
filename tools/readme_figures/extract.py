@@ -1,7 +1,8 @@
 """Tables behind the figures of the README, computed from the published census tables in ``data/raw``.
 
 Everything here is a sum or an excerpt of the published grid tables, except the harmonized values. They come from the
-functions of the pipeline itself, applied to the 10 km squares that contain the examples.
+functions of the pipeline itself, applied to the 10 km squares that contain the examples, in the order of the stages:
+buildings from the dwellings, inhabited cells without published households, adjusted totals, fit.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
-from cleancensus import z22
+from cleancensus import hidden_cells, z22
 from cleancensus.building_types import dwelling_columns, fill_from_dwellings
 from cleancensus.destatis_csv import DESTATIS_TABLES, DESTATIS_TOTALS_ONLY, build_col_name
 from cleancensus.harmonization import (
@@ -34,7 +35,9 @@ EXAMPLE_TOPIC, EXAMPLE_KIND = "Geb_Gebaeudetyp", "MFH_3bis6Wohnungen"
 EXAMPLE_KREIS = "03101"  # Braunschweig
 DIAGONAL_TOPIC, DIAGONAL_KIND = "Wohnflaeche", "120bis129"
 REGION, REGION_SIZE = (4_330_000, 3_220_000), 50_000  # 25 squares of 10 km with Braunschweig in the middle
-IPF_TOPIC, IPF_SQUARE = "HH_Seniorenstatus", (4_338_000, 3_259_000)  # three cells with households
+# A square for the figure of the fit has to fulfil two things: exactly three inhabited cells, and a published number of
+# households in every one of them. Cells without it are filled by the pipeline, and the figure would show a fourth row.
+IPF_TOPIC, IPF_SQUARE = "HH_Seniorenstatus", (4_360_000, 3_250_000)
 
 
 def _sources() -> dict[str, tuple]:
@@ -150,8 +153,17 @@ def grid_size(census: Census) -> dict[str, dict[str, int]]:
     return out
 
 
+def fill_columns(level: str) -> list[str]:
+    """The residents and the household total of a level: what the rule for hidden cells needs, whatever the topic."""
+    return [hidden_cells.residents_column(level), f"Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_{level}-Gitter"]
+
+
 def harmonize(census: Census, topic: str, corner: tuple[int, int], size: int = 10_000) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """One topic in a region of whole 10 km squares, fitted as in the pipeline. Returns the 1 km and the 100 m table."""
+    """One topic in a region of whole 10 km squares, fitted as in the pipeline. Returns the 1 km and the 100 m table.
+
+    Each level takes the steps of ``stages.run_stage_a`` and ``run_stage_b`` in their order: buildings by type from the
+    dwellings, the expected contents of inhabited cells without published households, adjusted totals, fit.
+    """
     buildings = topic == "Geb_Gebaeudetyp"
 
     def specs(level):
@@ -160,13 +172,19 @@ def harmonize(census: Census, topic: str, corner: tuple[int, int], size: int = 1
 
     spec = specs("1km")[0]
     columns = [*spec.child_cat_cols, spec.child_row_total_col, *(dwelling_columns("1km") if buildings else ())]
-    tables = {level: census.region(level, [c.replace("_1km-Gitter", f"_{level}-Gitter") for c in columns], corner, size, True)
-              for level in LEVELS}
+
+    def wanted_at(level):
+        names = [c.replace("_1km-Gitter", f"_{level}-Gitter") for c in columns]
+        return list(dict.fromkeys([*names, *(fill_columns(level) if level != "10km" else [])]))
+
+    tables = {level: census.region(level, wanted_at(level), corner, size, True) for level in LEVELS}
     for parent, child in (("10km", "1km"), ("1km", "100m")):
         wanted, cells = specs(child), tables[child]
         if buildings:
             filled = fill_from_dwellings(cells, child)
             cells[filled.columns] = filled
+        published = hidden_cells.published_totals(cells, wanted)
+        wanted = hidden_cells.fill_in_place(cells, child, wanted, hidden_cells.hidden_rows(cells, child))
         if parent == "10km":
             normalize_parent_categories_for_specs(parent_df=tables[parent], specs=fitting_specs(wanted),
                                                   child_level=child, verbose=False)
@@ -175,6 +193,8 @@ def harmonize(census: Census, topic: str, corner: tuple[int, int], size: int = 1
         wanted = apply_adj_for_all_topics(parent_df=parents, child_df=cells, specs=wanted, verbose=False, **ids)
         fitted = downscale_topics(parent_df=parents, child_df=cells, specs=wanted, **ids, **DOWNSCALE_KW)[topic]
         cells[wanted[0].child_cat_cols] = fitted[wanted[0].child_cat_cols].to_numpy()
+        if child == "1km":  # as in stage A: the published totals stay, only the adjusted ones are estimates
+            hidden_cells.restore_published(cells, wanted, published)
     return tables["1km"], tables["100m"]
 
 
@@ -242,8 +262,12 @@ def ipf(census: Census) -> dict:
     spec = build_new_topic_specs("100m", names=[IPF_TOPIC])[0]
     names, total = spec.child_cat_cols, f"{spec.child_row_total_col}_adj"
     square = km[(km.x == x0) & (km.y == y0)]
-    inside = cells[(cells.GITTER_ID_1km == square.GITTER_ID_1km.item()) & (cells[total] > 0)]
-    published = inside[["x", "y"]].merge(census.region("100m", names, IPF_SQUARE, 1_000, every_cell=True), on=["x", "y"])
+    in_square = cells[cells.GITTER_ID_1km == square.GITTER_ID_1km.item()]
+    if hidden_cells.hidden_rows(in_square, "100m").any():
+        raise ValueError(f"square {IPF_SQUARE} has an inhabited cell without published households: the pipeline "
+                         "fills it, and the figure shows only cells with published numbers. Choose another square.")
+    inside = in_square[in_square[total] > 0]
+    published =inside[["x", "y"]].merge(census.region("100m", names, IPF_SQUARE, 1_000, every_cell=True), on=["x", "y"])
     return {"corner_m": [x0, y0], "crs": "EPSG:3035", "columns": names,
             "cells_published": published[names].to_numpy().tolist(),
             "totals_adjusted": inside[total].round(6).tolist(),

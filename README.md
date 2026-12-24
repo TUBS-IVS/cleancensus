@@ -129,7 +129,7 @@ The main steps are summarized below. Each card refers to the description of the 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/trust-phone.svg">
-    <img src="docs/assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For owners and renters it rises from 80 % to 100 % at ten cases, and for dwellings and buildings by type it is close to 100 % in every cell.">
+    <img src="docs/assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For dwellings and buildings by type and for owners and renters it is close to 100 % in every cell.">
   </picture>
   <br><b>Figure 5.</b> Weight of the numbers of a cell depending on the size of the cell.
 </p>
@@ -137,17 +137,17 @@ The main steps are summarized below. Each card refers to the description of the 
 The numbers of a small cell consist largely of census noise. Therefore, the fit blends the numbers of each cell with the pattern
 of its square, and the weight of the cell increases with its size (Figure 5). In most tables, the numbers of the cell count in
 full from five cases per category. Dwellings and buildings by type count almost in full in every cell, since building types
-cluster and the average of a square says little about a single cell. The owner-occupancy rate lies in between.
+cluster and the average of a square says little about a single cell. The owners and renters count almost in full as well, since the owners expected for each cell already hold what the perturbation hides. Cells that the pipeline fills because they have residents but no published households keep their numbers almost in full, too.
 
 Subsequently, iterative proportional fitting adjusts the cells of a square until they match both the total of each cell and the
 sums of the square. Figure 6 shows the steps for the households of a small square. The columns are scaled to the sums of the square
 and the rows to the totals of the cells in turn. Although each scaling disturbs the other sums again, the largest gap decreases from
-4.0 households after the blend to 0.1 after two rounds, and further rounds remove the rest.
+2.2 households after the blend to 0.1 after two rounds, and further rounds remove the rest.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/ipf-phone.svg">
-    <img src="docs/assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 7.0 households. After the blend with the pattern of the square, the largest gap is 4.0. Scaling the columns and the rows in turn reduces it to 1.1, 0.5, 0.2 and 0.1, until all sums agree.">
+    <img src="docs/assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 3.3 households. After the blend with the pattern of the square, the largest gap is 2.2. Scaling the columns and the rows in turn reduces it to 1.2, 0.5, 0.3 and 0.1, until all sums agree.">
   </picture>
   <br><b>Figure 6.</b> Fit of the households with and without seniors in a square whose households live in three cells.
 </p>
