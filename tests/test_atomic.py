@@ -62,6 +62,7 @@ def _category_columns(level, total):
     """Every topic column of a level, with everything in the first category."""
     out = {}
     out[f"Einwohner_Bevoelkerungszahl_{level}-Gitter"] = total
+    out[f"DurchschnHHGroesse_Durchschn_Haushaltsgroesse_{level}-Gitter"] = 1.0
     for s in build_topic_specs_for_level(level) + build_new_topic_specs(level, names=[TOPIC, "HH_Familientyp"]):
         out.update({c: total * (i == 0) for i, c in enumerate(s.child_cat_cols)})
         out[s.child_row_total_col] = out[s.child_row_total_col + "_adj"] = total
