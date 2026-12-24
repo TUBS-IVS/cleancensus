@@ -42,7 +42,8 @@ HOUSEHOLDS = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts" + SUFFIX
 RESIDENTS = ("Bevoelkerung", "CSV-Einwohnerzahl", "EWZ")  # workbook, sheet, column: the size of a municipality
 
 # Size classes by residents of the municipality (docs/METHOD.md): name, lower edge (included), upper edge (excluded).
-SIZE_CLASSES = (("below_500", 0, 500), ("500_2000", 500, 2000), ("2000_10000", 2000, 10000), ("above_10000", 10000, np.inf))
+SIZE_CLASSES = (("below_500", 0, 500), ("500_2000", 500, 2000), ("2000_10000", 2000, 10000),
+                ("above_10000", 10000, np.inf))
 BATCH_ROWS = 250_000
 AGE_GROUPS = ((0, 2), (3, 5), (6, 9), (10, 15), (16, 18), (19, 24), (25, 39), (40, 59), (60, 66), (67, 74), (75, 100))
 
@@ -68,19 +69,29 @@ def _own(names: Sequence[str]) -> list[list[str]]:
 
 TOPICS = (
     _topic("household size", "Haushalte", "CSV-Haushalte", [f"HH_SIZE_NAT__{i}" for i in range(1, 7)],
-           _own([x + "_Groesse_des_privaten_Haushalts" for x in ("1_Person", "2_Personen", "3_Personen", "4_Personen", "5_Personen", "6_Personen_und_mehr")])),
+           _own([x + "_Groesse_des_privaten_Haushalts" for x in (
+               "1_Person", "2_Personen", "3_Personen", "4_Personen", "5_Personen", "6_Personen_und_mehr")])),
     _topic("way of living", "Haushalte", "CSV-Haushalte", [f"HHTYP_LEB__{i}" for i in range(1, 8)],
-           _own([x + "_Typ_priv_HH_Lebensform" for x in ("EinpersHH_SingleHH", "Ehepaare", "EingetrLebensp", "NichtehelLebensg", "AlleinerzMuetter", "AlleinerzVaeter", "MehrpersHHohneKernfam")])),
+           _own([x + "_Typ_priv_HH_Lebensform" for x in (
+               "EinpersHH_SingleHH", "Ehepaare", "EingetrLebensp", "NichtehelLebensg", "AlleinerzMuetter",
+               "AlleinerzVaeter", "MehrpersHHohneKernfam")])),
     _topic("family type", "Haushalte", "CSV-Haushalte", [f"HHTYP_FAM__{i}" for i in range(1, 6)],
-           _own([x + "_Typ_priv_HH_Familie" for x in ("EinpersHH_SingleHH", "Paare_ohneKind", "Paare_mitKind", "Alleinerziehende", "MehrpersHHohneKernfam")])),
+           _own([x + "_Typ_priv_HH_Familie" for x in (
+               "EinpersHH_SingleHH", "Paare_ohneKind", "Paare_mitKind", "Alleinerziehende", "MehrpersHHohneKernfam")])),
     _topic("senior status", "Haushalte", "CSV-Haushalte", [f"HHTYP_SENIOR_HH__{i}" for i in range(1, 4)],
-           _own([x + "_Seniorenstatus_eines_privaten_Haushalts" for x in ("HH_nurSenioren", "HH_mitSenioren", "HH_ohneSenioren")])),
-    _topic("owners", "Gebaeude_Wohnungen", "CSV-Wohnungen", ["NUTZUNG__01", "NUTZUNG__02"], _own(["EigentuemerHH_Tenure", "MieterHH_Tenure"])),
+           _own([x + "_Seniorenstatus_eines_privaten_Haushalts" for x in (
+               "HH_nurSenioren", "HH_mitSenioren", "HH_ohneSenioren")])),
+    _topic("owners", "Gebaeude_Wohnungen", "CSV-Wohnungen", ["NUTZUNG__01", "NUTZUNG__02"],
+           _own(["EigentuemerHH_Tenure", "MieterHH_Tenure"])),
     _topic("rooms", "Gebaeude_Wohnungen", "CSV-Wohnungen", [f"RAUMANZAHL__0{i}" for i in range(1, 8)],
-           _own([x + "_Wohnungen_nach_Zahl_der_Raeume" for x in ("1Raum", "2Raeume", "3Raeume", "4Raeume", "5Raeume", "6Raeume", "7undmehrRaeume")])),
+           _own([x + "_Wohnungen_nach_Zahl_der_Raeume" for x in (
+               "1Raum", "2Raeume", "3Raeume", "4Raeume", "5Raeume", "6Raeume", "7undmehrRaeume")])),
     # The census table names the eighth class NERGIETRAEGER (sic).
-    _topic("energy source", "Gebaeude_Wohnungen", "CSV-Wohnungen", [f"{'N' if i == 8 else 'EN'}ERGIETRAEGER__{i}" for i in range(1, 10)],
-           _own([x + "_Energietraeger" for x in ("Gas", "Heizoel", "Holz_Holzpellets", "Biomasse_Biogas", "Solar_Geothermie_Waermepumpen", "Strom", "Kohle", "Fernwaerme", "kein_Energietraeger")])),
+    _topic("energy source", "Gebaeude_Wohnungen", "CSV-Wohnungen",
+           [f"{'N' if i == 8 else 'EN'}ERGIETRAEGER__{i}" for i in range(1, 10)],
+           _own([x + "_Energietraeger" for x in (
+               "Gas", "Heizoel", "Holz_Holzpellets", "Biomasse_Biogas", "Solar_Geothermie_Waermepumpen", "Strom",
+               "Kohle", "Fernwaerme", "kein_Energietraeger")])),
     _topic("age (11 groups)", "Demografie", "CSV-Demografie", [f"Alter_infr__{i:02d}" for i in range(1, 12)],
            [[f"AGE_{a}" for a in range(lo, hi + 1)] for lo, hi in AGE_GROUPS]),
 )
@@ -95,14 +106,16 @@ class Result:
     notes: list[str] = field(default_factory=list)
     only_in_file: list[str] = field(default_factory=list)
     only_in_tables: list[str] = field(default_factory=list)
-    shares: dict[str, list[tuple[float, float]]] = field(default_factory=dict)  # table -> (file %, official %) per class
+    # table -> (file %, official %) per class
+    shares: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- the municipal tables
 
 def _numbers(column: pd.Series) -> pd.Series:
     """Text of a census cell to a number: '/' (suppressed) and anything else that is not a number become NaN."""
-    return pd.to_numeric(column.astype(str).str.replace("/", "", regex=False).str.strip().str.strip("()"), errors="coerce")
+    text = column.astype(str).str.replace("/", "", regex=False).str.strip().str.strip("()")
+    return pd.to_numeric(text, errors="coerce")
 
 
 def read_sheet(path: Path, sheet: str, columns: Sequence[str]) -> pd.DataFrame:
@@ -117,7 +130,8 @@ def read_sheet(path: Path, sheet: str, columns: Sequence[str]) -> pd.DataFrame:
     raw = raw[raw[key].astype(str).str.strip().str.len() == 12]
     raw.index = raw[key].astype(str).str.strip()
     if raw.index.has_duplicates:
-        raise ValueError(f"{path.name}, sheet {sheet!r}: a municipality key occurs twice, e.g. {raw.index[raw.index.duplicated()][0]}")
+        twice = raw.index[raw.index.duplicated()][0]
+        raise ValueError(f"{path.name}, sheet {sheet!r}: a municipality key occurs twice, e.g. {twice}")
     raw.index.name = "RS"
     return raw[[c for c in columns if c in raw.columns]].apply(_numbers)
 
@@ -127,7 +141,8 @@ def read_tables(folder: Path, topics: Sequence[Topic], notes: list[str]) -> tupl
     workbook, sheet, column = RESIDENTS
     path = folder / f"Regionaltabelle_{workbook}.xlsx"
     if not path.exists():
-        raise FileNotFoundError(f"{path}: the size of a municipality (residents) comes from this workbook; it is needed for every comparison")
+        raise FileNotFoundError(f"{path}: the size of a municipality (residents) comes from this workbook; "
+                                f"it is needed for every comparison")
     residents = read_sheet(path, sheet, [column])
     if column not in residents:
         raise ValueError(f"{path.name}, sheet {sheet!r}: column {column!r} (residents) is missing")
@@ -167,8 +182,11 @@ def read_private_persons(archive: Path) -> pd.Series:
     absent = [c for c in needed if c not in table.columns]
     if absent:
         raise ValueError(f"{archive}: column(s) {', '.join(absent)} missing; is this the flat table 1000A-2081?")
-    total = table[(table["2_variable_attribute_label"] == "Insgesamt") & (table["3_variable_attribute_label"] == "Insgesamt")]
-    persons = pd.Series(pd.to_numeric(total["value"], errors="coerce").to_numpy(), index=total["1_variable_attribute_code"].astype(str).str.strip(), name="persons_private")
+    is_total = ((table["2_variable_attribute_label"] == "Insgesamt")
+                & (table["3_variable_attribute_label"] == "Insgesamt"))
+    total = table[is_total]
+    persons = pd.Series(pd.to_numeric(total["value"], errors="coerce").to_numpy(),
+                        index=total["1_variable_attribute_code"].astype(str).str.strip(), name="persons_private")
     persons.index.name = "RS"
     return persons[persons.index.str.len() == 12]
 
@@ -205,7 +223,8 @@ def _share(values: np.ndarray, weights: np.ndarray, mask: np.ndarray) -> float:
 
 def wrong_class(official: np.ndarray, cells: np.ndarray, size: np.ndarray) -> dict:
     """Share in the wrong class: half the sum of |classes of the cells scaled to the table total - classes of the table|
-    over the municipalities, divided by the sum of the table.  Municipalities without a total on either side are left out."""
+    over the municipalities, divided by the sum of the table.
+    Municipalities without a total on either side are left out."""
     official = np.nan_to_num(official)
     total_o, total_c = official.sum(1), cells.sum(1)
     ok = (total_o > 0) & (total_c > 0)
@@ -215,7 +234,9 @@ def wrong_class(official: np.ndarray, cells: np.ndarray, size: np.ndarray) -> di
     row = {"municipalities": int(ok.sum()), "all": _share(half, weight, size > 0)}
     for name, lo, hi in SIZE_CLASSES:
         row[name] = _share(half, weight, (size >= lo) & (size < hi) if lo else size < hi)
-    row["total_diff_pct"] = 100 * float(np.abs(total_o - total_c)[ok].sum() / total_o.sum()) if total_o.sum() else float("nan")
+    row["total_diff_pct"] = float("nan")
+    if total_o.sum():
+        row["total_diff_pct"] = 100 * float(np.abs(total_o - total_c)[ok].sum() / total_o.sum())
     row["sum_file"], row["sum_official"] = float(total_c.sum()), float(total_o.sum())
     return row
 
@@ -232,7 +253,8 @@ def absolute_deviation(official: np.ndarray, file: np.ndarray, size: np.ndarray)
     return row
 
 
-def compare_file(path: Path, tables: pd.DataFrame, topics: Sequence[Topic], private: pd.Series | None, notes: list[str]) -> Result:
+def compare_file(path: Path, tables: pd.DataFrame, topics: Sequence[Topic], private: pd.Series | None,
+                 notes: list[str]) -> Result:
     """Every table and the persons outside households of one cell file against the municipal tables."""
     result = Result(str(path), notes=list(notes))
     wanted = [c for t in topics for group in t.cell_columns for c in group] + [OUTSIDE, POPULATION, HOUSEHOLDS]
@@ -249,13 +271,16 @@ def compare_file(path: Path, tables: pd.DataFrame, topics: Sequence[Topic], priv
     for topic in topics:
         missing = [c for group in topic.cell_columns for c in group if c not in cells]
         if missing:
-            result.notes.append(f"skipped {topic.name}: {path.name} lacks column(s) {', '.join(missing[:4])}{' ...' if len(missing) > 4 else ''}")
+            more = " ..." if len(missing) > 4 else ""
+            result.notes.append(f"skipped {topic.name}: {path.name} lacks column(s) {', '.join(missing[:4])}{more}")
             continue
         official = tab[[f"{topic.sheet}|{c}" for c in topic.table_columns]].to_numpy(float)
         counted = np.column_stack([matched[list(group)].sum(axis=1).to_numpy(float) for group in topic.cell_columns])
-        result.rows.append({"file": result.path, "topic": topic.name, "measure": "wrong_class", **wrong_class(official, counted, size)})
+        result.rows.append({"file": result.path, "topic": topic.name, "measure": "wrong_class",
+                            **wrong_class(official, counted, size)})
         official = np.nan_to_num(official)
-        result.shares[topic.name] = list(zip(100 * counted.sum(0) / counted.sum(), 100 * official.sum(0) / official.sum()))
+        result.shares[topic.name] = list(zip(100 * counted.sum(0) / counted.sum(),
+                                             100 * official.sum(0) / official.sum()))
     if private is None:
         result.notes.append("skipped persons outside private households: no --persons table given")
     elif OUTSIDE not in cells:
@@ -263,13 +288,16 @@ def compare_file(path: Path, tables: pd.DataFrame, topics: Sequence[Topic], priv
     else:
         official = (tab["residents"] - private.reindex(tab.index)).dropna()
         keep = tab.index.isin(official.index)
-        result.rows.append({"file": result.path, "topic": "persons outside private households", "measure": "abs_deviation",
-                            **absolute_deviation(official.to_numpy(float), matched.loc[official.index, OUTSIDE].to_numpy(float), size[keep])})
+        counted = matched.loc[official.index, OUTSIDE].to_numpy(float)
+        result.rows.append({"file": result.path, "topic": "persons outside private households",
+                            "measure": "abs_deviation",
+                            **absolute_deviation(official.to_numpy(float), counted, size[keep])})
     return result
 
 
 def _unmatched_text(unmatched: pd.DataFrame) -> str:
-    parts = [f"{int(unmatched[c].sum()):,} {label}" for c, label in ((HOUSEHOLDS, "households"), (POPULATION, "residents")) if c in unmatched]
+    kinds = ((HOUSEHOLDS, "households"), (POPULATION, "residents"))
+    parts = [f"{int(unmatched[c].sum()):,} {label}" for c, label in kinds if c in unmatched]
     return ", ".join(parts) if parts else "no household or resident column"
 
 
@@ -284,12 +312,15 @@ def format_result(result: Result) -> str:
     for label, keys in (("only in the cell file", result.only_in_file), ("only in the tables", result.only_in_tables)):
         if keys:
             lines.append(f"   {label}: {', '.join(keys[:10])}{' ...' if len(keys) > 10 else ''}")
-    lines.append(f"   {'table':36s} {'measure':13s} {'munic.':>7s} " + " ".join(f"{c:>11s}" for c in COLUMNS) + f" {'total diff':>10s} {'file':>14s} {'official':>14s}")
+    lines.append(f"   {'table':36s} {'measure':13s} {'munic.':>7s} " + " ".join(f"{c:>11s}" for c in COLUMNS)
+                 + f" {'total diff':>10s} {'file':>14s} {'official':>14s}")
     for r in result.rows:
-        lines.append(f"   {r['topic']:36s} {r['measure']:13s} {r['municipalities']:7d} " + " ".join(f"{r[c]:10.3f}%" for c in COLUMNS)
+        lines.append(f"   {r['topic']:36s} {r['measure']:13s} {r['municipalities']:7d} "
+                     + " ".join(f"{r[c]:10.3f}%" for c in COLUMNS)
                      + f" {r['total_diff_pct']:9.3f}% {r['sum_file']:14,.0f} {r['sum_official']:14,.0f}")
     for topic, shares in result.shares.items():
-        lines.append(f"   {topic}: file minus official in points, per class: " + " ".join(f"{f - o:+.2f}" for f, o in shares))
+        lines.append(f"   {topic}: file minus official in points, per class: "
+                     + " ".join(f"{f - o:+.2f}" for f, o in shares))
     return "\n".join(lines)
 
 

@@ -31,9 +31,11 @@ def make_tables(folder: Path, households: dict[str, list[float]], residents: dic
     """Residents and the household sizes and family types (the latter all 5 each); no other workbook."""
     folder.mkdir(exist_ok=True)
     rows = [{"Berichtszeitpunkt": "x", "_RS": "01001", "Name": "Kreis", "Regionalebene": "Kreis", "EWZ": 99999}]
-    rows += [{"Berichtszeitpunkt": "x", "_RS": rs, "Name": rs, "Regionalebene": "Gemeinde", "EWZ": n} for rs, n in residents.items()]
+    rows += [{"Berichtszeitpunkt": "x", "_RS": rs, "Name": rs, "Regionalebene": "Gemeinde", "EWZ": n}
+             for rs, n in residents.items()]
     _write_workbook(folder, "Bevoelkerung", "CSV-Einwohnerzahl", pd.DataFrame(rows))
-    rows = [{"Berichtszeitpunkt": "x", "_RS": "01001", "Name": "Kreis", "Reg_Ebene": "Kreis", **{f"HH_SIZE_NAT__{i}": 1 for i in range(1, 7)}}]
+    rows = [{"Berichtszeitpunkt": "x", "_RS": "01001", "Name": "Kreis", "Reg_Ebene": "Kreis",
+             **{f"HH_SIZE_NAT__{i}": 1 for i in range(1, 7)}}]
     for rs, values in households.items():
         rows.append({"Berichtszeitpunkt": "x", "_RS": rs, "Name": rs, "Reg_Ebene": "Gemeinde",
                      **{f"HH_SIZE_NAT__{i}": v if v else "/" for i, v in enumerate(values, 1)},
@@ -42,13 +44,14 @@ def make_tables(folder: Path, households: dict[str, list[float]], residents: dic
     return folder
 
 
-def make_cells(path: Path, per_municipality: dict[str, list[list[float]]], outside: dict[str, list[float]] | None = None,
-               families: bool = False) -> Path:
+def make_cells(path: Path, per_municipality: dict[str, list[list[float]]],
+               outside: dict[str, list[float]] | None = None, families: bool = False) -> Path:
     """One row per cell: the household sizes of the cell and, if given, the persons outside households."""
     rows = []
     for rs, cells in per_municipality.items():
         for i, sizes in enumerate(cells):
-            row = {cm.KEY: rs, **dict(zip(SIZE_COLUMNS, sizes)), cm.HOUSEHOLDS: float(sum(sizes)), cm.POPULATION: 2.0 * sum(sizes)}
+            row = {cm.KEY: rs, **dict(zip(SIZE_COLUMNS, sizes)),
+                   cm.HOUSEHOLDS: float(sum(sizes)), cm.POPULATION: 2.0 * sum(sizes)}
             if outside is not None:
                 row[cm.OUTSIDE] = outside[rs][i]
             if families:
@@ -59,11 +62,15 @@ def make_cells(path: Path, per_municipality: dict[str, list[list[float]]], outsi
 
 
 def make_persons(path: Path, private: dict[str, float]) -> Path:
+    def row(code, second_label, value):
+        return {"1_variable_attribute_code": code, "2_variable_attribute_label": "Insgesamt",
+                "3_variable_attribute_label": second_label, "value": value}
+
     rows = []
     for rs, value in private.items():
-        rows.append({"1_variable_attribute_code": rs, "2_variable_attribute_label": "Insgesamt", "3_variable_attribute_label": "Insgesamt", "value": value})
-        rows.append({"1_variable_attribute_code": rs, "2_variable_attribute_label": "Insgesamt", "3_variable_attribute_label": "Ehepaar", "value": value / 2})
-    rows.append({"1_variable_attribute_code": "01001", "2_variable_attribute_label": "Insgesamt", "3_variable_attribute_label": "Insgesamt", "value": 1})
+        rows.append(row(rs, "Insgesamt", value))
+        rows.append(row(rs, "Ehepaar", value / 2))
+    rows.append(row("01001", "Insgesamt", 1))
     csv = pd.DataFrame(rows).to_csv(sep=";", index=False)
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("1000A-2081_de_flat.csv", csv.encode("utf-8-sig"))
@@ -71,13 +78,17 @@ def make_persons(path: Path, private: dict[str, float]) -> Path:
 
 
 # Table A: 10 in class 1, 10 in class 2 (total 20).   Cells of A: 5 and 15 (total 20).
-# Table B: 30 / 30 / 40 (total 100).                  Cells of B: 20 / 10 / 10 (total 40, scaled to 100: 50 / 25 / 25 %).
+# Table B: 30 / 30 / 40 (total 100).
+# Cells of B: 20 / 10 / 10 (total 40, scaled to 100: 50 / 25 / 25 %).
 # A: half of (|.5-.25| + |.5-.75|) = .25, weight 20.  B: half of (|.3-.5| + |.3-.25| + |.4-.25|) = .20, weight 100.
-# Wrong class: all = (.25 * 20 + .20 * 100) / 120 = 20.8333 %; A is below 500 residents: 25 %; B is in 2,000 to 10,000: 20 %.
+# Wrong class: all = (.25 * 20 + .20 * 100) / 120 = 20.8333 %; A is below 500 residents: 25 %;
+# B is in 2,000 to 10,000: 20 %.
 # Total difference: (|20 - 20| + |100 - 40|) / 120 = 50 %.
 TABLE = {A: [10, 10, 0, 0, 0, 0], B: [30, 30, 40, 0, 0, 0], D: [7, 7, 7, 0, 0, 0]}
 RESIDENTS = {A: 300, B: 5000, D: 400}
-CELLS = {A: [[2, 10, 0, 0, 0, 0], [3, 5, 0, 0, 0, 0]], B: [[10, 5, 5, 0, 0, 0], [10, 5, 5, 0, 0, 0]], C: [[4, 0, 0, 0, 0, 0]]}
+CELLS = {A: [[2, 10, 0, 0, 0, 0], [3, 5, 0, 0, 0, 0]],
+         B: [[10, 5, 5, 0, 0, 0], [10, 5, 5, 0, 0, 0]],
+         C: [[4, 0, 0, 0, 0, 0]]}
 
 
 @pytest.fixture
@@ -134,7 +145,8 @@ def test_missing_topics_are_named_and_skipped(tables, tmp_path):
     (result,) = cm.run(cells, tables)
     assert [r["topic"] for r in result.rows] == ["household size"]
     notes = "\n".join(result.notes)
-    assert "skipped family type: cells.parquet lacks column(s) EinpersHH_SingleHH_Typ_priv_HH_Familie_100m-Gitter" in notes
+    assert ("skipped family type: cells.parquet lacks column(s) "
+            "EinpersHH_SingleHH_Typ_priv_HH_Familie_100m-Gitter") in notes
     assert "skipped way of living: the table Regionaltabelle_Haushalte.xlsx lacks column(s) HHTYP_LEB__1" in notes
     assert "skipped owners: Regionaltabelle_Gebaeude_Wohnungen.xlsx is not in" in notes
     assert "skipped age (11 groups): Regionaltabelle_Demografie.xlsx is not in" in notes
@@ -142,7 +154,8 @@ def test_missing_topics_are_named_and_skipped(tables, tmp_path):
 
 
 def test_a_second_file_stands_next_to_the_first_and_the_csv_has_both(tables, cells, tmp_path, capsys):
-    exact = make_cells(tmp_path / "exact.parquet", {A: [[5, 5, 0, 0, 0, 0], [5, 5, 0, 0, 0, 0]], B: [[15, 15, 20, 0, 0, 0], [15, 15, 20, 0, 0, 0]]})
+    exact = make_cells(tmp_path / "exact.parquet", {A: [[5, 5, 0, 0, 0, 0], [5, 5, 0, 0, 0, 0]],
+                                                    B: [[15, 15, 20, 0, 0, 0], [15, 15, 20, 0, 0, 0]]})
     out = tmp_path / "out.csv"
     assert cm.main([str(cells), "--compare", str(exact), "--tables", str(tables), "--out", str(out)]) == 0
     printed = capsys.readouterr().out
@@ -157,13 +170,15 @@ def test_a_second_file_stands_next_to_the_first_and_the_csv_has_both(tables, cel
 
 def test_persons_outside_households_sum_and_absolute_deviation(tables, tmp_path):
     # Official: residents - persons in private households = 300 - 280 = 20 for A, 5000 - 4900 = 100 for B.
-    # File: 10 + 15 = 25 for A, 30 + 30 = 60 for B.  Errors 5 and 40: all = 45 / 120 = 37.5 %, A (below 500) 25 %, B 40 %.
+    # File: 10 + 15 = 25 for A, 30 + 30 = 60 for B.
+    # Errors 5 and 40: all = 45 / 120 = 37.5 %, A (below 500) 25 %, B 40 %.
     cells = make_cells(tmp_path / "cells.parquet", CELLS, outside={A: [10, 15], B: [30, 30], C: [3]})
     persons = make_persons(tmp_path / "1000A-2081_de_flat.zip", {A: 280, B: 4900, C: 10, D: 390})
     (result,) = cm.run(cells, tables, persons)
     row = next(r for r in result.rows if r["topic"] == "persons outside private households")
     assert (row["sum_file"], row["sum_official"]) == (85.0, 120.0)
-    assert row["all"] == pytest.approx(37.5) and row["below_500"] == pytest.approx(25.0) and row["2000_10000"] == pytest.approx(40.0)
+    assert row["all"] == pytest.approx(37.5) and row["below_500"] == pytest.approx(25.0)
+    assert row["2000_10000"] == pytest.approx(40.0)
     assert row["municipalities"] == 2 and row["measure"] == "abs_deviation"
     assert row["total_diff_pct"] == pytest.approx(100 * 35 / 120)
 

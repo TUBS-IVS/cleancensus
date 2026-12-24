@@ -18,6 +18,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import small_cell_constants as scc  # noqa: E402
 
+from cleancensus import expected_owners as rule  # noqa: E402
+from cleancensus.building_types import DWELLINGS_PER_BUILDING  # noqa: E402
+
 # What a hidden cell holds, by published residents: households, persons in private households, and how far the
 # published residents are above the true ones.
 HOUSEHOLDS = {3: 1.2, 4: 1.4, 5: 1.5, 6: 1.6, 7: 1.9, 9: 2.3, 12: 2.7}
@@ -179,7 +182,8 @@ def test_profile_pools_the_small_classes_clips_negative_parts_and_scales_to_100(
     n_small, n_mid = result["cells"]["hidden 3-6"], result["cells"]["hidden 7-15"]
     pooled = (np.array([0.6, 0.4, 0.0]) * n_small + np.array([0.2, 0.8, -0.2]) * n_mid) / (n_small + n_mid)
     assert result["unclipped_sum"] == pytest.approx(pooled.sum(), abs=1e-4)
-    assert result["negative_part"] == pytest.approx(pooled[2], abs=1e-4)  # the class with 16 to 20 residents is not in it
+    # the class with 16 to 20 residents is not in the profile
+    assert result["negative_part"] == pytest.approx(pooled[2], abs=1e-4)
     expected = np.maximum(pooled, 0) / np.maximum(pooled, 0).sum() * 100
     assert result["profile"].tolist() == pytest.approx(expected.tolist(), abs=1e-3)
     assert result["profile"].sum() == pytest.approx(100)
@@ -198,7 +202,8 @@ def test_couples_without_children_share_over_4_to_20_residents():
             else:
                 residents = int(rng.choice(list(truth)))
                 without, with_ = truth[residents]
-                cells.append(({scc.POP: residents}, {scc.COUPLES_WITHOUT_CHILD: without, scc.COUPLES_WITH_CHILD: with_}))
+                found = {scc.COUPLES_WITHOUT_CHILD: without, scc.COUPLES_WITH_CHILD: with_}
+                cells.append(({scc.POP: residents}, found))
         squares.append(cells)
     cells, squares = frames(squares, [scc.POP, scc.HH, scc.COUPLES_WITHOUT_CHILD, scc.COUPLES_WITH_CHILD])
     result = scc.measure_couples(cells, squares)
@@ -207,10 +212,30 @@ def test_couples_without_children_share_over_4_to_20_residents():
     assert table.loc["hidden 5-6", "without children"] == pytest.approx(0.4, abs=1e-4)
     cells_per_class = result["cells"]
     kept = ["hidden 4", "hidden 5-6", "hidden 7-8", "hidden 9-12", "hidden 13-20"]
-    without = sum(truth[r][0] * cells_per_class[f"hidden {c}"] for r, c in ((5, "5-6"), (8, "7-8"), (11, "9-12"), (15, "13-20")))
-    total = sum(sum(truth[r]) * cells_per_class[f"hidden {c}"] for r, c in ((5, "5-6"), (8, "7-8"), (11, "9-12"), (15, "13-20")))
+    pooled_classes = ((5, "5-6"), (8, "7-8"), (11, "9-12"), (15, "13-20"))
+    without = sum(truth[r][0] * cells_per_class[f"hidden {c}"] for r, c in pooled_classes)
+    total = sum(sum(truth[r]) * cells_per_class[f"hidden {c}"] for r, c in pooled_classes)
     assert result["share_4_to_20"] == pytest.approx(without / total, abs=1e-4)
     assert set(kept) <= set(table.index)
+
+
+KINDS = list(DWELLINGS_PER_BUILDING)
+DWELLING_CLASSES = [f"{kind}_Wohnung_Gebaeudetyp_Groesse" for kind in KINDS]
+BUILDING_CLASSES = [f"{kind}_Geb_Gebaeudetyp_Groesse" for kind in KINDS]
+DWELLING_PROFILE = [72.3, 2.7, 0.7, 11.5, 0.4, 0.1, 0.8, 0, 0, 11.5]  # dwellings by building type, percent
+BUILDING_PROFILE = [78.3, 2.9, 0.8, 6.2, 0.2, 0.1, 0.2, 0, 0, 11.3]  # the profile of the buildings by type
+
+
+def test_buildings_by_type_follow_from_the_dwellings_by_type():
+    derived = scc.buildings_from_dwellings(pd.Series(DWELLING_PROFILE, index=DWELLING_CLASSES))
+    assert derived.tolist() == pytest.approx(BUILDING_PROFILE, abs=0.05)
+    assert derived.sum() == pytest.approx(100)
+
+
+def test_buildings_by_type_need_the_dwellings_in_the_order_of_the_building_types():
+    swapped = pd.Series(DWELLING_PROFILE, index=[DWELLING_CLASSES[1], DWELLING_CLASSES[0], *DWELLING_CLASSES[2:]])
+    with pytest.raises(ValueError, match="not the dwellings by building type"):
+        scc.buildings_from_dwellings(swapped)
 
 
 # ------------------------------------------------------------------------------------------------- owners
@@ -275,10 +300,35 @@ def test_owner_constants_are_found_per_kind_of_cell():
     }
     for name, value in truth.items():
         assert found[name]["value"] == pytest.approx(value, abs=1e-6), name
-    assert found["dash, some rented"]["design"] == 1.58
-    assert found["dash, nearly all rented"]["design"] is None
-    assert {n for n, v in found.items() if v["design"] is not None} == set(scc.OWNER_RULE_NAMES)
+    assert found["dash, some rented"]["rule"] == rule.DASH_SOME_RENTED
+    assert found["neither"]["rule"] is None
+    assert {n for n, v in found.items() if v["rule"] is not None} == set(scc.owner_rule())
     assert result["squares"] == 600
+
+
+def test_rule_column_is_the_constants_of_the_rule_module(monkeypatch):
+    for name, value in (("DASH_SHARE", 0.45), ("DASH_SOME_RENTED", 1.7), ("NO_COUNT_SHARE", 0.9),
+                        ("NOT_LISTED_SHARE", 0.55), ("QUOTE_MORE", 1.2),
+                        ("HIDDEN_RENTERS", ((5.0, 0.3), (7.0, 0.5), (30.0, 0.9)))):
+        monkeypatch.setattr(rule, name, value)  # a second copy of a constant in the tool would not follow
+    cells, squares = owner_world(n_squares=100)
+    found = {item["name"]: item["rule"] for item in scc.fit_owner_constants(cells, squares, EXPECTED)["constants"]}
+    assert found == {
+        "dash, no rented dwelling: share of min(n, 8)": 0.45, "dash, some rented": 1.7,
+        "dash, nearly all rented": 0.0, "dash 30+": 0.0,
+        "100% 3-4": -0.3, "100% 5-6": -0.5, "100% 7-29": -0.9, "mix, no rented dwelling": 1.2,
+        **{f"mix rented {name}": 0.0 for name in ("3-4", "5-6", "7-9", "10-14", "15-29", "30+")},
+        "not listed: share of n": 0.55, "hidden: share of the expected households": 0.9, "neither": None}
+
+
+def test_groups_follow_the_limit_of_few_households_of_the_rule(monkeypatch):
+    monkeypatch.setattr(rule, "FEW", 25.0)
+    cells, squares = owner_world(n_squares=50)
+    names = [item["name"] for item in scc.fit_owner_constants(cells, squares, EXPECTED)["constants"]]
+    assert "dash 25+" in names and "mix rented 25+" in names and "mix rented 15-24" in names
+    groups = scc.owner_groups(cells, EXPECTED)
+    dash = cells["dash"].to_numpy()
+    assert (groups["dash 25+"] != 0).sum() == (dash & (cells[scc.HH].to_numpy() >= 25)).sum()
 
 
 def square_row(kx, residents, households, ty=0):
@@ -318,15 +368,19 @@ def write_run(tmp_path: Path, drop: str | None = None):
     """Merged tables and raw quote tables of a small country; returns the topics to measure."""
     cells, squares = household_world(n_squares=200)
     zero = [scc.DWELLINGS_B, scc.BUILDINGS, scc.COUPLES_WITHOUT_CHILD, scc.COUPLES_WITH_CHILD, scc.OTHER_BUILDINGS,
-            scc.OTHER_DWELLINGS, scc.ALL_BUILDINGS, scc.RENTED, "S1", "S2", "S3", "S4", "S5", "S6", "R1", "R2", "RTOT"]
+            scc.OTHER_DWELLINGS, scc.ALL_BUILDINGS, scc.RENTED, "S1", "S2", "S3", "S4", "S5", "S6", "R1", "R2", "RTOT",
+            "WTOT", *DWELLING_CLASSES, *BUILDING_CLASSES]
     for frame in (cells, squares):
         frame[scc.DWELLINGS_A] = frame[scc.HH]
-        for name in zero:
+        for name in dict.fromkeys(zero):
             frame[name] = np.float32(0)
         frame.drop(columns=["priv_true", PRIV], inplace=True)
     hidden = (cells[scc.HH] == 0) & (cells[scc.POP] > 0)  # the classes of "Raeume" hold 0.6 and 0.4 per hidden cell
     squares["R1"] = (0.6 * hidden.groupby(cells["kx"]).sum().reindex(squares["kx"]).to_numpy()).astype(np.float32)
     squares["R2"] = (0.4 * hidden.groupby(cells["kx"]).sum().reindex(squares["kx"]).to_numpy()).astype(np.float32)
+    for name, percent in zip(DWELLING_CLASSES, DWELLING_PROFILE):  # the dwellings of a hidden cell by building type
+        squares[name] = (percent / 100 * hidden.groupby(cells["kx"]).sum().reindex(squares["kx"]).to_numpy()
+                         ).astype(np.float32)
     cells[scc.QUOTE] = np.where(cells[scc.HH] > 0, 50.0, 0.0).astype(np.float32)
     squares[scc.QUOTE] = 50.0
     position = cells.groupby("kx").cumcount().to_numpy()
@@ -350,7 +404,9 @@ def write_run(tmp_path: Path, drop: str | None = None):
         pq.write_table(pa.table({"x": listed["x"].to_numpy(), "y": listed["y"].to_numpy(), "value": value}),
                        quotes / level / "owner_occupier_0.parquet")
     return merged, quotes, [scc.Topic(scc.SIZE_TOPIC, scc.HH, ["S1", "S2", "S3", "S4", "S5", "S6"]),
-                            scc.Topic("Raeume", "RTOT", ["R1", "R2"])]
+                            scc.Topic("Raeume", "RTOT", ["R1", "R2"]),
+                            scc.Topic(scc.DWELLINGS_TOPIC, "WTOT", DWELLING_CLASSES),
+                            scc.Topic(scc.BUILDINGS_TOPIC, scc.ALL_BUILDINGS, BUILDING_CLASSES)]
 
 
 def test_whole_run_on_small_files_finds_the_truth_and_writes_json(tmp_path, capsys, monkeypatch):
@@ -361,7 +417,7 @@ def test_whole_run_on_small_files_finds_the_truth_and_writes_json(tmp_path, caps
     assert time.time() - started < 10
     report = capsys.readouterr().out
     assert "Content of a hidden cell by published residents" in report
-    assert "dash, some rented" in report and "design +1.58" in report
+    assert "dash, some rented" in report and "rule +1.50" in report
     data = json.loads((tmp_path / "out" / "c.json").read_text(encoding="utf-8"))
     assert data["totals"]["values"]["hidden 3"]["households"] == pytest.approx(1.2, abs=1e-3)
     assert data["totals"]["values"]["hidden 9-10"]["residents"] == pytest.approx(-1.1, abs=1e-3)
@@ -369,6 +425,9 @@ def test_whole_run_on_small_files_finds_the_truth_and_writes_json(tmp_path, caps
     assert sum(data["sizes"]["3"]["shifted"]) == pytest.approx(1.2, abs=1e-6)
     persons = sum(s * p for s, p in zip(data["sizes"]["3"]["shifted"], scc.SIZE_PERSONS))
     assert persons == pytest.approx(3.0, abs=1e-6)
+    assert list(data["buildings_from_dwellings"]) == BUILDING_CLASSES
+    assert list(data["buildings_from_dwellings"].values()) == pytest.approx(BUILDING_PROFILE, abs=0.05)
+    assert "derived from Whg_Gebaeudetyp" in report
     assert data["topics"]["Raeume"]["profile"] == {"R1": pytest.approx(60, abs=1e-3), "R2": pytest.approx(40, abs=1e-3)}
     assert data["owners"]["squares"] > 0
 

@@ -11,7 +11,8 @@ expected content of one cell of the group.  This tool does exactly that for
 * one fixed profile per table,
 * the share of couples without children in hidden cells,
 * the buildings of another type in hidden cells,
-* the owners of a cell by kind of cell, next to the rounded values of the design.
+* the profile of the buildings by type, derived from the profile of the dwellings by type,
+* the owners of a cell by kind of cell, next to the constants that the rule in cleancensus/expected_owners.py uses.
 
 The definitions are in docs/superpowers/specs/2026-12-24-small-cells-design.md.  The tool measures and
 prints; it changes nothing.
@@ -36,6 +37,8 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from cleancensus import expected_owners as rule  # noqa: E402
+from cleancensus.building_types import DWELLINGS_PER_BUILDING  # noqa: E402
 
 # Columns of the merged tables, without the level suffix.
 POP = "Einwohner_Bevoelkerungszahl"
@@ -46,7 +49,7 @@ DWELLINGS_A = "Insgesamt_Wohnungen_Wohnungen_nach_Zahl_der_Raeume"
 DWELLINGS_B = "Insgesamt_Energietraeger_Energietraeger"
 BUILDINGS = "Insgesamt_Gebaeude_Gebaeude_nach_Baujahr_in_MZ_Klassen"
 QUOTE = "Eigentuemerquote_Eigentuemerquote"
-RENTED = "Wohngebaeude_Anzahl_Wohnungen"
+RENTED = rule.RENTED  # rented dwellings of the cell
 COUPLES_WITHOUT_CHILD = "Paare_ohneKind_Typ_priv_HH_Familie"
 COUPLES_WITH_CHILD = "Paare_mitKind_Typ_priv_HH_Familie"
 OTHER_BUILDINGS = "AndererGebaeudetyp_Geb_Gebaeudetyp_Groesse"
@@ -60,18 +63,17 @@ OWNER_VARIANCE = (4.0, 3.0)  # weight of a square for the owners: 1 / (4 + 3 * c
 MIN_RESIDENTS, MAX_RESIDENTS, MIN_HOUSEHOLDS = 30, 3000, 10  # squares that are measured
 PROFILE_MAX_RESIDENTS = 15  # profiles pool the classes of hidden cells up to this many residents
 SIZE_TOPIC = "Haushaltsgroesse"
+DWELLINGS_TOPIC, BUILDINGS_TOPIC = "Whg_Gebaeudetyp", "Geb_Gebaeudetyp"
+OTHER_DWELLINGS_PER_BUILDING = 1.1  # buildings of another type in hidden cells, measured in measure_other_buildings
 SIZE_PERSONS = np.array([1, 2, 3, 4, 5, 6.4])  # persons of a household by size; 6.4 in "6 and more"
 ODD_CELL_HOUSEHOLDS = 10  # households beyond the dwellings that mark a home
 MIN_REST_HOUSEHOLDS = 200  # households outside a square needed to know the surroundings of its owners
-FULL_QUOTE = 0.99995  # "100 %" in the owner table
-SMALL_CELL = 30  # households up to which a cell is small for the owner rules
 KEY = 10_000_000  # x * KEY + y names a cell
 
 # Hidden cells by published residents (also the groups of the household sizes).
 HIDDEN_CLASSES = [(3, 3), (4, 4), (5, 5), (6, 6), (7, 8), (9, 10), (11, 12), (13, 15), (16, 20), (21, OPEN)]
 COARSE_HIDDEN_CLASSES = [(3, 6), (7, 15), (16, 20), (21, OPEN)]
 PUBLISHED_CLASSES = [(3, 3), (4, 4), (5, 6), (7, 9), (10, 14), (15, 29), (30, OPEN)]
-MIX_RENTED_CLASSES = [(3, 4), (5, 6), (7, 9), (10, 14), (15, 29), (30, OPEN)]
 NO_NUMBER_CLASSES = [(3, 3), (4, 4), (5, 6), (7, OPEN)]
 COUPLE_CLASSES = [(3, 3), (4, 4), (5, 6), (7, 8), (9, 12), (13, 20)]
 OTHER_BUILDING_CLASSES = [(3, 3), (4, 6), (7, 15), (16, OPEN)]
@@ -88,17 +90,6 @@ UNIVERSES = {
 }
 HOUSEHOLD_BASED = ("households", "persons in private households", "residents")
 
-# The rounded owner constants of the design, in the order of its rule table.
-OWNER_RULE_NAMES = {
-    "dash, no rented dwelling: share of min(n, 8)": 0.38,
-    "dash, some rented": 1.58,
-    "100% 3-4": -0.20,
-    "100% 5-6": -0.40,
-    "100% 7-29": -0.80,
-    "mix, no rented dwelling": 0.97,
-    "not listed: share of n": 0.51,
-    "hidden: share of the expected households": 0.84,
-}
 
 
 class Topic(NamedTuple):
@@ -204,7 +195,8 @@ def square_weights(cells_per_square, variance: tuple[float, float]) -> np.ndarra
     return 1.0 / (variance[0] + variance[1] * np.asarray(cells_per_square, dtype=np.float64))
 
 
-def weighted_fit(design: np.ndarray, shortfall: np.ndarray, cells_per_square, variance) -> tuple[np.ndarray, np.ndarray]:
+def weighted_fit(design: np.ndarray, shortfall: np.ndarray, cells_per_square,
+                 variance) -> tuple[np.ndarray, np.ndarray]:
     """Weighted least squares of the shortfalls on the design, with robust standard errors.
 
     Returns coefficients and standard errors, both groups x targets.
@@ -344,6 +336,21 @@ def measure_topic(cells: pd.DataFrame, squares: pd.DataFrame, topic: Topic) -> d
             "negative_part": float(pooled[pooled < 0].sum()), "max_se": float(fit.se.loc[small].max().max())}
 
 
+def buildings_from_dwellings(dwellings_profile: pd.Series) -> np.ndarray:
+    """Profile of the buildings by type in percent: each type of the dwellings divided by its dwellings per building.
+
+    The census hides most single buildings, so the buildings of a hidden cell are not measured directly.
+    """
+    kinds = list(DWELLINGS_PER_BUILDING)
+    if len(dwellings_profile) != len(kinds) or not all(
+            str(name).startswith(f"{kind}_") for name, kind in zip(dwellings_profile.index, kinds)):
+        raise ValueError(f"{DWELLINGS_TOPIC}: the classes {list(dwellings_profile.index)} are not the dwellings "
+                         f"by building type {kinds} in this order")
+    per_building = {**DWELLINGS_PER_BUILDING, "AndererGebaeudetyp": OTHER_DWELLINGS_PER_BUILDING}
+    buildings = dwellings_profile.to_numpy(np.float64) / np.array([per_building[kind] for kind in kinds])
+    return 100 * buildings / buildings.sum()
+
+
 def shifted_sizes(size_fit: dict, totals: dict) -> dict:
     """Household sizes per hidden class (3 to 20 residents), shifted to the households and persons of ``totals``."""
     out = {}
@@ -431,17 +438,52 @@ def prepare_owner_data(cells: pd.DataFrame, squares: pd.DataFrame, ten_km: pd.Da
     return linked, squares
 
 
+def full_quote_classes() -> list[tuple[int, int, float]]:
+    """(lowest households, highest households, renters taken off) of the rows with 100 %, from the rule."""
+    classes, low = [], 3
+    for below, renters in rule.HIDDEN_RENTERS:
+        classes.append((low, int(below) - 1, renters))
+        low = int(below)
+    return classes
+
+
+def mix_rented_classes() -> list[tuple[int, int]]:
+    few = int(rule.FEW)
+    return [(3, 4), (5, 6), (7, 9), (10, 14), (15, few - 1), (few, OPEN)]
+
+
+def owner_rule() -> dict[str, float]:
+    """The constant that the rule multiplies with the variable of each group, by group name.
+
+    "neither" has none: the rule does not treat rows without households and residents."""
+    rule_values = {
+        f"dash, no rented dwelling: share of min(n, {rule.DASH_MOST:g})": rule.DASH_SHARE,
+        "dash, some rented": rule.DASH_SOME_RENTED,
+        "dash, nearly all rented": 0.0,
+        f"dash {int(rule.FEW)}+": 0.0,
+    }
+    for low, high, renters in full_quote_classes():
+        rule_values[f"100% {low}-{high}"] = -renters
+    rule_values["mix, no rented dwelling"] = rule.QUOTE_MORE
+    for low, high in mix_rented_classes():
+        rule_values[f"mix rented {label(low, high)}"] = 0.0
+    rule_values["not listed: share of n"] = rule.NOT_LISTED_SHARE
+    rule_values["hidden: share of the expected households"] = rule.NO_COUNT_SHARE
+    return rule_values
+
+
 def owner_groups(cells: pd.DataFrame, expected_households: Mapping[tuple[int, int], float]) -> dict[str, np.ndarray]:
     """The kinds of cells of the owner rule, as the mask times the variable the constant multiplies."""
     n, p, rented = cells[HH].to_numpy(np.float64), cells[POP].to_numpy(np.float64), cells[RENTED].to_numpy(np.float64)
-    q = cells[QUOTE].to_numpy(np.float64) / 100
+    quote = cells[QUOTE].to_numpy(np.float64)
+    q = quote / 100
     dash = cells["dash"].to_numpy()
     hidden = (n <= 0) & (p > 0)
-    full = q >= FULL_QUOTE
+    full = quote >= rule.FULL_QUOTE
     mix = (q > 0) & ~full
     not_listed = (n > 0) & (q <= 0) & ~dash
     nothing = (n <= 0) & (p <= 0)
-    small = n < SMALL_CELL
+    small = n < rule.FEW
     lone = dash & (rented <= 0) & small
     some = dash & (rented > 0) & (rented < n - 1) & small
     nearly = dash & (rented >= n - 1) & (rented > 0) & small
@@ -449,15 +491,15 @@ def owner_groups(cells: pd.DataFrame, expected_households: Mapping[tuple[int, in
     for (low, high), value in expected_households.items():
         expected += value * (hidden & (p >= low) & (p <= high))
     groups = {
-        "dash, no rented dwelling: share of min(n, 8)": lone * np.minimum(n, 8),
+        f"dash, no rented dwelling: share of min(n, {rule.DASH_MOST:g})": lone * np.minimum(n, rule.DASH_MOST),
         "dash, some rented": some * 1.0,
         "dash, nearly all rented": nearly * 1.0,
-        "dash 30+": (dash & ~small) * 1.0,
+        f"dash {int(rule.FEW)}+": (dash & ~small) * 1.0,
     }
-    for low, high in ((3, 4), (5, 6), (7, 29)):
+    for low, high, _ in full_quote_classes():
         groups[f"100% {low}-{high}"] = (full & (n >= low) & (n <= high)) * 1.0
     groups["mix, no rented dwelling"] = (mix & (rented <= 0) & small) * 1.0
-    for low, high in MIX_RENTED_CLASSES:
+    for low, high in mix_rented_classes():
         groups[f"mix rented {label(low, high)}"] = (
             mix & ((rented > 0) | ~small) & (n >= low) & (n <= high)) * 1.0
     groups["not listed: share of n"] = not_listed * n
@@ -478,12 +520,12 @@ def fit_owner_constants(cells: pd.DataFrame, squares: pd.DataFrame,
     groups = owner_groups(cells, expected_households)
     design = square_sums(row, n_squares, groups)
     coef, se = weighted_fit(design, shortfall, cells_per_square, OWNER_VARIANCE)
-    rows = []
+    rule_values, rows = owner_rule(), []
     for i, name in enumerate(groups):
         mask = np.asarray(groups[name]) != 0
         rows.append({"name": name, "value": float(coef[i, 0]), "se": float(se[i, 0]), "cells": int(mask.sum()),
                      "sum": float(coef[i, 0] * np.asarray(groups[name], dtype=np.float64).sum()),
-                     "design": OWNER_RULE_NAMES.get(name)})
+                     "rule": rule_values.get(name)})
     return {"constants": rows, "squares": n_squares, "cells": len(cells)}
 
 
@@ -500,7 +542,8 @@ def measure_owners(merged: Path, quotes: Path, expected_households) -> dict:
     raw_cells, raw_squares = raw_quote_table(quotes, "100m"), raw_quote_table(quotes, "1km")
     no_number = ~(pd.to_numeric(raw_cells["value"], errors="coerce") > 0)
     dash = np.isin(cell_key(cells["x"], cells["y"]), cell_key(raw_cells["x"][no_number], raw_cells["y"][no_number]))
-    listed = np.isin(cell_key(squares["kx"], squares["ky"]), cell_key(raw_squares["x"] // 1000, raw_squares["y"] // 1000))
+    listed_keys = cell_key(raw_squares["x"] // 1000, raw_squares["y"] // 1000)
+    listed = np.isin(cell_key(squares["kx"], squares["ky"]), listed_keys)
     linked, kept = prepare_owner_data(cells, squares, ten_km, dash, listed)
     return fit_owner_constants(linked, kept, expected_households)
 
@@ -541,6 +584,12 @@ def run(merged: Path, quotes: Path, topics: Sequence[Topic] | None = None) -> di
         result["topics"][topic.name] = measure_topic(cells, squares, topic)
     if SIZE_TOPIC in result["topics"]:
         result["sizes"] = shifted_sizes(result["topics"][SIZE_TOPIC], totals)
+    both = {DWELLINGS_TOPIC, BUILDINGS_TOPIC} <= set(result["topics"])
+    result["buildings_from_dwellings"] = None
+    if both:
+        types = [topic for topic in topics if topic.name == BUILDINGS_TOPIC][0].categories
+        result["buildings_from_dwellings"] = pd.Series(
+            buildings_from_dwellings(result["topics"][DWELLINGS_TOPIC]["profile"]), index=types)
     cells, squares = read_pair(merged, [POP, HH, COUPLES_WITHOUT_CHILD, COUPLES_WITH_CHILD])
     result["couples"] = measure_couples(cells, squares)
     cells, squares = read_pair(merged, [POP, HH, ALL_BUILDINGS, OTHER_BUILDINGS, OTHER_DWELLINGS])
@@ -571,17 +620,23 @@ def format_report(result: dict) -> str:
         lines.append(f"  {name}: " + ", ".join(f"{value:.1f}" for value in item["profile"]) +
                      f"   (unclipped sum {item['unclipped_sum']:.3f}, negative part {item['negative_part']:.3f}, "
                      f"se at most {item['max_se']:.3f})")
+    if result["buildings_from_dwellings"] is not None:
+        lines.append(f"  {BUILDINGS_TOPIC}, derived from {DWELLINGS_TOPIC} (dwellings per building as in the rule, "
+                     f"{OTHER_DWELLINGS_PER_BUILDING} for another type): "
+                     + ", ".join(f"{value:.1f}" for value in result["buildings_from_dwellings"]))
+        lines.append(f"  The direct measurement of {BUILDINGS_TOPIC} above is not used: the census hides most "
+                     f"single buildings.")
     lines += ["", "Couples in hidden cells", result["couples"]["table"].round(3).to_string(),
               f"4 to 20 residents, share without children {result['couples']['share_4_to_20']:.3f}", ""]
     other = result["other_buildings"]
     lines += ["Buildings of another type in hidden cells (per cell)", other["table"].round(4).to_string(), ""]
     owners = result["owners"]
     lines.append(f"Owners per cell by kind of cell, {owners['squares']:,} squares, {owners['cells']:,} cells "
-                 f"(design: the rounded value of the rule)")
+                 f"(rule: the constant that the rule in expected_owners.py uses)")
     for item in owners["constants"]:
-        design = "" if item["design"] is None else f"design {item['design']:+.2f}"
+        used = "" if item["rule"] is None else f"rule {item['rule']:+.2f}"
         lines.append(f"  {item['name']:46s} {item['value']:+7.3f} +- {item['se']:.3f}   "
-                     f"cells {item['cells']:9,d}   sum {item['sum']:+11,.0f}   {design}")
+                     f"cells {item['cells']:9,d}   sum {item['sum']:+11,.0f}   {used}")
     lines.append(f"\nmeasured in {result['seconds']} s")
     return "\n".join(lines)
 
@@ -607,8 +662,10 @@ def to_json_value(value):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument("--merged", type=Path, required=True, help="folder with the merged tables 01_merge_<level>.parquet")
-    parser.add_argument("--quotes", type=Path, required=True, help="raw owner-quote folder, <level>/owner_occupier_0.parquet")
+    parser.add_argument("--merged", type=Path, required=True,
+                        help="folder with the merged tables 01_merge_<level>.parquet")
+    parser.add_argument("--quotes", type=Path, required=True,
+                        help="raw owner-quote folder, <level>/owner_occupier_0.parquet")
     parser.add_argument("--out", type=Path, default=None, help="write the numbers as JSON to this file")
     args = parser.parse_args(argv)
     result = run(args.merged, args.quotes)
