@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from cleancensus.harmonization import TopicSpec
+from cleancensus.harmonization import TopicSpec, number_matrix
 from cleancensus.logsetup import get_logger
 
 log = get_logger("hidden_cells")
@@ -94,13 +94,25 @@ def _off() -> str:
     return "[harmonize] fill_hidden_cells = false leaves these cells as published"
 
 
-def check_columns(columns: Iterable[str], level: str, path) -> None:
-    """Refuse a table without the published residents or households: the rule cannot tell hidden cells then."""
+def check_columns(columns: Iterable[str], level: str, path, specs: Iterable[TopicSpec]) -> None:
+    """Refuse a table without the columns that the rule reads for ``specs``, or with fitted totals of them.
+
+    The fit keeps an adjusted total that is already there. In the output of an earlier run without the
+    rule it is 0 in hidden cells, and the filled numbers would never be used.
+    """
     present = set(columns)
-    for column in (residents_column(level), _households_column(level)):
+    tables = fillable(specs)
+    for column in (residents_column(level), _households_column(level),
+                   *(c for spec in tables for c in (spec.child_row_total_col, *spec.child_cat_cols))):
         if column not in present:
-            raise ValueError(f"{path}: missing column {column!r}. Inhabited cells without published households are "
-                             f"recognised by it and filled by fill_hidden_cells; {_off()}")
+            raise ValueError(f"{path}: missing column {column!r}. fill_hidden_cells needs it to fill inhabited cells "
+                             f"without published households; {_off()}")
+    for spec in tables:
+        total = spec.child_row_total_col
+        if f"{total}_adj" in present:
+            raise ValueError(f"{path} is the output of an earlier run (it has {total}_adj). Inhabited cells without "
+                             f"published households are filled before the fit, and fitted totals would stay as they "
+                             f"are. Use the tables from before that run; {_off()}")
 
 
 def fillable(specs: Iterable[TopicSpec]) -> list[TopicSpec]:
@@ -108,18 +120,9 @@ def fillable(specs: Iterable[TopicSpec]) -> list[TopicSpec]:
     return [spec for spec in specs if spec.name in _GROUP_OF]
 
 
-def _numbers(df: pd.DataFrame, columns: list[str]) -> np.ndarray:
-    """A new 64-bit array of the columns, missing values as 0."""
-    part = df[columns]
-    if all(isinstance(t, np.dtype) and t.kind in "iuf" for t in part.dtypes):
-        values = part.to_numpy(dtype=float, copy=True)
-        return np.nan_to_num(values, copy=False, nan=0.0, posinf=np.inf, neginf=-np.inf)
-    return part.apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(float, copy=True)
-
-
 def hidden_rows(df: pd.DataFrame, level: str) -> np.ndarray:
     """Rows with published residents and without a published household count (missing counts as 0)."""
-    people, published = _numbers(df, [residents_column(level), _households_column(level)]).T
+    people, published = number_matrix(df, [residents_column(level), _households_column(level)]).T
     return (people > 0) & (published <= 0)
 
 
@@ -144,13 +147,6 @@ def _classes(name: str, size_class: np.ndarray) -> np.ndarray:
     return group[:, None] * profile / profile.sum()
 
 
-def _require(df: pd.DataFrame, spec: TopicSpec) -> None:
-    for column in (spec.child_row_total_col, *spec.child_cat_cols):
-        if column not in df.columns:
-            raise ValueError(f"missing column {column!r} of the table {spec.name!r}. Inhabited cells without "
-                             f"published households are filled by fill_hidden_cells and need it; {_off()}")
-
-
 def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
                       hidden: np.ndarray) -> tuple[pd.DataFrame, list[TopicSpec]]:
     """Totals, classes and a weight column of the tables in ``specs``, filled in hidden cells.
@@ -159,7 +155,7 @@ def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
     own in ``df``. Returns the changed columns as float64 (missing counts as 0; ``df`` stays unchanged)
     and all ``specs`` in their order, the filled tables with ``own_weight_col``.
     """
-    people = _numbers(df, [residents_column(level)])[:, 0]
+    people = number_matrix(df, [residents_column(level)])[:, 0]
     eligible = np.asarray(hidden, dtype=bool) & (people <= MAX_RESIDENTS)
     size_class = np.digitize(people, _EDGES)
     columns: dict[str, np.ndarray] = {}
@@ -169,9 +165,8 @@ def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
         if spec.name not in _GROUP_OF:
             out_specs.append(spec)
             continue
-        _require(df, spec)
         names = [spec.child_row_total_col, *spec.child_cat_cols]
-        values = _numbers(df, names)
+        values = number_matrix(df, names)
         fill = eligible & (values[:, 0] <= 0)
         kept[spec.name] = int((eligible & ~fill).sum())
         classes = _classes(spec.name, size_class[fill])
@@ -186,22 +181,21 @@ def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
         out_specs.append(replace(spec, own_weight_col=weight))
 
     households = np.array(TOTALS["households"])[size_class]
-    log.info(f"{level}: {int(eligible.sum()):,} rows without published households and up to {MAX_RESIDENTS} "
-             f"residents are filled ({float(households[eligible].sum()):,.0f} households)")
+    log.info(f"{level}: {int(eligible.sum()):,} rows have up to {MAX_RESIDENTS} residents and no published "
+             f"households; by their residents {float(households[eligible].sum()):,.0f} households are expected in them")
     for name, count in kept.items():
         log.info(f"{level}: {name}: {count:,} of these rows keep their published total")
     return pd.DataFrame(columns, index=df.index, copy=False), out_specs      # one copy of 3 million rows is enough
 
 
-def fill_in_place(df: pd.DataFrame, level: str, specs: list[TopicSpec],
-                  hidden: np.ndarray) -> tuple[list[TopicSpec], pd.DataFrame]:
-    """Write ``fill_hidden_cells`` into ``df`` and return the specs for the fit and the totals from before.
+def fill_in_place(df: pd.DataFrame, level: str, specs: list[TopicSpec], hidden: np.ndarray) -> list[TopicSpec]:
+    """Write ``fill_hidden_cells`` into ``df`` and return the specs for the fit.
 
     Only the filled rows are written, in the precision of the column: 3 million rows are not copied, and all
-    others stay bit by bit. If ``df`` is also the output, ``restore_published`` belongs after the fit.
+    others stay bit by bit. If ``df`` is also the output, take ``published_totals`` before and
+    ``restore_published`` after the fit.
     """
     filled, out = fill_hidden_cells(df, level, specs, hidden)
-    published = df[[spec.child_row_total_col for spec in fillable(specs)]].copy()
     for spec in fillable(out):
         rows = filled[spec.own_weight_col].to_numpy() > 0
         for column in (spec.child_row_total_col, *spec.child_cat_cols):
@@ -211,7 +205,12 @@ def fill_in_place(df: pd.DataFrame, level: str, specs: list[TopicSpec],
             else:       # whole numbers cannot hold the expected ones
                 df[column] = filled[column]
         df[spec.own_weight_col] = filled[spec.own_weight_col]
-    return out, published
+    return out
+
+
+def published_totals(df: pd.DataFrame, specs: Iterable[TopicSpec]) -> pd.DataFrame:
+    """A copy of the totals that ``fill_in_place`` changes."""
+    return df[[spec.child_row_total_col for spec in fillable(specs)]].copy()
 
 
 def restore_published(df: pd.DataFrame, specs: Iterable[TopicSpec], published: pd.DataFrame) -> None:
@@ -230,7 +229,7 @@ def is_filled(path, level: str) -> bool | None:
     if not set(wanted) <= set(pq.ParquetFile(path).schema_arrow.names):
         return None
     table = pd.read_parquet(path, columns=wanted)
-    values = _numbers(table, wanted)
+    values = number_matrix(table, wanted)
     rows = (values[:, 0] > 0) & (values[:, 0] <= MAX_RESIDENTS) & (values[:, 1] <= 0)
     if not rows.any():
         return None

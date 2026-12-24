@@ -125,6 +125,10 @@ intermediate files, since it cannot compute them itself. If they are missing, th
 configuration is required first. The run is also refused if `--force` covers these tables. In this case, it is started with
 `--from aggs --force` or a later stage.
 
+The districts are not part of the file name. If the finished subset file of a `version_tag` covers other districts than the
+configuration, the run is refused. Either another `version_tag` is chosen, or the 100 m file is computed again with
+`--from extend_100m --force` ([stored settings](DATA.md#settings-stored-in-the-output-files)).
+
 ### `[run]`
 
 | Key | Default | Effect |

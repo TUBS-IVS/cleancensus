@@ -35,6 +35,8 @@ log = get_logger("extend")
 
 # Metadata key of the output files: the settings their values were fitted with, as JSON.
 FIT_KEY = b"cleancensus_fit"
+# Settings whose absence tells nothing: files from before they were stored had topics and a region, too.
+UNKNOWN_IF_MISSING = ("topics", "ars_prefixes")
 
 
 def extend_fit(cfg, level: str) -> dict:
@@ -44,20 +46,24 @@ def extend_fit(cfg, level: str) -> dict:
     ``plan`` lets no file of the other fit through. In a prepared input nobody knows how they were
     fitted. Then it is None, because a missing entry stands for the former fit.
     ``residents_outside_households`` only exists at 100 m: None at 1 km.
+    ``ars_prefixes``: the districts of the 100 m file, empty for Germany. The 1 km file always covers Germany.
     """
     from_work_files = cfg.stages.get("topics8" if level == "1km" else "regiostar", False)
+    region = {"ars_prefixes": sorted(set(cfg.ars_prefixes))} if level == "100m" else {}
     return {"two_level_topics": cfg.two_level_topics,
             "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
             "building_types_from_dwellings": cfg.building_types_from_dwellings,
             "fill_hidden_cells": cfg.fill_hidden_cells,
             "shared_household_groups": cfg.shared_household_groups,
             "residents_outside_households": cfg.residents_outside_households if level == "100m" else None,
-            "fine_age_groups": cfg.fine_age_groups if from_work_files else None}
+            "fine_age_groups": cfg.fine_age_groups if from_work_files else None,
+            "topics": sorted(set(cfg.topics)), **region}
 
 
 def read_fit(path) -> dict:
     """The settings stored in an output file. A setting that is missing stands for the former fit
-    (``false``): the file was written before the setting existed. None: the fit is not known."""
+    (``false``): the file was written before the setting existed. None: the fit is not known.
+    For ``UNKNOWN_IF_MISSING`` a missing entry means that the file does not tell."""
     return json.loads((pq.read_schema(path).metadata or {}).get(FIT_KEY, b"{}"))
 
 
@@ -219,7 +225,7 @@ def run_stage_a(cfg) -> None:
 
     fills, shares = _fills_hidden_cells(cfg, specs), _shares_groups(cfg)
     if fills:
-        hidden_cells.check_columns(df1.columns, "1km", cfg.resolved_path_1)
+        hidden_cells.check_columns(df1.columns, "1km", cfg.resolved_path_1, specs)
     if shares:
         check_living_columns(df1.columns, "1km", cfg.resolved_path_1)
     if _fills_building_types(cfg):
@@ -229,7 +235,8 @@ def run_stage_a(cfg) -> None:
         df1[filled.columns] = filled
     if fills:
         # After the building types: published dwellings say more about the buildings than the residents do.
-        specs, published = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
+        published = hidden_cells.published_totals(df1, specs)
+        specs = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
 
     normalize_parent_categories_for_specs(
         parent_df=df10, specs=fitting_specs(specs, two_level=cfg.two_level_topics),
@@ -306,7 +313,7 @@ def run_stage_b(cfg) -> None:
         check_dwellings(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
         read_not_written = [c for c in dwelling_columns("100m") if c not in needed]
     if fills:
-        hidden_cells.check_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
+        hidden_cells.check_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100, specs)
         read_not_written.append(hidden_cells.residents_column("100m"))
     if cfg.residents_outside_households:
         residents_outside.check_columns(pq.read_schema(cfg.resolved_path_100).names, cfg.resolved_path_100)
@@ -364,7 +371,7 @@ def run_stage_b(cfg) -> None:
         filled = fill_from_dwellings(df100_ok, "100m")
         df100_ok[filled.columns] = filled
     if fills:
-        specs, _ = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
+        specs = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
     for c in read_not_written:
         del df100_min[c]        # drop would copy the frame
 

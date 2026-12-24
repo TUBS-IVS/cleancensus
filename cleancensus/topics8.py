@@ -94,7 +94,7 @@ def run_topics8_1km(
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     fills, shares = _active_rules(specs, fill_hidden, shared_groups)
     if fills:
-        hidden_cells.check_columns(df1.columns, "1km", df1_path)
+        hidden_cells.check_columns(df1.columns, "1km", df1_path, specs)
     if shares:
         check_family_columns(df10.columns, "10km", df10_path)
         check_family_columns(df1.columns, "1km", df1_path)
@@ -109,7 +109,8 @@ def run_topics8_1km(
         verbose=True,
     )
     if fills:
-        specs, published = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
+        published = hidden_cells.published_totals(df1, specs)
+        specs = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
 
     specs = apply_adj_for_all_topics(
         parent_df=df10,
@@ -205,7 +206,7 @@ def run_topics8_100m(
     _pq_avail = set(pq.ParquetFile(path_100).schema_arrow.names)
     fills, shares = _active_rules(topics_100m, fill_hidden, shared_groups)
     if fills:
-        hidden_cells.check_columns(_pq_avail, "100m", path_100)
+        hidden_cells.check_columns(_pq_avail, "100m", path_100, topics_100m)
         needed_cols_100.add(hidden_cells.residents_column("100m"))
     if shares:
         check_family_columns(_pq_avail, "100m", path_100)
@@ -258,7 +259,7 @@ def run_topics8_100m(
                        for s in topics_100m]
     if fills:
         # Also only df100_ok: rows without a square and the published totals of the output stay.
-        topics_100m, _ = hidden_cells.fill_in_place(df100_ok, "100m", topics_100m, hidden)
+        topics_100m = hidden_cells.fill_in_place(df100_ok, "100m", topics_100m, hidden)
 
     # Create *_adj totals and flip specs
     topics_100m = apply_adj_for_all_topics(

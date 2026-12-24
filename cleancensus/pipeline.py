@@ -535,7 +535,7 @@ def _first_old_table(cfg: Config, actions: dict[str, str], source: dict[str, str
     return None
 
 
-# The stages whose work files carry Geburtsland into the output, and whose file each one reads.
+# The stages whose work files carry Geburtsland and the households into the output, and whose file each one reads.
 _BIRTH_SOURCE = {"topics8_1km": None, "topics8_100m": "topics8_1km", "aggs": "topics8_100m", "regiostar": "aggs"}
 
 
@@ -556,6 +556,58 @@ def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
             f"{_outputs(stage, cfg)[0]} holds country-of-birth values {fits[not two_level]}, but the config asks for "
             f"values {fits[two_level]}. Compute them again {repeat}, or, if all cached tables are of that "
             f"fit, keep them with [harmonize] two_level_topics = {str(not two_level).lower()}")
+
+
+def _check_household_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on household tables made with other rules (hidden cells, shared groups).
+
+    Also on prepared inputs of extend. These can be an earlier output, which holds the adjusted households, too.
+    """
+    from cleancensus.harmonization import build_topic_specs_for_level
+    from cleancensus.hidden_cells import is_filled, residents_column
+    from cleancensus.shared_groups import LIVING, SIZE, is_shared
+
+    @cache
+    def other_rules(path: Path, level: str) -> dict[str, bool]:
+        """The switches that ``path`` was not made with as the config asks, with the value that fits it."""
+        if not path.exists():
+            return {}
+        specs = {spec.name: spec for spec in build_topic_specs_for_level(level)}
+        total, present, found = specs[SIZE].child_row_total_col, _columns_of(path), {}
+        for switch, check, columns in (
+                ("fill_hidden_cells", is_filled, [residents_column(level), total, f"{total}_adj"]),
+                ("shared_household_groups", is_shared, [specs[name].child_cat_cols[0] for name in (SIZE, LIVING)])):
+            if missing := [c for c in columns if c not in present]:
+                log.warning("%s has no column %s, its household tables are not checked for %s",
+                            path, ", ".join(missing), switch)
+                continue
+            with _naming(path):
+                made_with = check(path, level)  # None: no row tells
+            if made_with not in (None, getattr(cfg, switch)):
+                found[switch] = made_with
+        return found
+
+    def table(stage: str) -> tuple[Path, str]:
+        return _outputs(stage, cfg)[0], "1km" if stage == "topics8_1km" else "100m"
+
+    found = _first_old_table(cfg, actions, _BIRTH_SOURCE, lambda stage: other_rules(*table(stage)))
+    if found:
+        old, tables = table(found[0]), "cached"
+        again = f"Compute them again {found[1]}"
+    else:
+        prepared = [(getattr(cfg, path), level) for level, stage, path in (("1km", "topics8", "resolved_path_1"),
+                                                                           ("100m", "regiostar", "resolved_path_100"))
+                    if actions.get(f"extend_{level}") == "run" and not cfg.stages.get(stage)]
+        old, tables = next((p for p in prepared if other_rules(*p)), None), "prepared"
+        if not old:
+            return
+        again = ("No stage of this config writes this file: compute it again with the current version of CleanCensus "
+                 "and the settings of this config")
+    rules = other_rules(*old)
+    made_with = ", ".join(f"{k} = {str(v).lower()}" for k, v in rules.items())
+    wanted = ", ".join(f"{k} = {str(not v).lower()}" for k, v in rules.items())
+    raise ValueError(f"{old[0]} holds household tables made with {made_with}, but the config asks for {wanted}. "
+                     f"{again}, or, if all {tables} tables are like that, keep them with [harmonize] {made_with}")
 
 
 # The same for the ages. The merged and total tables carry the published classes of the fit.
@@ -757,14 +809,22 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
     ``unfinished``: (stage, file) that ``_check_forced_left`` has warned about. Without the columns of
     the stage such a file has no settings to compare.
     """
-    from cleancensus.stages import read_fit
+    from cleancensus.stages import UNKNOWN_IF_MISSING, read_fit
 
     def differing(path: Path, wanted: dict) -> dict[str, str]:
         """The stored settings that the config does not ask for. It asks for nothing where it has None."""
         with _naming(path):
             stored = read_fit(path)
         return {k: json.dumps(stored.get(k, False)) for k, v in wanted.items()
-                if v is not None and stored.get(k, False) != v}
+                if v is not None and stored.get(k, False) != v and (k in stored or k not in UNKNOWN_IF_MISSING)}
+
+    def warn_if_unknown(path: Path, wanted: dict) -> None:
+        with _naming(path):
+            stored = read_fit(path)
+        unknown = [k for k in UNKNOWN_IF_MISSING if wanted.get(k) is not None and k not in stored]
+        if unknown:
+            log.warning(f"{path} does not name its {', '.join(unknown)}, because it was written before they were "
+                        f"stored. They are not compared with the config")
 
     def both_sides(differ: dict[str, str], wanted: dict) -> str:
         return ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
@@ -772,8 +832,10 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
 
     def keep(differ: dict[str, str], text: str) -> str:
         """The way out by the config, or nothing if the file does not say what to set (null)."""
-        settings = ", ".join(f"{k} = {v}" for k, v in differ.items())
-        return "" if "null" in differ.values() else f"{text} [harmonize] {settings}"
+        sections = {"[harmonize]": [f"{k} = {v}" for k, v in differ.items() if k != "ars_prefixes"],
+                    "[scope]": [f"{k} = {v}" for k, v in differ.items() if k == "ars_prefixes"]}
+        settings = " and ".join(f"{name} {', '.join(lines)}" for name, lines in sections.items() if lines)
+        return "" if "null" in differ.values() else f"{text} {settings}"
 
     for stage, (files, settings) in _FITTED_OUTPUTS.items():
         if stage not in actions:
@@ -781,7 +843,10 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
         wanted = settings(cfg)
         if actions[stage] != "run":
             for path in files(cfg):
-                differ = differing(path, wanted) if path.exists() else {}
+                if not path.exists():
+                    continue
+                warn_if_unknown(path, wanted)
+                differ = differing(path, wanted)
                 if not differ:
                     continue
                 if _without_columns(stage, path, cfg):
@@ -792,9 +857,17 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                     raise ValueError(
                         f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
                         f"or do without them with [harmonize] derived_{stage} = false")
+                # The region only concerns the 100 m file, which is fitted to the 1 km file
+                only_100m = set(differ) == {"ars_prefixes"} and cfg.out_1.exists()
+                start, behind = "extend_100m" if only_100m else "extend", ["extend_1km"]
+                # topics8 holds the values of these rules, too. A subset run cannot repeat it and no stage writes
+                # prepared inputs: there --from extend leads to _check_household_fit, which knows the table to replace.
+                if (cfg.mode == "national" and differ.keys() & {"fill_hidden_cells", "shared_household_groups"}
+                        and any(cfg.stages.get(s.split("_")[0]) for s in _BIRTH_SOURCE)):
+                    start, behind = "topics8", ["ages_1km", *_BIRTH_SOURCE, "extend_1km"]  # extend needs ages, too
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
-                    f"{_switch_on(['extend_1km'], actions)}--from extend --force{keep(differ, ', or keep it with')}")
+                    f"{_switch_on(behind, actions)}--from {start} --force{keep(differ, ', or keep it with')}")
         elif stage in _WRITE_SHARED_1KM:
             other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)
@@ -802,8 +875,10 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 holds_values = _WRITE_SHARED_1KM[stage](other)
             if stage == "extend_1km":
                 # The other file knows the settings of its own level. One that does not reach the 1 km file
-                # (None) does not matter here.
-                wanted = {k: None if wanted[k] is None else v for k, v in _extend_fit(other, "100m").items()}
+                # (None, or missing like the region) does not matter here.
+                wanted = {k: None if wanted.get(k) is None else v for k, v in _extend_fit(other, "100m").items()}
+                if holds_values:
+                    warn_if_unknown(path, wanted)
             differ = differing(path, wanted) if holds_values else {}
             if not differ:
                 continue
@@ -943,6 +1018,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     _check_age_fit(cfg, actions)
     _check_municipal_keys(cfg, actions)  # before the births: its command covers theirs
     _check_birth_fit(cfg, actions)
+    _check_household_fit(cfg, actions)
     _check_output_fit(cfg, actions, force, unfinished)
     return out
 
