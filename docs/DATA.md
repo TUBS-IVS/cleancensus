@@ -338,10 +338,10 @@ its own intermediate files does not accept such an output file.
 
 Before a run starts, the settings of all output files that it does not write again are compared with the configuration. If they
 differ, the run is refused, even if only `sanity` would be computed. The message names the stage to start from, which is `tenure` or
-`vacancy` if a file only lacks the columns of this stage. A national run and a subset run with the same `version_tag` share
-the 1 km file, and every run of `extend`, `tenure` or `vacancy` writes it again. If the 100 m file of the other mode contains values of
-this stage with other settings, the run is refused as well. With `--force`, it starts, and the other mode has to be computed again
-afterwards.
+`vacancy` if only the columns of this stage are missing or were computed with another setting. A national run and a subset run with
+the same `version_tag` share the 1 km file, and every run of `extend`, `tenure` or `vacancy` writes it again. If the 100 m file of the
+other mode contains values of this stage with other settings, the run is refused as well. With `--force`, it starts, and the other
+mode has to be computed again afterwards.
 
 ---
 

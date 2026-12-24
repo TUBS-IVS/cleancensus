@@ -528,6 +528,18 @@ def test_failed_tenure_rerun_names_the_way_out(tmp_path, run_real, monkeypatch):
     assert run_real(cfg, force=True, from_stage="extend") == ["extend_1km", *FINAL] and run_real(cfg) == []
 
 
+@pytest.mark.parametrize("stage, setting, again", [
+    ("tenure", "owner_quote_dash_as_zero", ["tenure", "vacancy"]),
+    ("vacancy", "vacancy_gaps_from_households", ["vacancy"])])
+def test_another_rule_for_added_columns_does_not_repeat_extend(tmp_path, run_real, stage, setting, again):
+    former = replace(_run_config(tmp_path, "a", enabled=False), **{setting: False})
+    cfg = replace(former, **{setting: True})
+    run_real(former)
+    with pytest.raises(ValueError, match=f"{setting} is false in the file.*--from {stage} --force"):
+        run_real(cfg)
+    assert run_real(cfg, force=True, from_stage=stage) == again and run_real(cfg) == []
+
+
 @pytest.mark.parametrize("keep_old_files", [False, True])
 def test_interrupted_force_run_on_tables_with_ages_of_the_other_fit(tmp_path, run_real, keep_old_files):
     """The tables behind the interruption are from before the --force run and have the former ages: two
@@ -1048,10 +1060,15 @@ def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, i
         path[level] = _put_output(cfg, level, fit, _added(stage, level))
     for options in ({}, {"from_stage": "sanity"}):
         message = _refusal(cfg, **options)
-        assert str(path[old_level]) in message and "--from extend --force" in message
+        assert str(path[old_level]) in message
+        assert f"Compute it again with --from {stage} --force, or keep it with [harmonize] {setting} = " in message
         assert f"{setting} is {str(not wanted).lower()} in the file" in message
         assert "two_level_topics" not in message
-    plan(cfg, force=True, from_stage="extend")
+    # the stage reads the finished files of extend, which can be off
+    assert f"Compute it again with --from {stage} --force" in _refusal(
+        dataclasses.replace(cfg, stages={**cfg.stages, "extend": False}))
+    for start in (stage, "extend"):
+        plan(cfg, force=True, from_stage=start)
     plan(dataclasses.replace(cfg, **{f"derived_{stage}": False}))  # nobody asks for these columns
 
 

@@ -792,9 +792,12 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                     raise ValueError(
                         f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
                         f"or do without them with [harmonize] derived_{stage} = false")
+                # tenure and vacancy replace their columns in the finished files
+                start = stage if stage in ("tenure", "vacancy") else "extend_1km"
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
-                    f"{_switch_on(['extend_1km'], actions)}--from extend --force{keep(differ, ', or keep it with')}")
+                    f"{_switch_on([start], actions)}--from {start.split('_')[0]} --force"
+                    f"{keep(differ, ', or keep it with')}")
         elif stage in _WRITE_SHARED_1KM:
             other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)

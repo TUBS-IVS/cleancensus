@@ -63,13 +63,12 @@ def rake_to_margins(X: np.ndarray,
                     row_targets: np.ndarray,
                     col_targets: np.ndarray,
                     *,
-                    tol: float = 1e-10,
                     max_iter: int = 1000,
                     denom_eps: float = 1e-12,
                     seed_eps: float = 1e-15) -> bool:
     """
     In-place IPF so rows -> row_targets and cols -> col_targets.
-    Returns False if it stopped at max_iter before both margins were met.
+    Returns False if it stopped at max_iter before both margins were met (to 1e-12, relative or absolute).
     Adds tiny 'support seeding' so columns with positive targets aren't stuck at zero.
     """
     assert X.ndim == 2
@@ -239,15 +238,13 @@ def downscale_topic(
     spec: TopicSpec,
     inner_passes: int = 10,
     outer_iters: int = 2,
-    rake_tol: float = 1e-10,
     rake_max_iter: int = 50,
     validate_row_tol: float = 2e-4,
     verbose: bool = False
 ) -> pd.DataFrame:
     """Downscale one TopicSpec from parent -> child (in-process, sequential)."""
-    kw = _kernel_kw(inner_passes=inner_passes, outer_iters=outer_iters, rake_tol=rake_tol,
-                    rake_max_iter=rake_max_iter, validate_row_tol=validate_row_tol,
-                    verbose=verbose)
+    kw = _kernel_kw(inner_passes=inner_passes, outer_iters=outer_iters, rake_max_iter=rake_max_iter,
+                    validate_row_tol=validate_row_tol, verbose=verbose)
     return downscale_topics_parallel(
         parent_df, child_df, parent_id_col=parent_id_col,
         child_parent_id_col=child_parent_id_col, specs=[spec], max_workers=1, n_chunks=1,
@@ -268,13 +265,11 @@ def downscale_topic(
 _PARENT_OVERHEAD_ROWS = 16   # chunk balancing: fixed per-parent cost, in "rows"
 
 
-def _kernel_kw(inner_passes: int = 10, outer_iters: int = 2, rake_tol: float = 1e-10,
-               rake_max_iter: int = 50, validate_row_tol: float = 2e-4,
-               verbose: bool = False) -> dict:
+def _kernel_kw(inner_passes: int = 10, outer_iters: int = 2, rake_max_iter: int = 50,
+               validate_row_tol: float = 2e-4, verbose: bool = False) -> dict:
     """Resolve downscale keyword arguments (same names and defaults as downscale_topic)."""
-    return dict(inner_passes=inner_passes, outer_iters=outer_iters, rake_tol=rake_tol,
-                rake_max_iter=rake_max_iter, validate_row_tol=validate_row_tol,
-                verbose=verbose)
+    return dict(inner_passes=inner_passes, outer_iters=outer_iters, rake_max_iter=rake_max_iter,
+                validate_row_tol=validate_row_tol, verbose=verbose)
 
 
 def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
@@ -285,8 +280,7 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
     row). Returns ``(X, counters)``. Module-level so worker processes can import it.
     """
     inner_passes, outer_iters = kw["inner_passes"], kw["outer_iters"]
-    rake_tol, rake_max_iter = kw["rake_tol"], kw["rake_max_iter"]
-    validate_row_tol = kw["validate_row_tol"]
+    rake_max_iter, validate_row_tol = kw["rake_max_iter"], kw["validate_row_tol"]
 
     K = len(spec.child_cat_cols)
     X_out = np.empty((t_all.size, K))
@@ -364,8 +358,7 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw):
             # final rake (with support seeding, but only for positive cols)
             converged = rake_to_margins(
                 X, row_targets=t, col_targets=p,
-                tol=rake_tol, max_iter=rake_max_iter,
-                denom_eps=1e-12, seed_eps=1e-15
+                max_iter=rake_max_iter, denom_eps=1e-12, seed_eps=1e-15
             )
             if zero_cols.any():
                 X[:, zero_cols] = 0.0

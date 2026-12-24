@@ -189,6 +189,9 @@ switches of the next sections restore the former fit of their own tables, not a 
   only when they are complete. An interrupted run can be resumed without deleting files.
 - **Interrupted `--force` runs:** a run on files that the interrupted run was still to replace stops and
   names the command that computes them again. Before, it took the old files as finished.
+- **Other rule for owners or vacancy:** if only `owner_quote_dash_as_zero` or `vacancy_gaps_from_households` differs from
+  the finished files, the message names `--from tenure --force` or `--from vacancy --force`. Before, it named `extend`,
+  which computes all additional topics again.
 - **Subset runs with `--force`:** a subset run cannot write the national 100 m tables of `topics8`. It is
   now refused without denoising, too, instead of building the next stages on the old tables.
 - **Strict config:** unknown sections and keys and on/off values in quotes are errors. Before, they were
@@ -200,6 +203,8 @@ switches of the next sections restore the former fit of their own tables, not a 
   the column. With `sanity = "skip"` the run summary says that the checks were skipped.
 - **IPF at its iteration limit:** a warning per topic and level names the number of parents and the largest
   margin error left. Results are unchanged.
+- **Tolerance of the topic fit:** the parameter `rake_tol` of `downscale_topic` is removed, since it had no effect
+  ([when the raking ends](docs/METHOD.md#raking-rake_to_margins)). Results are unchanged.
 - **More than 61 cores on Windows** no longer stop the ages and topic stages.
 - **Run manifest:** records `derived_vacancy`, and the commit of cleancensus instead of that of the
   folder the run was started from.
