@@ -1138,6 +1138,8 @@ def test_a_subset_of_another_region_is_refused(tmp_path):
     assert "--from extend_100m --force" in message
     actions = {s["name"]: s["action"] for s in plan(other, force=True, from_stage="extend_100m")}
     assert (actions["extend_1km"], actions["extend_100m"]) == ("skip-cached", "run")
+    cfg.out_1.unlink()  # extend_100m alone could not run without it
+    assert "--from extend --force" in _refusal(other)
 
 
 def test_the_order_of_districts_and_topics_does_not_matter(tmp_path):
@@ -1179,6 +1181,14 @@ def test_a_file_that_does_not_name_its_region_and_topics_is_accepted_with_a_warn
     _put_scoped(cfg)
     plan(cfg)
     assert "does not name" not in caplog.text
+
+
+@pytest.mark.parametrize("subset", [False, True])
+def test_a_run_warns_if_the_file_that_shares_its_1km_file_does_not_name_its_topics(tmp_path, subset, caplog):
+    cfg = _output_config(tmp_path, NEW, subset=subset)
+    path = _put_output(_output_config(tmp_path, NEW, subset=not subset), "100m", NEW)
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_1km"] == "run"
+    assert f"{path} does not name its topics, because" in caplog.text  # the region does not matter here
 
 
 def test_files_without_tenure_columns_yet_are_accepted(tmp_path):

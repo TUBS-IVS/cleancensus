@@ -769,7 +769,7 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
     def warn_if_unknown(path: Path, wanted: dict) -> None:
         with _naming(path):
             stored = read_fit(path)
-        unknown = [k for k in UNKNOWN_IF_MISSING if k in wanted and k not in stored]
+        unknown = [k for k in UNKNOWN_IF_MISSING if wanted.get(k) is not None and k not in stored]
         if unknown:
             log.warning(f"{path} does not name its {', '.join(unknown)}, because it was written before they were "
                         f"stored. They are not compared with the config")
@@ -805,8 +805,9 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                     raise ValueError(
                         f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
                         f"or do without them with [harmonize] derived_{stage} = false")
-                # The region only concerns the 100 m file
-                start = "extend_100m" if set(differ) == {"ars_prefixes"} else "extend"
+                # The region only concerns the 100 m file, which is fitted to the 1 km file
+                only_100m = set(differ) == {"ars_prefixes"} and cfg.out_1.exists()
+                start = "extend_100m" if only_100m else "extend"
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
                     f"{_switch_on(['extend_1km'], actions)}--from {start} --force{keep(differ, ', or keep it with')}")
@@ -819,6 +820,8 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 # The other file knows the settings of its own level. One that does not reach the 1 km file
                 # (None, or missing like the region) does not matter here.
                 wanted = {k: None if wanted.get(k) is None else v for k, v in _extend_fit(other, "100m").items()}
+                if holds_values:
+                    warn_if_unknown(path, wanted)
             differ = differing(path, wanted) if holds_values else {}
             if not differ:
                 continue
