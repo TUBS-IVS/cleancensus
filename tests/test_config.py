@@ -455,7 +455,9 @@ def test_section_must_be_a_table(tmp_path):
 
 @pytest.mark.parametrize("section,key", [
     ("harmonize", "derived_tenure"), ("harmonize", "derived_vacancy"), ("harmonize", "fine_age_groups"),
-    ("harmonize", "building_types_from_dwellings"),
+    ("harmonize", "building_types_from_dwellings"), ("harmonize", "fill_hidden_cells"),
+    ("harmonize", "residents_outside_households"), ("harmonize", "shared_household_groups"),
+    ("harmonize", "expected_owners"),
     ("run", "write_manifest"), ("run", "consistency_report"), ("stages", "merge"), ("stages", "extend"),
     ("denoise", "enabled"),
 ])
@@ -588,6 +590,21 @@ def test_owner_quote_dash_as_zero_default_on_and_switch(tmp_path):
         owner_quote_dash_as_zero = false
     """))
     assert cfg.owner_quote_dash_as_zero is False
+
+
+@pytest.mark.parametrize("switch", ["fill_hidden_cells", "residents_outside_households",
+                                    "shared_household_groups", "expected_owners"])
+def test_small_cell_switches_default_on_and_switch(tmp_path, switch):
+    assert getattr(load_config(_write(tmp_path, "")), switch) is True
+    assert getattr(load_config(_write(tmp_path, f"[harmonize]\n{switch} = false\n")), switch) is False
+
+
+def test_expected_owners_follows_the_reading_of_the_dash(tmp_path):
+    assert load_config(_write(tmp_path, "")).expected_owners is True
+    assert load_config(_write(tmp_path, "[harmonize]\nowner_quote_dash_as_zero = false\n")).expected_owners is False
+    assert load_config(_write(tmp_path, "[harmonize]\nexpected_owners = false\n")).owner_quote_dash_as_zero is True
+    with pytest.raises(ValueError, match="expected_owners.*owner_quote_dash_as_zero"):
+        load_config(_write(tmp_path, "[harmonize]\nexpected_owners = true\nowner_quote_dash_as_zero = false\n"))
 
 
 def test_vacancy_gaps_from_households_default_on_and_switch(tmp_path):

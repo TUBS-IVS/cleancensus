@@ -471,9 +471,15 @@ def summarize(cells: pd.DataFrame, parents: pd.DataFrame, *, stage: str = "candi
     return out.reset_index(drop=True)[list(parts[0].drop(columns="position").columns)]
 
 
-def _guaranteed(topic, rule):
-    """Rules that hold after the fitting, unlike the contradictions between published tables."""
-    return (rule in ("row_total", "foreign_subgroups", "child_total")
+_SHARED_GROUP_RULES = ("singles", "single_parents", "couples", "multi_person_without_nuclear_family")
+
+
+def _guaranteed(topic, rule, shared):
+    """Rules that hold after the fitting, unlike the contradictions between published tables.
+
+    ``shared``: with ``shared_household_groups`` the household tables agree in their groups, too.
+    """
+    return (rule in ("row_total", "foreign_subgroups", "child_total") or shared and rule in _SHARED_GROUP_RULES
             or rule.startswith("child_category/") or topic in ("Alter", "Geschlecht"))
 
 
@@ -534,7 +540,8 @@ def report_consistency(cfg) -> None:
     del cells, parents
 
     found = summary[~summary["status"].isin(["inactive", "unavailable"])]
-    report = found.assign(guaranteed=[_guaranteed(t, r) for t, r in zip(found["topic"], found["rule"])])
+    report = found.assign(guaranteed=[_guaranteed(t, r, cfg.shared_household_groups)
+                                      for t, r in zip(found["topic"], found["rule"])])
     report = report[["level", "topic", "rule", "guaranteed", "status", "checked",
                      "violations", "at_least_one", "absolute_sum", "maximum"]]
     report = report.astype({"violations": "Int64", "at_least_one": "Int64"})

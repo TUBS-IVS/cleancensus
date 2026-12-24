@@ -28,7 +28,10 @@ def _one_worker(monkeypatch):
 def _row(specs, cols_of, total_of, values, **ids):
     """``values`` = (total, one-family, multi-family); in the second topic they fill the first two categories."""
     total, one, many = values
-    row = dict(ids)
+    # Nobody lives here, so fill_hidden_cells has nothing to fill.
+    level = total_of(specs[0]).rsplit("_", 1)[1]
+    row = ids | {f"Einwohner_Bevoelkerungszahl_{level}": 0.0, HH_RAW.replace("100m-Gitter", level): 0.0,
+                 f"DurchschnHHGroesse_Durchschn_Haushaltsgroesse_{level}": 0.0}
     for spec in specs:
         cols = cols_of(spec)
         row[total_of(spec)] = float(total)

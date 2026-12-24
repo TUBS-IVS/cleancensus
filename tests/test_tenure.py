@@ -3,6 +3,8 @@
 Square A has a dormitory cell (400 households, no dwelling), a mixed cell (100 households,
 40 dwellings), a normal cell and a cell just below the threshold. Square B has no such cells,
 Z is an orphan dormitory. Square C lies outside of the subset and has a dormitory, too.
+Every square has at least 30 households in dwellings or some rented ones: there the expected owners
+([harmonize] expected_owners) are the quote times these households, as without the rule.
 """
 import logging
 
@@ -12,9 +14,9 @@ import pytest
 
 from cleancensus.config import load_config
 from cleancensus.tenure import (
-    COUNT_COLS, DWG_100, DWG_ADJ_100, HH_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1,
-    QUOTE_100, RENT_1, RENT_100, build_parent_tenure, check_tenure, households_beyond_dwellings,
-    run_tenure,
+    COUNT_COLS, DWG_100, DWG_ADJ_100, HH_1, HH_100, HH_ADJ_1, HH_ADJ_100, OWN_1, OWN_100, QUOTE_1,
+    QUOTE_100, RENT_1, RENT_100, RENTED_1, RENTED_100, build_parent_tenure, check_tenure,
+    households_beyond_dwellings, run_tenure,
 )
 
 SENIOR = "Insgesamt_Haushalte_Seniorenstatus_eines_privaten_Haushalts_100m-Gitter_adj"
@@ -34,6 +36,7 @@ def _cells():
         columns=["GITTER_ID_100m", "GITTER_ID_1km", HH_ADJ_100, DWG_ADJ_100, QUOTE_100,
                  "is_orphan"])
     df[HH_100], df[DWG_100] = df[HH_ADJ_100], df[DWG_ADJ_100]
+    df[RENTED_100] = 5.0
     df[SENIOR] = df[HH_ADJ_100]
     return df
 
@@ -41,7 +44,7 @@ def _cells():
 def _parents():
     return pd.DataFrame({
         "GITTER_ID_1km": ["A", "B", "C"], "GITTER_ID_10km": ["T", "T", "T"],
-        QUOTE_1: [70.0, 60.0, 50.0], HH_ADJ_1: [570.0, 40.0, 100.0]})
+        QUOTE_1: [70.0, 60.0, 50.0], HH_ADJ_1: [570.0, 40.0, 100.0], HH_1: [570.0, 40.0, 100.0], RENTED_1: 5.0})
 
 
 @pytest.fixture(autouse=True)
@@ -51,14 +54,16 @@ def _dashes_that_do_not_matter(monkeypatch):
                         lambda cfg, level, feature: pd.Index(["empty" if level == "1km" else "dorm"]))
 
 
-@pytest.fixture(params=["national", "subset"])
+@pytest.fixture(params=[(mode, rule) for mode in ("national", "subset") for rule in ("true", "false")],
+                ids=lambda p: f"{p[0]}-expected_owners={p[1]}")
 def result(request, tmp_path, monkeypatch):
     """Tenure columns of a full run_tenure, by cell and by square."""
     monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
-    scope = f'mode = "{request.param}"' + (
-        '\nars_prefixes = ["03101"]' if request.param == "subset" else "")
+    mode, rule = request.param
+    scope = f'mode = "{mode}"' + ('\nars_prefixes = ["03101"]' if mode == "subset" else "")
     (tmp_path / "c.toml").write_text(
-        f'[data]\ninputs_dir = "in"\noutputs_dir = "out"\n[scope]\n{scope}\n', encoding="utf-8")
+        f'[data]\ninputs_dir = "in"\noutputs_dir = "out"\n[harmonize]\nexpected_owners = {rule}\n'
+        f'[scope]\n{scope}\n', encoding="utf-8")
     cfg = load_config(tmp_path / "c.toml")
     cfg.inputs_dir.mkdir()
     cfg.outputs_dir.mkdir()
@@ -66,10 +71,10 @@ def result(request, tmp_path, monkeypatch):
     empty = {"GITTER_ID_1km": "empty", "GITTER_ID_10km": "T", QUOTE_1: 0.0, HH_ADJ_1: 0.0}
     pd.concat([_parents(), pd.DataFrame([empty])]).to_parquet(cfg.out_1, index=False)
     path = cfg.out_100
-    if request.param == "subset":
+    if mode == "subset":
         cells.to_parquet(cfg.path_100, index=False)
         path = path.with_name(path.stem + "_SUBSET.parquet")
-        cells = cells[cells["GITTER_ID_1km"] != "C"].drop(columns=[QUOTE_100, *COUNT_COLS])
+        cells = cells[cells["GITTER_ID_1km"] != "C"].drop(columns=[QUOTE_100, RENTED_100, *COUNT_COLS])
     cells.to_parquet(path, index=False)
     run_tenure(cfg)
     return (pd.read_parquet(path).set_index("GITTER_ID_100m"),

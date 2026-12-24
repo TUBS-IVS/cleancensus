@@ -38,8 +38,8 @@
  "square": {
   "sum_published_cells": 133.0,
   "square_published": 165.0,
-  "sum_harmonized_cells": 166.106,
-  "square_harmonized": 166.107
+  "sum_harmonized_cells": 166.098,
+  "square_harmonized": 166.099
  },
  "diagonal": {
   "squares": 1062,
@@ -61,12 +61,12 @@
   },
   "Owner share of the cells with a published rate": {
    "before": 49.7,
-   "now": 52.9,
-   "published": 52.9
+   "now": 51.9,
+   "published": 52.5
   },
   "Vacant dwellings in Germany": {
    "before": 1.909,
-   "now": 1.814,
+   "now": 1.813,
    "published": 1.813
   },
   "Buildings in a wrong class, simulated test": {
@@ -92,36 +92,34 @@
    0.999
   ],
   "owners_and_renters": [
-   0.8,
-   10.0,
    0.999
   ]
  },
  "ipf": {
   "largest_gap_after_each_step": [
-   7.01,
-   4.0,
-   1.09,
-   0.48,
-   0.24,
-   0.11,
+   3.27,
+   2.25,
+   1.22,
+   0.53,
+   0.28,
+   0.12,
    0.0
   ],
   "result": [
    [
-    3.7,
-    1.3,
-    3.0
+    1.2,
+    1.6,
+    3.2
    ],
    [
-    3.9,
-    0.8,
-    1.3
+    5.8,
+    1.2,
+    2.0
    ],
    [
-    1.4,
-    1.9,
-    8.7
+    2.2,
+    4.5,
+    0.3
    ]
   ]
  },

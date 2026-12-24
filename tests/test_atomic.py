@@ -61,7 +61,9 @@ IDS_100M = [f"CRS3035RES100mN2689{n}00E{e}{x}00" for e in (4337, 4338) for n in 
 def _category_columns(level, total):
     """Every topic column of a level, with everything in the first category."""
     out = {}
-    for s in build_topic_specs_for_level(level) + build_new_topic_specs(level, names=[TOPIC]):
+    out[f"Einwohner_Bevoelkerungszahl_{level}-Gitter"] = total
+    out[f"DurchschnHHGroesse_Durchschn_Haushaltsgroesse_{level}-Gitter"] = 1.0
+    for s in build_topic_specs_for_level(level) + build_new_topic_specs(level, names=[TOPIC, "HH_Familientyp"]):
         out.update({c: total * (i == 0) for i, c in enumerate(s.child_cat_cols)})
         out[s.child_row_total_col] = out[s.child_row_total_col + "_adj"] = total
     return out
@@ -86,14 +88,20 @@ def _write_inputs(cfg):
     df100 = df100.assign(**{c: 4.0 for c in COUNT_COLS})
     with_ars = df100.assign(**{"RegionalSchlüssel_ARS": "031010000000", "Land": 3, "Regierungsbezirk": 1,
                                "Kreis": 1})
+
+    def before(stage, df):
+        """The table without the adjusted totals that ``stage`` writes: a fitted input is refused."""
+        return df[[c for c in df if not c.endswith("-Gitter_adj") or stage == "extend" and "Seniorenstatus" not in c]]
+
     for d in (cfg.work_dir, cfg.outputs_dir):
         d.mkdir(parents=True)
     for stage in ("merge", "totals", "ages"):
         for level, df in (("10km", df10), ("1km", df1), ("100m", df100)):
-            df.to_parquet(cfg.work_dir / names.work(stage, level), index=False)
-    df1.to_parquet(cfg.work_dir / names.work("topics8", "1km"), index=False)
+            before("topics8", df).to_parquet(cfg.work_dir / names.work(stage, level), index=False)
+    before("extend", df1).to_parquet(cfg.work_dir / names.work("topics8", "1km"), index=False)
     for stage in ("gemeinde", "gender", "topics8", "aggs", "regiostar"):
-        with_ars.to_parquet(cfg.work_dir / names.work(stage, "100m"), index=False)
+        before("topics8" if stage in ("gemeinde", "gender") else "extend", with_ars).to_parquet(
+            cfg.work_dir / names.work(stage, "100m"), index=False)
     df1.to_parquet(cfg.out_1, index=False)
     with_ars.to_parquet(pl._final_100m_path(cfg), index=False)
 

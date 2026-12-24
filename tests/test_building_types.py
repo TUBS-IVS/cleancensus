@@ -129,6 +129,9 @@ def _input(rows, level, **ids):
     cols = [c.replace("_1km-", f"_{level}-") for c in (size.child_row_total_col, *size.child_cat_cols)]
     frame[cols] = 0.0
     frame[cols[0]] = frame[cols[1]] = frame[total(level)]
+    # Nobody lives here, so fill_hidden_cells has nothing to fill.
+    frame[[f"Einwohner_Bevoelkerungszahl_{level}-Gitter", HH_RAW.replace("_100m-", f"_{level}-"),
+           f"DurchschnHHGroesse_Durchschn_Haushaltsgroesse_{level}-Gitter"]] = 0.0
     return frame.replace(0.0, np.nan).assign(**ids)
 
 

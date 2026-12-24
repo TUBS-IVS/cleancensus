@@ -29,7 +29,7 @@ synthetic populations, for example in the transport model [eqasim-bs](https://gi
 > [!IMPORTANT]
 > The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
 > have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
-> version tags before `v6_midctrl`.
+> version tags before `v7_midctrl`.
 
 <p align="center">
   <picture>
@@ -129,7 +129,7 @@ The main steps are summarized below. Each card refers to the description of the 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/trust-phone.svg">
-    <img src="docs/assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For owners and renters it rises from 80 % to 100 % at ten cases, and for dwellings and buildings by type it is close to 100 % in every cell.">
+    <img src="docs/assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For dwellings and buildings by type and for owners and renters it is close to 100 % in every cell.">
   </picture>
   <br><b>Figure 5.</b> Weight of the numbers of a cell depending on the size of the cell.
 </p>
@@ -137,17 +137,18 @@ The main steps are summarized below. Each card refers to the description of the 
 The numbers of a small cell consist largely of census noise. Therefore, the fit blends the numbers of each cell with the pattern
 of its square, and the weight of the cell increases with its size (Figure 5). In most tables, the numbers of the cell count in
 full from five cases per category. Dwellings and buildings by type count almost in full in every cell, since building types
-cluster and the average of a square says little about a single cell. The owner-occupancy rate lies in between.
+cluster and the average of a square says little about a single cell. The same holds for owners and renters, since the owners expected
+for each cell already contain what the perturbation hides, and for the cells whose households are estimated from their residents.
 
 Subsequently, iterative proportional fitting adjusts the cells of a square until they match both the total of each cell and the
 sums of the square. Figure 6 shows the steps for the households of a small square. The columns are scaled to the sums of the square
 and the rows to the totals of the cells in turn. Although each scaling disturbs the other sums again, the largest gap decreases from
-4.0 households after the blend to 0.1 after two rounds, and further rounds remove the rest.
+2.2 households after the blend to 0.1 after two rounds, and further rounds remove the rest.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/ipf-phone.svg">
-    <img src="docs/assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 7.0 households. After the blend with the pattern of the square, the largest gap is 4.0. Scaling the columns and the rows in turn reduces it to 1.1, 0.5, 0.2 and 0.1, until all sums agree.">
+    <img src="docs/assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 3.3 households. After the blend with the pattern of the square, the largest gap is 2.2. Scaling the columns and the rows in turn reduces it to 1.2, 0.5, 0.3 and 0.1, until all sums agree.">
   </picture>
   <br><b>Figure 6.</b> Fit of the households with and without seniors in a square whose households live in three cells.
 </p>
@@ -171,8 +172,8 @@ totals.
 | Dwellings by building type and heating | 43.11 | heating fuel | building type, heating system |
 
 The column names and categories of all topics are listed in [`docs/DATA.md`](docs/DATA.md#produced-columns). Further columns
-contain the single ages by sex, ten-year age groups, the municipality and the RegioStaR classes of each cell, and, if switched
-on, the owners and renters and the vacant dwellings.
+contain the single ages by sex, ten-year age groups, the municipality and the RegioStaR classes of each cell, the residents
+outside private households, and, if switched on, the owners and renters and the vacant dwellings.
 
 <details>
 <summary><b>Stages in detail</b></summary>
@@ -204,25 +205,36 @@ the 16 stages of Figure 4.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg">
-    <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 52.9 %, published 52.9 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
+    <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 51.9 %, published 52.5 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
   </picture>
   <br><b>Figure 7.</b> Values before and after the corrections of this version.
 </p>
 
 This version corrects several errors of earlier files. For the three values in the upper part of Figure 7, a published value is
-available for comparison. The three errors in the lower part were determined separately. For buildings and dwellings, the
-publication was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to
-it. The number of children was compared with the official table of the municipalities in Lower Saxony.
+available for comparison. The published owner share is the mean of the published rates, weighted with the households of the file. It is
+52.5 % for the current file and was 52.9 % for the former one. The current share stays 0.6 points below it on purpose, since a
+published rate of 100 % also occurs in cells with a rented dwelling. The three errors in the lower part were determined separately. For buildings and dwellings, the publication
+was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to it. The number
+of children was compared with the official table of the municipalities in Lower Saxony.
 
 - **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
   their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
 - **Owners and renters:** A dash in the published owner-occupancy rate means that no owner was counted. Since it was read as a
-  missing value, rental blocks received owners whom the surrounding cells lost.
+  missing value, rental blocks received owners whom the surrounding cells lost. In small cells, the owners are now the number
+  expected for the kind of cell ([method](docs/METHOD.md#expected-owners)).
 - **Vacant dwellings:** Cells without a published vacancy rate received the rate of their square. However, most of the small
   cells of this kind have exactly as many households as dwellings, i.e. no vacant dwelling.
 - **Dwellings and buildings by type:** Small cells were pulled toward the average of their square, which placed apartments in
   cells with one-family houses only. In addition, buildings that the census hides are now estimated from the dwellings of the
   same cell.
+- **Cells without a household count:** The census publishes no household count below 3. Inhabited cells of this kind held no
+  households, and their neighbors took them. Cells with up to 20 residents now receive the households, dwellings, buildings and
+  families that are expected for their residents ([method](docs/METHOD.md#inhabited-cells-without-published-households)).
+- **Household groups:** The tables of household size, living arrangement and family type were fitted on their own and
+  contradicted each other in the one-person households, couples, single parents and other households. They now agree in every
+  row ([method](docs/METHOD.md#shared-household-groups)).
+- **Homes:** The file did not show where residents live outside private households. The new column
+  `Pers_ausserhalb_HH_100m-Gitter` estimates them per cell ([method](docs/METHOD.md#residents-outside-private-households)).
 - **Ages:** The published table with eleven fine age groups had been lost when the data source was changed. It is used again for
   the squares of 10 km and 1 km.
 - **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
@@ -236,9 +248,11 @@ All corrections except the last one can be switched off individually ([`[harmoni
 
 - **Single cells:** The true numbers of a cell are unknown. The estimates are therefore suited for models and for areas of
   several cells, but not for statements on a single small cell.
-- **Owners in cells with a dash:** These cells receive 0.23 million owner households, whereas 0.42 to 0.46 million are expected.
-  The owners who are missing there are assigned to other cells of the same square
-  ([design note](docs/superpowers/specs/2026-12-23-owner-quote-dash-design.md)).
+- **Cells without a household count:** Every cell of a group of such cells receives the same expected value, which is no estimate
+  of its true households. Above 20 residents, the cells are probably homes and receive no households
+  ([method](docs/METHOD.md#inhabited-cells-without-published-households)).
+- **Homes:** The column `Pers_ausserhalb_HH_100m-Gitter` is an estimate. Homes with fewer than 6 persons in cells that also have
+  households stay invisible ([method](docs/METHOD.md#residents-outside-private-households)).
 - **Households beyond the dwelling table:** Some cells contain clearly more households than dwellings. The additional households
   count as renters, since no table contains their tenure
   ([method](docs/METHOD.md#households-beyond-the-rooms-table)).
@@ -247,7 +261,7 @@ All corrections except the last one can be switched off individually ([`[harmoni
 
 ## Maps of the output
 
-The following maps are drawn from the national file `v6_midctrl`, i.e. without denoising, and contain the
+The following maps are drawn from the national file `v7_midctrl`, i.e. without denoising, and contain the
 [corrections](#corrected-values).
 
 ### Germany in cells of 100 m
@@ -314,8 +328,8 @@ uv run cleancensus --config config_mid_controls.toml             # national run
 
 | File | Content | Version tag |
 |---|---|---|
-| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v6_midctrl` |
-| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v6_midctrl_dn` |
+| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl` |
+| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v7_midctrl_dn` |
 | `config_full.toml` | All 14 additional topics | `v3_full` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2` |
 | `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo` |
@@ -328,9 +342,10 @@ A national run with all 14 additional topics took 14.7 min on average (three run
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
 15 December 2026, i.e. before the corrections of this version.
 
-The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on 23 December 2026 on a
-virtual Linux server with 64 cores, which ran other programs at the same time. Each run took 44 min, and its largest process used
-49 GB, both without and with denoising. The two measurements are therefore not comparable.
+The current national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
+virtual Linux server with 64 cores, which ran many other programs at the same time. A complete run took 76 min without and 84 min
+with denoising, and its largest process used at most 50 GB. With fewer other programs, the former files took 44 min the day before.
+These measurements are therefore not comparable with the ones above.
 
 About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 
@@ -351,7 +366,7 @@ The files are written to `data/outputs/` and carry the version tag of the config
 
 | File | Content |
 |---|---|
-| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m (8.9 GB for `v6_midctrl`) |
+| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m (9.0 GB for `v7_midctrl`) |
 | `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km (0.4 GB) |
 | `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
 | `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
@@ -393,7 +408,7 @@ the result are written: the [consistency report](docs/DATA.md#consistency-report
 | Owners | 43.8 % of all households | 44.3 % of the occupied dwellings in residential buildings without dormitories ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)) |
 | Vacant dwellings | 4.3 % of 41.8 million dwellings | 4.3 % ([Destatis 2024](https://www.destatis.de/DE/Presse/Pressemitteilungen/Zensus2022-Pressemitteilungen/PM_zenus2022_46.html)) |
 
-The values of cleancensus originate from the national file `v6_midctrl`. Since the pipeline uses the published rates itself, the
+The values of cleancensus originate from the national file `v7_midctrl`. Since the pipeline uses the published rates itself, the
 agreement confirms the calculation, but it does not validate the values of single cells.
 
 <details>
