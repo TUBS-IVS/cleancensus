@@ -11,6 +11,7 @@ from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
 from tools.readme_figures.pipeline import pipeline
+from tools.readme_figures.regression import mean_age, regression
 
 Figure = Callable[[int], tuple[str, dict]]  # width -> (svg, numbers shown)
 
@@ -27,6 +28,7 @@ def figures() -> dict[str, Figure]:
     squares, topics, grid = load("squares.csv"), load("topics.json"), load("grid.json")
     example, entries = load("example.json"), load("corrections.json")
     region, small = load("diagonal.csv"), load("ipf.json")
+    cell, germany = load("regression.json"), load("mean_age.json")
     return {
         "hero": lambda width: hero(squares, width),
         "numbers": lambda width: numbers(grid, topics, width),
@@ -37,6 +39,8 @@ def figures() -> dict[str, Figure]:
         "corrections": lambda width: charts.corrections(entries, width),
         "trust": charts.trust,
         "ipf": lambda width: fit.ipf(small, width),
+        "regression": lambda width: regression(cell, width),
+        "mean-age": lambda width: mean_age(germany, width),
         "noise": charts.noise,
     }
 

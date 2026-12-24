@@ -8,13 +8,15 @@ switched off animations.
 ## Drawing the figures
 
 ```bash
-uv run python -m tools.readme_figures draw                     # tables -> figures and facts.json, a few seconds
-uv run python -m tools.readme_figures extract --raw data/raw   # raw census data -> tables, about ten minutes
+uv run python -m tools.readme_figures draw                                # tables -> figures and facts.json, a few seconds
+uv run python -m tools.readme_figures extract --raw data/raw              # raw census data -> tables, about ten minutes
+uv run python -m tools.readme_figures extract-regression --raw data/raw   # tables of the regression, about an hour
 ```
 
 The first command only needs the small tables in [`tables`](tables). It has to be run again if these tables, the stages or the
 weights of the pipeline change, which `tests/test_readme_figures.py` checks. The second command needs the
-[raw data](../../README.md#getting-the-data) no. 1, 2 and 4.
+[raw data](../../README.md#getting-the-data) no. 1, 2 and 4. The third one also needs no. 5 and about 6 GB of memory, and it has to be
+run again if the estimate of the stage `denoise` or the fit of the ages changes.
 
 ## Origin of the numbers
 
@@ -26,6 +28,8 @@ weights of the pipeline change, which `tests/test_readme_figures.py` checks. The
 | `square` | Buildings with 3 to 6 dwellings in the square kilometer of Braunschweig with the most residents | `tables/example.json` |
 | `diagonal` | Dwellings with 120 to 129 m² in every square kilometer of 25 squares of 10 km around Braunschweig: number of the square and sum of its cells | `tables/diagonal.csv` |
 | `ipf` | Households with and without seniors in a square kilometer whose households live in three cells: published numbers and the sums to be met | `tables/ipf.json` |
+| `regression` | One cell of 100 m that is not used for learning: census numbers, coefficients and estimates of the regression | `tables/regression.json` |
+| `mean-age` | Residents by the error of the calculated mean age of their cell, in classes of half a year | `tables/mean_age.json` |
 | `corrections` | Values before and after the corrections, copied from the design notes named in the table | `tables/corrections.json` |
 | `pipeline` | Stages and dependencies | `REGISTRY` in `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell | `TrustBlend` in `cleancensus/harmonization.py` |
@@ -36,6 +40,16 @@ All numbers of the figures are listed in [`facts.json`](../../docs/assets/readme
 `diagonal` and `ipf` are computed with the functions of the pipeline for the surrounding squares of 10 km. The pipeline also fits
 each square on its own, so that the examples correspond to a national run. The steps of `ipf` between the published numbers and the
 result are computed while drawing, and a test compares the last one with the result of the pipeline.
+
+For `regression` and `mean-age`, the regression is learned without the area around Braunschweig, as in the
+[acceptance test](../../docs/METHOD.md#measurement-and-acceptance). In `regression`, the length of a bar is the deviation of a number
+from its expected value in standard deviations of the cells of the same size in this area. The width of a line grows with the part of
+the prediction that the number causes. The cell was selected because its numbers change as much as in the median cell of its size.
+
+For `mean-age`, the ages of all cells are fitted twice, to the published and to the estimated age classes. The ages of the 1 km squares
+are derived from their two age tables and the age profile of Germany, so that the calculation does not need a national run. The mean
+error is defined as in [METHOD.md](../../docs/METHOD.md#measurement-and-acceptance) (M1). For the lights, the residents are
+rounded to whole lights in such a way that the sums of all classes are kept.
 
 In the title figure, the height of a column grows with the square root of its dwellings, so that rural squares remain visible
 next to Berlin. The two colors divide each column in proportion to the numbers. The axes of `diagonal` also grow with the square
