@@ -60,9 +60,9 @@ def test_both_extend_stages_store_their_settings(tmp_path, switch, types):
     cfg = load_config(tmp_path / "x/c.toml")
     # null: the fit of prepared ages is not known
     expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true",
-                "building_types_from_dwellings": types == "true", "fine_age_groups": None}
-    for level, path in (("1km", cfg.out_1), ("100m", cfg.out_100)):
-        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == expected
+                "building_types_from_dwellings": types == "true", "fine_age_groups": None, "topics": sorted(cfg.topics)}
+    for level, path, region in (("1km", cfg.out_1, {}), ("100m", cfg.out_100, {"ars_prefixes": []})):
+        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == {**expected, **region}
 
 
 @pytest.mark.parametrize("fine", [True, False])
@@ -84,4 +84,5 @@ def test_the_switch_of_the_ages_is_stored_if_the_ages_come_from_work_files(tmp_p
 
 def test_subset_file_stores_its_settings(tmp_path, monkeypatch):
     cfg, _ = _run_extend(tmp_path, monkeypatch, _frame(CELLS).assign(Kreis=1), SUBSET)
-    assert stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")) == stages.extend_fit(cfg, "100m")
+    fit = stages.read_fit(cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"))
+    assert fit == stages.extend_fit(cfg, "100m") and fit["ars_prefixes"] == sorted(cfg.ars_prefixes) != []

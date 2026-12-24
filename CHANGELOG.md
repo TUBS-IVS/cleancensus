@@ -182,6 +182,9 @@ switches of the next sections restore the former fit of their own tables, not a 
   the files it would build on or check is refused before it starts, and so is one that would change the
   1 km file under a finished 100 m file of the other mode (national or subset). Files from before this
   change count as the former fit, so they need all these switches `false` or a new `extend` run.
+- They also store the harmonized `topics` and, at 100 m, the districts of a subset (`ars_prefixes`). Before, a run with
+  the same `version_tag` but other districts or topics took over the finished files without a word. Now it is refused.
+  Files without these two entries are still accepted, with a warning.
 - Values, columns and row groups are unchanged, but the hash of the output files is not: compare
   them with older files by content.
 

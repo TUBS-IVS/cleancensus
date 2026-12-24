@@ -327,7 +327,7 @@ object under the key `cleancensus_fit` in the metadata of the Parquet file and a
 
 | Written by | Settings |
 |---|---|
-| `extend` | `two_level_topics`, `full_weight_dwelling_types`, `building_types_from_dwellings`, `fine_age_groups` |
+| `extend` | `two_level_topics`, `full_weight_dwelling_types`, `building_types_from_dwellings`, `fine_age_groups`, `topics`, and at 100 m `ars_prefixes` |
 | `tenure` | `owner_quote_dash_as_zero` |
 | `vacancy` | `vacancy_gaps_from_households` |
 
@@ -335,6 +335,10 @@ The settings describe the topics that were fitted in this run. Columns that a ru
 that file. A file without this key or without one of the settings was computed with the former fit (`false`). `fine_age_groups` is
 `null` if the ages originate from a prepared input file, since the settings of such a file are unknown. A run that uses the ages of
 its own intermediate files does not accept such an output file.
+
+`topics` lists the harmonized topics and `ars_prefixes` the districts of a subset. The list of districts is empty if the file covers
+Germany. The 1 km file always covers Germany and therefore stores no districts. In files that were written before these two entries
+existed, they are missing. Such files are still accepted, with a warning in the log that topics and districts were not compared.
 
 Before a run starts, the settings of all output files that it does not write again are compared with the configuration. If they
 differ, the run is refused, even if only `sanity` would be computed. The message names the stage to start from, which is `tenure` or

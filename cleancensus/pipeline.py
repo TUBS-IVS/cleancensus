@@ -757,14 +757,22 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
     ``unfinished``: (stage, file) that ``_check_forced_left`` has warned about. Without the columns of
     the stage such a file has no settings to compare.
     """
-    from cleancensus.stages import read_fit
+    from cleancensus.stages import UNKNOWN_IF_MISSING, read_fit
 
     def differing(path: Path, wanted: dict) -> dict[str, str]:
         """The stored settings that the config does not ask for. It asks for nothing where it has None."""
         with _naming(path):
             stored = read_fit(path)
         return {k: json.dumps(stored.get(k, False)) for k, v in wanted.items()
-                if v is not None and stored.get(k, False) != v}
+                if v is not None and stored.get(k, False) != v and (k in stored or k not in UNKNOWN_IF_MISSING)}
+
+    def warn_if_unknown(path: Path, wanted: dict) -> None:
+        with _naming(path):
+            stored = read_fit(path)
+        unknown = [k for k in UNKNOWN_IF_MISSING if wanted.get(k) is not None and k not in stored]
+        if unknown:
+            log.warning(f"{path} does not name its {', '.join(unknown)}, because it was written before they were "
+                        f"stored. They are not compared with the config")
 
     def both_sides(differ: dict[str, str], wanted: dict) -> str:
         return ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
@@ -772,8 +780,10 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
 
     def keep(differ: dict[str, str], text: str) -> str:
         """The way out by the config, or nothing if the file does not say what to set (null)."""
-        settings = ", ".join(f"{k} = {v}" for k, v in differ.items())
-        return "" if "null" in differ.values() else f"{text} [harmonize] {settings}"
+        sections = {"[harmonize]": [f"{k} = {v}" for k, v in differ.items() if k != "ars_prefixes"],
+                    "[scope]": [f"{k} = {v}" for k, v in differ.items() if k == "ars_prefixes"]}
+        settings = " and ".join(f"{name} {', '.join(lines)}" for name, lines in sections.items() if lines)
+        return "" if "null" in differ.values() else f"{text} {settings}"
 
     def only_if_forced(stage: str) -> bool:
         """Whether tenure or vacancy has to run again, but counts as finished: its columns are in the 100 m file."""
@@ -786,13 +796,18 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
         wanted = settings(cfg)
         if actions[stage] != "run":
             for path in files(cfg):
-                differ = differing(path, wanted) if path.exists() else {}
+                if not path.exists():
+                    continue
+                warn_if_unknown(path, wanted)
+                differ = differing(path, wanted)
                 if not differ:
                     continue
-                # tenure and vacancy put their columns into the finished files. Tenure comes first if it has to run too.
-                start = "extend_1km"
                 if stage in ("tenure", "vacancy"):
+                    # They put their columns into the finished files. Tenure comes first if it has to run too.
                     start = "tenure" if actions.get("tenure") == "run" else stage
+                else:
+                    # The region only concerns the 100 m file, which is fitted to the 1 km file
+                    start = "extend_100m" if set(differ) == {"ars_prefixes"} and cfg.out_1.exists() else "extend"
                 if _without_columns(stage, path, cfg):
                     if (stage, str(path)) in unfinished:
                         continue
@@ -803,8 +818,7 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                         f"or do without them with [harmonize] derived_{stage} = false")
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
-                    f"{_switch_on([start], actions)}--from {start.split('_')[0]} --force"
-                    f"{keep(differ, ', or keep it with')}")
+                    f"{_switch_on([stage], actions)}--from {start} --force{keep(differ, ', or keep it with')}")
         elif stage in _WRITE_SHARED_1KM:
             other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)
@@ -812,8 +826,10 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 holds_values = _WRITE_SHARED_1KM[stage](other)
             if stage == "extend_1km":
                 # The other file knows the settings of its own level. One that does not reach the 1 km file
-                # (None) does not matter here.
-                wanted = {k: None if wanted[k] is None else v for k, v in _extend_fit(other, "100m").items()}
+                # (None, or missing like the region) does not matter here.
+                wanted = {k: None if wanted.get(k) is None else v for k, v in _extend_fit(other, "100m").items()}
+                if holds_values:
+                    warn_if_unknown(path, wanted)
             differ = differing(path, wanted) if holds_values else {}
             if not differ:
                 continue
