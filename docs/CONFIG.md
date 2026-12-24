@@ -194,8 +194,9 @@ a subset run with `derived_tenure` writes the owners and renters of their shared
 
 **Start with `--from`.** A start after `denoise` is refused if the corrected values are missing or were computed with other settings.
 Otherwise, the files of the skipped stages are used as they are, even if they are older than the corrected values. The next run
-without `--from` corrects this. `--from sanity` is always permitted. It does not change the output files and only writes the manifest
-and the two [reports](DATA.md#reports) again. A subset run takes the
+without `--from` corrects this. Missing or outdated corrected values do not prevent `--from sanity`, which leaves the output files
+unchanged and only writes the manifest and the two [reports](DATA.md#reports) again. It is still refused if the output files do not
+fit the configuration ([stored settings](DATA.md#settings-stored-in-the-output-files)). A subset run takes the
 [report on persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes) from the shared files and skips it
 with a warning if they contain other values.
 

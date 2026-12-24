@@ -505,12 +505,14 @@ def _first_old_table(cfg: Config, actions: dict[str, str], source: dict[str, str
     one takes them from, also when that stage is switched off. The files of the stages in ``skip`` do
     not matter in this run; they only count for where to start again.
     """
+    # These read the output files. Only a subset run takes tenure and vacancy from the 100 m table.
+    no_reader = ("sanity", "tenure", "vacancy") if cfg.mode == "national" else ("sanity",)
     for stage in source:
         if stage in skip:
             continue
         action = actions.get(stage)
         if action == "skip-cached":
-            used = any(a == "run" and name != "sanity" and stage in _ANCESTORS.get(name, ())
+            used = any(a == "run" and name not in no_reader and stage in _ANCESTORS.get(name, ())
                        for name, a in actions.items())
         elif action == "skip-disabled" or (
                 # A subset run of topics8_100m writes a file of its own; aggs reads the national one.
@@ -779,13 +781,20 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
         wanted = settings(cfg)
         if actions[stage] != "run":
             for path in files(cfg):
-                if (stage, str(path)) in unfinished and path.exists() and _without_columns(stage, path, cfg):
-                    continue
                 differ = differing(path, wanted) if path.exists() else {}
-                if differ:
+                if not differ:
+                    continue
+                if _without_columns(stage, path, cfg):
+                    if (stage, str(path)) in unfinished:
+                        continue
+                    # With columns in the 100 m file the stage counts as finished and only runs if forced.
+                    force_it = " --force" if _WRITE_SHARED_1KM[stage](cfg) else ""
                     raise ValueError(
-                        f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
-                        f"{_switch_on(['extend_1km'], actions)}--from extend --force{keep(differ, ', or keep it with')}")
+                        f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
+                        f"or do without them with [harmonize] derived_{stage} = false")
+                raise ValueError(
+                    f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
+                    f"{_switch_on(['extend_1km'], actions)}--from extend --force{keep(differ, ', or keep it with')}")
         elif stage in _WRITE_SHARED_1KM:
             other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)

@@ -2,6 +2,7 @@
 them and of the fit without them are never mixed."""
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
@@ -364,6 +365,27 @@ def test_nothing_is_checked_if_nothing_is_built_on_the_tables(tmp_path):
     cfg = _config(tmp_path)
     _put(cfg, TABLES, False)
     plan(cfg, from_stage="sanity")
+
+
+@pytest.mark.parametrize("stage", ["tenure", "vacancy"])
+def test_a_national_stage_that_reads_only_the_outputs_does_not_depend_on_the_tables(tmp_path, stage):
+    """A comparison run with the other fit can have left the tables; the outputs name their own fit."""
+    def config(fine, extra=""):
+        return dataclasses.replace(_config(tmp_path, fine, extra=extra), **{f"derived_{stage}": True})
+
+    cfg = config(True)
+    _put(cfg, TABLES, False)
+    _put_outputs(cfg)
+    for options in ({}, {"from_stage": stage, "force": True}):
+        actions = {s["name"]: s["action"] for s in plan(cfg, **options)}
+        assert actions[stage] == "run" and actions["extend_100m"] == "skip-cached"
+    # the outputs are still checked
+    assert str(cfg.out_1) in _refusal(config(False), from_stage=stage)
+    # a subset run reads the 100 m table
+    subset = config(True, '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n')
+    path = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
+    write_frame(pd.DataFrame({"x": [1.0]}), path, extend_fit(subset, "100m"))
+    assert str(_path(cfg, "merge", "10km")) in _refusal(subset, from_stage=stage)
 
 
 def test_finished_output_of_the_other_fit_is_refused(tmp_path):

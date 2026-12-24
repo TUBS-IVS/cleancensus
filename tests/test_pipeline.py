@@ -168,6 +168,14 @@ READS = {"merge": (), "denoise": ("merge",), "totals": ("merge",), "ages_1km": (
 ADDS = {"tenure": "EigentuemerHH_Tenure_100m-Gitter", "vacancy": "BewohntWhg_Leerstand_100m-Gitter"}
 
 
+SETTINGS = {"tenure": tenure_fit, "vacancy": vacancy_fit}
+
+
+def _added(stage, level):
+    """A column that the stage adds to the output file of this level."""
+    return ADDS[stage].replace("100m", level)
+
+
 def _files(name, cfg):
     if name == "topics8_100m" and cfg.mode == "subset":
         path = cfg.work_dir / names.work("topics8", "100m")
@@ -221,9 +229,10 @@ def run(monkeypatch):
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
 
     def add_columns(name, cfg):
-        own = {"tenure": tenure_fit, "vacancy": vacancy_fit}[name](cfg)
-        for path in _files("extend_1km", cfg) + _files("extend_100m", cfg):
-            put(path, pd.read_parquet(path).assign(**{ADDS[name]: 1}), {**read_fit(path), **own})
+        own = SETTINGS[name](cfg)
+        for level in ("1km", "100m"):
+            path, = _files(f"extend_{level}", cfg)
+            put(path, pd.read_parquet(path).assign(**{_added(name, level): 1}), {**read_fit(path), **own})
             if run.fail_between_files:
                 raise OSError("disk full")
 
@@ -1036,7 +1045,7 @@ def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, i
     for level in ("1km", "100m"):
         value = in_file if level == old_level else wanted
         fit = NEW if value is None else {**NEW, setting: value}
-        path[level] = _put_output(cfg, level, fit, ADDS[stage])
+        path[level] = _put_output(cfg, level, fit, _added(stage, level))
     for options in ({}, {"from_stage": "sanity"}):
         message = _refusal(cfg, **options)
         assert str(path[old_level]) in message and "--from extend --force" in message
@@ -1116,6 +1125,46 @@ def test_files_without_tenure_columns_yet_are_accepted(tmp_path):
     for level in ("1km", "100m"):
         _put_output(cfg, level, NEW)
     assert {s["name"]: s["action"] for s in plan(cfg)}["tenure"] == "run"
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("stage, starts", [("tenure", ("vacancy", "sanity")), ("vacancy", ("sanity",))])
+def test_a_start_behind_a_stage_that_has_not_run_names_this_stage(tmp_path, stage, starts, subset):
+    """The files have no such columns yet. That is no fit with other settings, and nothing else is to be repeated."""
+    cfg = _output_config(tmp_path, {**NEW, f"derived_{stage}": True, "derived_vacancy": True}, subset=subset)
+    for level in ("1km", "100m"):
+        path = _put_output(cfg, level, NEW)
+    for start in starts:
+        for present in ("neither file", "1km"):  # a run can also break off between the two files
+            message = _refusal(cfg, from_stage=start)
+            assert f"has no columns of the stage {stage} yet" in message and f"--from {stage}," in message
+            assert f"derived_{stage} = false" in message
+            assert "other settings" not in message and "--force" not in message
+            _put_output(cfg, "1km", {**NEW, **SETTINGS[stage](cfg)}, _added(stage, "1km"))
+            assert (str(path) in message) == (present == "1km")
+        _put_output(cfg, "1km", NEW)
+    assert {s["name"]: s["action"] for s in plan(cfg, from_stage=stage)}[stage] == "run"
+    # Only the 100 m file has them: the stage counts as finished, so it has to be forced.
+    _put_output(cfg, "100m", {**NEW, **SETTINGS[stage](cfg)}, _added(stage, "100m"))
+    assert f"--from {stage} --force," in _refusal(cfg, from_stage="sanity")
+    assert {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage=stage)}[stage] == "run"
+
+
+@pytest.mark.parametrize("stage", ["tenure", "vacancy"])
+def test_a_national_stage_behind_extend_does_not_read_the_old_tables(tmp_path, stage):
+    """Country of birth and municipal keys, as in the test of the ages: the outputs hold values of their own."""
+    cfg = dataclasses.replace(_key_config(tmp_path), **{f"derived_{stage}": True})
+    _put_keys(cfg, old=KEY_STAGES)
+    _put_births(cfg, "100m", two_level=False, name=names.work("regiostar", "100m"))
+    _put_finished(cfg, "120735051440")
+    assert {s["name"]: s["action"] for s in plan(cfg, from_stage=stage)}[stage] == "run"
+    subset = _key_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["12073"]\n')
+    subset = dataclasses.replace(subset, **{f"derived_{stage}": True})
+    _put_finished(subset, None)
+    assert "municipal keys of 1 January 2022" in _refusal(subset, from_stage=stage)
+    _put_keys(cfg)
+    path = _put_births(cfg, "100m", two_level=False)
+    assert str(path) in _refusal(subset, from_stage=stage)
 
 
 def test_unreadable_output_is_named(tmp_path):
