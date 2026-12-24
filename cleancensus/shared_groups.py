@@ -156,7 +156,9 @@ def _take_over(spec: TopicSpec, rows: pd.DataFrame, fitted: pd.DataFrame) -> tup
         over = excess > np.maximum(_ATOL, _RTOL * total)
         if over.any():
             log.warning(f"{LIVING}: {int(over.sum()):,} of {len(rows):,} rows have more one-person households than "
-                        f"households ({excess[over].sum():,.1f} too many), their other classes are 0")
+                        f"households ({excess[over].sum():,.1f} too many), they are limited to the households of the "
+                        f"row and the other classes are 0")
+            values[over, 0] = total[over]
         return values, np.maximum(-excess, 0.0)
 
     living = number_matrix(fitted, _classes(LIVING, _level(spec)))
@@ -277,12 +279,17 @@ def impute_orphans(df: pd.DataFrame, *, specs: Sequence[TopicSpec], two_level: b
 def is_shared(path, level: str) -> bool | None:
     """Whether household size and living arrangement of a file have the same one-person households in every row.
 
+    A row may have fewer in the living arrangement if it has no other household there: ``_take_over`` limits them.
     None: one of the two columns is missing, or no row has a one-person household in either table.
     """
-    columns = [_classes(topic, level)[0] for topic in (SIZE, LIVING)]
-    if set(columns) - set(pq.read_schema(path).names):
+    columns, present = [_classes(topic, level)[0] for topic in (SIZE, LIVING)], set(pq.read_schema(path).names)
+    if set(columns) - present:
         return None
     size, living = number_matrix(pd.read_parquet(path, columns=columns), columns).T
     if not ((size > 0) | (living > 0)).any():
         return None
-    return bool((np.abs(size - living) <= _ATOL).all())
+    off = np.abs(size - living) > _ATOL
+    others = _classes(LIVING, level)[1:]
+    if not off.any() or (living > size)[off].any() or set(others) - present:
+        return not off.any()
+    return bool((number_matrix(pd.read_parquet(path, columns=others), others)[off] <= _ATOL).all())

@@ -224,7 +224,7 @@ def _share(values: np.ndarray, weights: np.ndarray, mask: np.ndarray) -> float:
 def wrong_class(official: np.ndarray, cells: np.ndarray, size: np.ndarray) -> dict:
     """Share in the wrong class: half the sum of |classes of the cells scaled to the table total - classes of the table|
     over the municipalities, divided by the sum of the table.
-    Municipalities without a total on either side are left out."""
+    A class without a number in the table counts as 0. Municipalities without a total on either side are left out."""
     official = np.nan_to_num(official)
     total_o, total_c = official.sum(1), cells.sum(1)
     ok = (total_o > 0) & (total_c > 0)
@@ -239,6 +239,15 @@ def wrong_class(official: np.ndarray, cells: np.ndarray, size: np.ndarray) -> di
         row["total_diff_pct"] = 100 * float(np.abs(total_o - total_c)[ok].sum() / total_o.sum())
     row["sum_file"], row["sum_official"] = float(total_c.sum()), float(total_o.sum())
     return row
+
+
+def _gap_text(official: np.ndarray) -> str:
+    """How many municipalities have a class without a number in the table, and how much of the table they hold."""
+    gap = np.isnan(official).any(1)
+    total = np.nansum(official)
+    share = 100 * np.nansum(official[gap]) / total if total else 0.0
+    return (f"{int(gap.sum()):,} of {len(gap):,} municipalities have a class without a number in the table, which "
+            f"counts as 0 ({share:.1f} % of the table total)")
 
 
 def absolute_deviation(official: np.ndarray, file: np.ndarray, size: np.ndarray) -> dict:
@@ -275,6 +284,7 @@ def compare_file(path: Path, tables: pd.DataFrame, topics: Sequence[Topic], priv
             result.notes.append(f"skipped {topic.name}: {path.name} lacks column(s) {', '.join(missing[:4])}{more}")
             continue
         official = tab[[f"{topic.sheet}|{c}" for c in topic.table_columns]].to_numpy(float)
+        result.notes.append(f"{topic.name}: {_gap_text(official)}")
         counted = np.column_stack([matched[list(group)].sum(axis=1).to_numpy(float) for group in topic.cell_columns])
         result.rows.append({"file": result.path, "topic": topic.name, "measure": "wrong_class",
                             **wrong_class(official, counted, size)})

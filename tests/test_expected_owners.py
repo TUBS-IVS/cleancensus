@@ -5,6 +5,8 @@ stand for. The subset leaves out square C, which lies in the middle of the file.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -283,6 +285,16 @@ def test_a_missing_column_is_named(tmp_path, mode, column):
     for part in (str(file), column, "[harmonize] expected_owners = false"):
         assert part in str(error.value)
     assert [path.read_bytes() for path in files] == unchanged
+
+
+def test_a_config_built_in_code_needs_the_dash_as_zero_too(tmp_path):
+    """load_config refuses the pair. Without the mask of the dashes, every dash would count as not listed."""
+    with pytest.raises(ValueError) as loaded:
+        _prepare(tmp_path / "file", harmonize="expected_owners = true\nowner_quote_dash_as_zero = false")
+    nothing_there = replace(_prepare(tmp_path / "code"), owner_quote_dash_as_zero=False, outputs_dir=tmp_path / "none")
+    with pytest.raises(ValueError) as built:
+        run_tenure(nothing_there)
+    assert str(built.value) == str(loaded.value) and "owner_quote_dash_as_zero = true" in str(built.value)
 
 
 def test_the_log_counts_every_line_of_the_rule_table(tmp_path, caplog):

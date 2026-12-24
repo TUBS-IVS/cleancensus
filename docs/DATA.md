@@ -399,12 +399,12 @@ For the number of households, the cases can be distinguished as far as the censu
 below 3 and leaves out the cells concerned, i.e. 554,938 cells with 3.0 million residents at 100 m. The column
 `hh_count_unpublished_100m-Gitter` marks these cells:
 
-- **Marked cell:** The mark refers to the published number. With `fill_hidden_cells`, the harmonized number (`_adj`) is the number of
-  households that is expected for the residents of the cell, up to 20 residents
+- **Marked cell:** The mark refers to the published number. With `fill_hidden_cells`, the harmonized number (`_adj`) up to 20
+  residents is the number of households that is expected for the residents of the cell, scaled to the square like every other number
   ([METHOD.md](METHOD.md#inhabited-cells-without-published-households)). Above 20 residents, the cell is probably a home, and the
-  number is 0, or an equal share of the square if no cell of the square has a published number. With `fill_hidden_cells = false`,
-  the number is mostly 0 and above 0 only in the second case. If a marked cell has many residents, it is more likely that nobody
-  lives in a private household, for example in institutions. The census does not state this. The column
+  number is 0, or an equal share of the square if no cell of the square has a published or an expected number. With
+  `fill_hidden_cells = false`, the number is mostly 0 and above 0 only in the second case. If a marked cell has many residents, it
+  is more likely that nobody lives in a private household, for example in institutions. The census does not state this. The column
   [`Pers_ausserhalb_HH_100m-Gitter`](#residents-outside-private-households-when-residents_outside_households--true) estimates these
   persons.
 - **Unmarked cell with 0 households:** The cell has no residents. The only exception are cells whose square has no published number,

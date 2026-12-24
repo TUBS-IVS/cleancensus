@@ -34,6 +34,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from cleancensus.atomic import replacing
+from cleancensus.config import check_expected_owners
 from cleancensus.expected_owners import RENTED, check_columns, expected_owners
 from cleancensus.harmonization import (
     TopicSpec, TrustBlend, BLEND_OWN, BLEND_STD, downscale_topics_parallel, impute_orphan_rows_100m,
@@ -296,6 +297,7 @@ def run_tenure(cfg) -> None:
       - National mode: streams cfg.out_100 -> .tmp.parquet, then replaces in place.
       - Subset mode:   reads/mutates/overwrites the _SUBSET.parquet frame.
     """
+    check_expected_owners(cfg.expected_owners, cfg.owner_quote_dash_as_zero)
     rented_col = [RENTED_100] * cfg.expected_owners
     if cfg.expected_owners:
         source_100 = cfg.resolved_path_100 if cfg.mode == "subset" else cfg.out_100

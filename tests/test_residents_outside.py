@@ -56,6 +56,17 @@ def test_result_is_float32_with_one_value_per_row():
     assert out.dtype == np.float32 and out.tolist() == [60, 0]
 
 
+def test_the_log_counts_the_missing_average_sizes_and_the_limited_residents(caplog):
+    """Missing average: 0 instead of a difference, among the cells with households and at least 10 residents."""
+    rows = [(100, 2.0, 20, 25), (30, 2.0, np.nan, 28), (100, 2.0, 20, None),    # 60 -> 25, 30 -> 28, 60
+            (30, 0, 5, None), (12, np.nan, 5, None),                             # no average size
+            (9, 0, 3, None), (30, 0, 0, None)]                                   # it would not be used
+    with caplog.at_level("INFO", logger="cleancensus"):
+        ro.residents_outside_households(_cells(rows))
+    assert "2 of 4 cells with households and at least 10 residents have no published average size" in caplog.text
+    assert "2 of 4 cells are limited to their adjusted residents, which takes away 37 residents" in caplog.text
+
+
 def test_missing_column_names_file_column_and_switch(tmp_path):
     with pytest.raises(ValueError, match=r"x\.parquet.*DurchschnHHGroesse.*residents_outside_households"):
         ro.check_columns([ro.RESIDENTS], "x.parquet")

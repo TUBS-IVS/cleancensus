@@ -117,6 +117,21 @@ def test_wrong_class_by_hand_and_size_classes(tables, cells):
     assert (row["sum_file"], row["sum_official"]) == (60.0, 120.0)
 
 
+def test_municipalities_with_a_class_without_a_number_are_counted(tmp_path, cells):
+    # A has "/" in three classes, B a number in every class: 1 of 2 municipalities with 20 of 120 households.
+    # D has gaps, too, but is not in the cell file.
+    tables = make_tables(tmp_path / "tables", {**TABLE, B: [30, 30, 10, 10, 10, 10]}, RESIDENTS)
+    families = make_cells(tmp_path / "families.parquet", CELLS, families=True)
+    for path in (cells, families):
+        (result,) = cm.run(path, tables)
+        found = [n for n in result.notes if "class without a number" in n]
+        assert found[0] == ("household size: 1 of 2 municipalities have a class without a number in the table, which "
+                            "counts as 0 (16.7 % of the table total)")
+        assert household_row(result)["municipalities"] == 2      # still scored
+    # The families have a number everywhere.
+    assert len(found) == 2 and found[1].startswith("family type: 0 of 2 municipalities")
+
+
 def test_the_four_size_classes_split_at_their_edges():
     # Municipality i has half the table in the wrong class: e_i = .1 ... .6 (official 10 / 0, cells 10 (1 - e) / 10 e).
     sizes = np.array([499, 500, 1999, 2000, 9999, 10000])

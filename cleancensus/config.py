@@ -267,6 +267,13 @@ def _check_keys(raw: dict) -> None:
                                  f"got {value!r}")
 
 
+def check_expected_owners(expected_owners: bool, owner_quote_dash_as_zero: bool) -> None:
+    """Refuse the expected owners without the reading of the dash. For ``load_config`` and a Config built in code."""
+    if expected_owners and not owner_quote_dash_as_zero:
+        raise ValueError("[harmonize] expected_owners = true needs owner_quote_dash_as_zero = true: the expected "
+                         "number of owners reads a dash in the owner quote as zero owners")
+
+
 def _resolve_stages(stages_cfg: dict) -> dict:
     # default: only the additional-topics harmonization runs (today's behavior); the
     # raw->prepared stages are off until explicitly enabled (they consume raw CSVs).
@@ -351,9 +358,7 @@ def load_config(path: str | Path) -> Config:
 
     owner_quote_dash_as_zero = bool(harmonize.get("owner_quote_dash_as_zero", True))
     expected_owners = bool(harmonize.get("expected_owners", owner_quote_dash_as_zero))
-    if expected_owners and not owner_quote_dash_as_zero:
-        raise ValueError("[harmonize] expected_owners = true needs owner_quote_dash_as_zero = true: the expected "
-                         "number of owners reads a dash in the owner quote as zero owners")
+    check_expected_owners(expected_owners, owner_quote_dash_as_zero)
 
     mode = scope.get("mode", "national")
     if mode not in ("national", "subset"):

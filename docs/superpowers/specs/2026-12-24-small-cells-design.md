@@ -204,9 +204,11 @@ Schalter `shared_household_groups`, auf 1 km und 100 m gleich:
 4. **Lebensform:** Einpersonenhaushalte aus der Haushaltsgröße übernehmen, die anderen sechs Klassen in den verbleibenden Haushalten anpassen.
 5. **Familientyp:** Einpersonenhaushalte, Alleinerziehende und Übrige aus der Lebensform übernehmen, nur die Paare in „ohne Kind" und „mit Kind" teilen.
 
+Die Schritte 1 und 2 gelten auf allen drei Ebenen, also auch für die 10-km-Quadrate, deren Werte die Randsummen der Anpassung auf 1 km sind.
+
 In Schritt 4 und 5 bestimmt die nächstgröbere Ebene nur die Anteile. Ihre Randsummen werden immer genau auf die Summe der Zellen skaliert, damit in jeder Zeile die
 Klassen die Summe ergeben. Hat ein Quadrat keine dieser Klassen, seine Zellen aber solche Haushalte, gelten die Anteile für Deutschland, und das Protokoll nennt die Zahl
-der Quadrate: Lebensform 69,3 / 0,1 / 12,7 / 10,5 / 2,5 / 4,9 % ohne Einpersonenhaushalte, Paare 54,2 % ohne und 45,8 % mit Kind. Dieselben Übernahmen gelten für Zeilen
+der Quadrate: Lebensform 69,27 / 0,11 / 12,71 / 10,53 / 2,51 / 4,87 % ohne Einpersonenhaushalte, Paare 54,2 % ohne und 45,8 % mit Kind. Dieselben Übernahmen gelten für Zeilen
 ohne Quadrat.
 
 Fehler der eigenen Werte je Quadrat, ohne jede Anpassung:
@@ -334,7 +336,7 @@ Die erste Deutschlanddatei mit allen vier Regeln hat zwei der neun Grenzen verfe
 - **Grenze 5, Gemeindetabellen:** Lebensform und Familientyp waren um 1,0 und 1,8 % schlechter als vorher, das Mittel über alle Tabellen damit auch. Ursache: Die
   Einpersonenhaushalte kamen allein aus der Haushaltsgröße. In beiden Tabellen fehlen verschiedene kleine Werte, und den Unterschied nahmen fast ganz die Paare auf. Seitdem
   gilt Schritt 2 in Teil 3a. Haushalte in der falschen Klasse (Größe / Lebensform / Familientyp, in %): vorher 0,288 / 0,295 / 0,249, erste Fassung 0,287 / 0,298 / 0,254,
-  mit Schritt 2 0,285 / 0,288 / 0,244. Die Lebensform allein bestimmen zu lassen, verschlechtert die Haushaltsgröße (0,292). Der gewichtete Ausgleich aller Werte einer Zeile
+  mit Schritt 2 0,285 / 0,288 / 0,244. Die Lebensform allein bestimmen zu lassen (0,292 / 0,286 / 0,244), verschlechtert die Haushaltsgröße. Der gewichtete Ausgleich aller Werte einer Zeile
   bringt weniger (0,289 / 0,291 / 0,248).
 - **Grenze 9, Eigentümer hinter einem Strich ohne vermietete Wohnungen:** Die Zellen lagen 13,5 % über der Regel. Zwei Ursachen:
   - Rundung der Regel: Bei genau drei Haushalten sind es gemessen 0,94 ± 0,02 Eigentümer, die Regel gab 1,2. Seitdem gibt sie 1.

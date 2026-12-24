@@ -46,7 +46,13 @@ def residents_outside_households(df: pd.DataFrame) -> np.ndarray:
     with_households = np.where((people >= MIN_RESIDENTS) & (average > 0) & (gap >= MIN_GAP), gap, 0.0)
     without = np.where(people > ALL_OUTSIDE_ABOVE, people,
                        np.where(people > NOBODY_OUTSIDE_UP_TO, people - IN_HOUSEHOLDS_BETWEEN, 0.0))
-    value = np.minimum(np.where(households > 0, with_households, without), adjusted).astype(np.float32)
+    outside = np.where(households > 0, with_households, without)
+    value = np.minimum(outside, adjusted).astype(np.float32)
+    asked, limited = (households > 0) & (people >= MIN_RESIDENTS), outside > adjusted
+    log.info(f"{int((asked & (average <= 0)).sum()):,} of {int(asked.sum()):,} cells with households and at least "
+             f"{MIN_RESIDENTS} residents have no published average size and count as 0 residents outside")
+    log.info(f"{int(limited.sum()):,} of {int((outside > 0).sum()):,} cells are limited to their adjusted residents, "
+             f"which takes away {float((outside - adjusted)[limited].sum()):,.0f} residents")
     log.info(f"{int((value > 0).sum()):,} cells with {float(value.sum(dtype=np.float64)):,.0f} residents "
              f"outside private households")
     return value

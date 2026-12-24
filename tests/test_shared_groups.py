@@ -232,13 +232,34 @@ def test_degenerate_squares():
     assert np.isfinite(result).all()
 
 
-def test_more_singles_than_households_leave_nothing_to_share(caplog):
+def _more_singles_than_households():
+    """The tables disagree: 7 one-person households by size in cell 4, 5 households in the two others."""
     parents, cells = _parents(), _cells()
-    cells.loc[4, LIVING.child_row_total_col] = 5.0      # 7 one-person households
+    cells.loc[4, [LIVING.child_row_total_col, FAMILY.child_row_total_col]] = 5.0
+    return parents, cells
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32"])
+def test_more_singles_than_households_are_limited_in_both_tables(caplog, dtype):
+    parents, cells = _more_singles_than_households()
+    usual = _with_living(_parents(), _cells(), dtype)
     with caplog.at_level("WARNING", logger="cleancensus"):
-        result = _fit(parents, cells, [SIZE, LIVING])["Lebensform"]
-    np.testing.assert_allclose(result.iloc[4], [7, 0, 0, 0, 0, 0, 0], atol=1e-9)
-    assert any("1 of 11 rows" in r.getMessage() and "2.0" in r.getMessage() for r in caplog.records)
+        cells = _with_living(parents, cells, dtype)
+    np.testing.assert_allclose(cells.loc[4, LIVING.child_cat_cols].astype(float), [5, 0, 0, 0, 0, 0, 0], atol=1e-9)
+    (line,) = [r.getMessage() for r in caplog.records if "one-person" in r.getMessage()]
+    assert "1 of 11 rows" in line and "2.0 too many" in line and "limited to the households of the row" in line
+    others = cells.index != 4
+    assert_bitwise_equal(cells.loc[others, LIVING.child_cat_cols], usual.loc[others, LIVING.child_cat_cols])
+    family = _fit(parents, cells, [FAMILY])["HH_Familientyp"]
+    np.testing.assert_allclose(family.iloc[4], [5, 0, 0, 0, 0], atol=1e-9)
+
+
+def test_singles_within_the_tolerance_keep_their_value():
+    parents, cells = _parents(), _cells()
+    cells.loc[4, LIVING.child_row_total_col] -= 0.0009
+    result = _fit(parents, cells, [SIZE, LIVING])
+    assert result["Lebensform"].iloc[4, 0] == result["Haushaltsgroesse"].iloc[4, 0]
+    assert result["Lebensform"].iloc[4, 0] > cells.loc[4, LIVING.child_row_total_col]
 
 
 def test_living_arrangement_needs_the_household_sizes():
@@ -405,6 +426,19 @@ def test_is_shared(tmp_path):
     assert is_shared(path, "100m") is False
     cells.drop(columns=column).to_parquet(path)
     assert is_shared(path, "100m") is None
+
+
+def test_limited_singles_are_still_shared(tmp_path):
+    """The next run has to accept the file: computing it again would give the same numbers."""
+    path = tmp_path / "cells.parquet"
+    cells = _with_living(*_more_singles_than_households(), "float32")
+    cells.to_parquet(path)
+    assert is_shared(path, "100m") is True
+    cells.drop(columns=LIVING.child_cat_cols[1]).to_parquet(path)
+    assert is_shared(path, "100m") is False
+    cells.loc[4, LIVING.child_cat_cols[1]] = 1.0
+    cells.to_parquet(path)
+    assert is_shared(path, "100m") is False
 
 
 def test_is_shared_is_none_where_no_row_has_a_one_person_household(tmp_path):

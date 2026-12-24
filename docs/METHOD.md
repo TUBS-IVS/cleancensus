@@ -305,6 +305,10 @@ The following numbers hold after the scaling to the squares, before the fit of t
 | Error per square, households, before the rule → with the rule | 36.6 → 20.0 | 36.0 → 17.2 |
 | Households in the filled cells, per class of residents, share of the table | 98.5 to 101.5 % | 98.2 to 101.8 % |
 | Cells with 3 published households, before the rule → with the rule (measured 2.72) | 3.34 → 2.95 | 3.60 → 3.20 |
+| Filled cells with more than twice the households of the table (largest factor) | TODO(build) | TODO(build) |
+
+A square in which no cell has a published number passes its whole total to its filled cells. The households of cells that the census
+does not list at all end up there as well, so that a filled cell can hold several times the households of the table.
 
 The filled dwellings reach 98 to 102 % of their table and the filled buildings 102 to 110 %. In cells with households but without
 a building count, buildings are still missing, and their share is spread over all other cells of the square.
@@ -394,16 +398,22 @@ tables. The rule applies to the tables that are part of the run: the living arra
    keeps its values. With denoising, the values of the noise model replace them at 100 m.
 3. **Household size** is then fitted as before.
 4. **Living arrangement:** the one-person households are taken from the household size, and the other six classes are fitted to the
-   remaining households. If a row has more one-person households than households, its other classes are 0, and the log names these
-   rows.
+   remaining households. A row can have more one-person households by size than households in the living arrangement, but only in
+   prepared input files whose household tables have different totals. The one-person households are then limited to the total of
+   the row, so that the row adds up, and its other classes are 0. The family type takes over the limited number. The log gives the
+   number of these rows.
 5. **Family type:** the one-person households, the single parents and the others are taken from the living arrangement. Only the
    couples are divided into couples without and with children.
 
+Steps 1 and 2 are applied at all three levels, i.e. also to the 10 km squares, whose values are the margins of the fit at 1 km.
+Steps 3 to 5 are the fits at 1 km and at 100 m.
+
 In steps 4 and 5, the square (the next coarser level) only determines the shares. Its margins are always scaled to the sum of its
 cells, so that the classes of every row add up to its total. If a square has none of the classes although its cells have such
-households, the shares for Germany apply, and the log names the number of squares. For the living arrangement, they are 69.3 / 0.1 /
-12.7 / 10.5 / 2.5 / 4.9 % without the one-person households. For the family type, couples are 54.2 % without and 45.8 % with
-children. Cells without a square take over the groups in the same way ([section 4](#4-orphan-imputation-impute_orphan_rows_100m)).
+households, the shares for Germany apply, and the log names the number of squares. For the living arrangement, they are 69.27 /
+0.11 / 12.71 / 10.53 / 2.51 / 4.87 % without the one-person households. For the family type, couples are 54.2 % without and 45.8 %
+with children. Cells without a square take over the groups in the same way
+([section 4](#4-orphan-imputation-impute_orphan_rows_100m)).
 
 The own values of the groups, before any fit, miss their square by the following error per square
 ([definition](#measuring-the-constants-again)):
@@ -581,7 +591,9 @@ fits counts. The owners of a row are always between 0 and `n`.
   [cells without published households](#inhabited-cells-without-published-households).
 - **Homes:** The share from the table applies to the harmonized households of the cell. A cell with more households than dwellings
   keeps its [former treatment](#households-beyond-the-rooms-table): `n` is then the published dwellings, and the households beyond
-  them are renters.
+  them are renters. If such a cell has no published number of dwellings either (13 cells), it counts as a cell without published
+  households (0.84). For a 1 km square with such cells, `n` is not a published number but the harmonized households of the square
+  within the dwellings.
 - **Squares:** A square without a number still contains at least the owners that its cells publish (rate times households, without
   supplements).
 - **Weight:** The expected owners count with the weight 0.999 in every row. Before, the fit pulled small cells toward the rate of
@@ -1079,6 +1091,12 @@ is the sum over all municipalities of `T · ½ · Σ |p_c − p_o|`, divided by 
 municipalities and for four size classes by the residents of the municipality: below 500, 500 to 2,000, 2,000 to 10,000 and above
 10,000. A municipality that is in only one of the two sources is counted and named, not scored. A table or column that is
 missing is named and skipped.
+
+The tables do not give every class for every municipality. A class without a number counts as 0, and the municipality is still
+scored. This concerns 8,139 of the 10,786 municipalities for the living arrangement and 9,519 for the energy source, so that leaving
+them out would leave out most of the table. In small municipalities, a part of the share in the wrong class is therefore only the
+missing number, and its level is too high. The missing numbers are the same for every cell file, so that the comparison of two
+files is not affected. For each table, the log gives the number of these municipalities and their share in the total of the table.
 
 With `--persons` (table 1000A-2081), the tool also compares the persons outside private households
 ([section 8](#residents-outside-private-households)). The official number is the residents of the municipality minus the persons in
