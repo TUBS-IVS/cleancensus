@@ -211,8 +211,9 @@ the 16 stages of Figure 4.
 </p>
 
 This version corrects several errors of earlier files. For the three values in the upper part of Figure 7, a published value is
-available for comparison. The owner share stays 0.6 points below it on purpose, since a published rate of 100 % also occurs in cells
-with a rented dwelling. The three errors in the lower part were determined separately. For buildings and dwellings, the publication
+available for comparison. The published owner share is the mean of the published rates, weighted with the households of the file. It is
+52.5 % for the current file and was 52.9 % for the former one. The current share stays 0.6 points below it on purpose, since a
+published rate of 100 % also occurs in cells with a rented dwelling. The three errors in the lower part were determined separately. For buildings and dwellings, the publication
 was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to it. The number
 of children was compared with the official table of the municipalities in Lower Saxony.
 

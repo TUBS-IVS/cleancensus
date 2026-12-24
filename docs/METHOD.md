@@ -231,6 +231,12 @@ a published number of buildings, and these numbers stay. Where a total is missin
 levels, without exception). The total of every table is exactly the sum of its classes, since sizes and profiles are scaled to
 the total of the row.
 
+**Cells with published families.** 70,449 of the cells concerned have a published number of families, which stays as well. It is
+always above the expected households, by 95,460 in total, since a published count is at least 3 and the table ends at 2.7
+households. Families and households therefore contradict each other in these cells, and a synthesis cannot meet both. As a group
+of their own, they hold more households (2.21 instead of 1.16 at 3 residents, 2.50 instead of 1.91 at 7 to 8), i.e. about 35,000 in
+total. The table does not separate them, since a separate table did not lower the error of squares that were left out of the fit.
+
 **Household sizes.** The measured sizes add up to more households than the total (1.29 instead of 1.16 at 3 residents). They are
 therefore shifted so that the households and the persons in private households both fit. Every size is multiplied by
 `exp(θ · persons)`, with one θ per class of residents and 6.4 persons in the class "6 and more". The persons in private households

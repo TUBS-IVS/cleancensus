@@ -367,7 +367,7 @@ Ganz Deutschland mit vier zusätzlichen Themen, gerechnet am 24.12.2026. Vorher 
 - **Eigentümer hinter einem Strich:** In den 392.754 Strichzellen mit Haushaltszahl stehen 276.643 Eigentümer, vorher 225.979
   (mit Rauschkorrektur 268.143). Die Quadratsummen ergeben rund 228.000. Der Überschuss ist die verfehlte Zeile zu Grenze 9, die Ursachen stehen im Abschnitt davor.
 - **Zellen mit veröffentlichter Quote:** 51,9 % Eigentümer, veröffentlicht 52,5 %. Vor der [Regel für den Strich](2026-12-23-owner-quote-dash-design.md) waren es
-  49,7 %. Der Abstand ist gewollt: Eine Quote von 100 % kommt auch in Zellen mit einem vermieteten Haushalt vor.
+  49,7 % bei veröffentlicht 52,9 %. Der veröffentlichte Wert ist mit den Haushalten der jeweiligen Datei gewichtet, mit den veröffentlichten Haushalten sind es 52,6 %. Der Abstand ist gewollt: Eine Quote von 100 % kommt auch in Zellen mit einem vermieteten Haushalt vor.
 - **Leere Wohnungen:** 1,813 Mio., veröffentlicht 1,813 Mio.
 - **Mehr Haushalte als Einwohner** (um mehr als 0,5): 29.322 bewohnte Zellen, vorher 58.642. Haushalte in leeren Zellen: 74.234, vorher 87.185.
 
