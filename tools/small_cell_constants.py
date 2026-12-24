@@ -457,7 +457,8 @@ def owner_rule() -> dict[str, float]:
 
     "neither" has none: the rule does not treat rows without households and residents."""
     rule_values = {
-        f"dash, no rented dwelling: share of min(n, {rule.DASH_MOST:g})": rule.DASH_SHARE,
+        "dash, none rented, 3 households": rule.DASH_THREE,
+        f"dash, none rented, 4+: share of min(n, {rule.DASH_MOST:g})": rule.DASH_SHARE,
         "dash, some rented": rule.DASH_SOME_RENTED,
         "dash, nearly all rented": 0.0,
         f"dash {int(rule.FEW)}+": 0.0,
@@ -491,7 +492,9 @@ def owner_groups(cells: pd.DataFrame, expected_households: Mapping[tuple[int, in
     for (low, high), value in expected_households.items():
         expected += value * (hidden & (p >= low) & (p <= high))
     groups = {
-        f"dash, no rented dwelling: share of min(n, {rule.DASH_MOST:g})": lone * np.minimum(n, rule.DASH_MOST),
+        "dash, none rented, 3 households": (lone & (n < 4)) * 1.0,
+        f"dash, none rented, 4+: share of min(n, {rule.DASH_MOST:g})":
+            (lone & (n >= 4)) * np.minimum(n, rule.DASH_MOST),
         "dash, some rented": some * 1.0,
         "dash, nearly all rented": nearly * 1.0,
         f"dash {int(rule.FEW)}+": (dash & ~small) * 1.0,

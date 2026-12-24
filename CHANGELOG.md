@@ -183,7 +183,8 @@ reasons and numbers: [docs/METHOD.md](docs/METHOD.md#rules-for-small-cells-and-h
 - **Residents outside private households** (`residents_outside_households`): the new column `Pers_ausserhalb_HH_100m-Gitter` at
   100 m estimates them per cell. Germany: `TODO(build)` residents in `TODO(build)` cells.
 - **Shared household groups** (`shared_household_groups`): household size, living arrangement and family type show the same
-  one-person households, couples, single parents and other households in every row. `TODO(build)`: result of the four consistency
+  one-person households, couples, single parents and other households in every row. Household size and living arrangement
+  decide about the one-person households together, with the mean of their shares. `TODO(build)`: result of the four consistency
   rules at 1 km and 100 m.
 - **Expected owners** (`expected_owners`): every square and cell receives the owners that are expected for its kind of row. It
   needs `owner_quote_dash_as_zero` and is `false` if that switch is `false` and `expected_owners` is not set. Germany:

@@ -109,7 +109,7 @@ def test_columns_and_their_checks():
     assert living_columns("100m") == [*LIVING.child_cat_cols, LIVING.child_row_total_col]
     read = {level: [*complete(_raw(level, (NO_SIZE, NO_LIVING, NO_FAMILY)), level).columns, *family_columns(level)]
             for level in ("10km", "1km", "100m")}
-    assert all(len(columns) == 13 for columns in read.values())
+    assert all(len(columns) == 18 for columns in read.values())
     for check, columns, level in (*((check_family_columns, columns, level) for level, columns in read.items()),
                                   (check_living_columns, living_columns("1km"), "1km")):
         check([*columns, "other"], level, "cells.parquet")
@@ -145,8 +145,8 @@ def test_complete_takes_published_numbers_from_any_table(level):
     result = complete(df, level)
     assert_bitwise_equal(df, before)
     living = df.columns[6:13].tolist()
-    assert list(result.columns) == [df.columns[0], *living] and result.index.equals(df.index)
-    np.testing.assert_array_equal(result[df.columns[0]], [5, 4, 6, 0])
+    assert list(result.columns) == [*df.columns[:6], *living] and result.index.equals(df.index)
+    np.testing.assert_array_equal(result.iloc[:, :6], [[5, 1, 0, 0, 0, 0], [4] + [0] * 5, [6] + [0] * 5, [0] * 6])
     np.testing.assert_array_equal(result[living[0]], [5, 4, 6, 0])
     np.testing.assert_array_equal(result[living[6]], [0, 3, 7, 0])
     assert (result[living[1:6]] == 0).all(axis=None)
@@ -158,7 +158,7 @@ def test_complete_couples_and_single_parents():
               (NO_SIZE, (0, 6, 0, 4, 3, 1, 0), NO_FAMILY),           # living arrangement only: unchanged
               (NO_SIZE, NO_LIVING, (0, 10, 0, 5, 0)))                # family type only: shares for Germany
     df.index = [7, 7, 3]                                             # labels do not matter
-    result = complete(df, "100m").iloc[:, 1:].to_numpy()
+    result = complete(df, "100m").iloc[:, 6:].to_numpy()
     np.testing.assert_allclose(result[0], [0, 7.2, 0, 4.8, 3.75, 1.25, 0])
     np.testing.assert_array_equal(result[1], [0, 6, 0, 4, 3, 1, 0])
     np.testing.assert_allclose(result[2], [0, 8.44, 0.01, 1.55, 4.04, 0.96, 0])
@@ -166,7 +166,21 @@ def test_complete_couples_and_single_parents():
 
 def test_complete_counts_missing_values_as_zero():
     df = _raw("1km", ((np.nan,) * 6, (np.nan, 3, np.nan, np.nan, np.nan, 3, np.nan), (4, np.nan, 5, np.nan, 3)))
-    np.testing.assert_allclose(complete(df, "1km").iloc[0], [4, 4, 4, 0, 0, 0, 3, 3])
+    np.testing.assert_allclose(complete(df, "1km").iloc[0], [4, 0, 0, 0, 0, 0, 4, 4, 0, 0, 0, 3, 3])
+
+
+@pytest.mark.parametrize("level", ["10km", "1km", "100m"])
+def test_complete_gives_the_sizes_the_mean_share_of_one_person_households(level):
+    df = _raw(level,
+              ((8, 6, 2, 0, 0, 0), (8, 12, 0, 0, 0, 3, 1), NO_FAMILY),        # 8 of 16 and 8 of 24: 5/12
+              ((0, 6, 2, 0, 0, 0), (8, 0, 0, 0, 0, 0, 0), (0, 0, 16, 0, 0)),  # the same from the other tables
+              ((8, 0, 0, 0, 0, 0), (8, 12, 0, 0, 0, 3, 1), NO_FAMILY),        # no larger household
+              ((8, 6, 2, 0, 0, 0), (8, 0, 0, 0, 0, 0, 0), NO_FAMILY),         # nothing else in the living arrangement
+              ((0, 6, 2, 0, 0, 0), (0, 12, 0, 0, 0, 3, 1), NO_FAMILY))        # no one-person household
+    result = complete(df, level)
+    np.testing.assert_allclose(result.iloc[:2, :6], [[20 / 3, 7, 7 / 3, 0, 0, 0]] * 2)
+    np.testing.assert_array_equal(result.iloc[2:, :6], df.iloc[2:, :6])
+    np.testing.assert_array_equal(result.iloc[[0, 2, 3, 4], 6:], df.iloc[[0, 2, 3, 4], 6:13])
 
 
 # --- living arrangement ------------------------------------------------------------------

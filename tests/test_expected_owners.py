@@ -29,7 +29,8 @@ NO = np.nan
 # --- the rule table ----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("quote, dash, households, rented, owners", [
-    (NO, True, 3, 0, 1.2), (NO, True, 20, 0, 3.2), (NO, True, 30, 0, 0), (NO, True, 5, 3, 1.5), (NO, True, 5, 4, 0),
+    (NO, True, 3, 0, 1), (NO, True, 4, 0, 1.6), (NO, True, 20, 0, 3.2), (NO, True, 30, 0, 0),
+    (NO, True, 5, 3, 1.5), (NO, True, 5, 4, 0),
     (100, False, 3, 0, 2.8), (100, False, 6, 0, 5.6), (100, False, 7, 0, 6.2), (100, False, 30, 0, 30),
     (50, False, 10, 0, 6), (95, False, 10, 0, 10), (50, False, 10, 5, 5), (50, False, 30, 0, 15),
     (NO, False, 8, 0, 4),
@@ -39,7 +40,7 @@ NO = np.nan
     (99.995, False, 10, 4, 9.2), (99.99, False, 10, 4, 9.999),
     # Households within the rooms table are fractional: the classes are intervals.
     (100, False, 4.9, 0, 4.7), (100, False, 5, 0, 4.6), (100, False, 6.9, 0, 6.5), (100, False, 29.9, 0, 29.1),
-    (50, False, 29.9, 0, 15.95), (NO, True, 29.9, 0, 3.2), (NO, True, 5.5, 4, 1.5),
+    (50, False, 29.9, 0, 15.95), (NO, True, 3.9, 0, 1), (NO, True, 29.9, 0, 3.2), (NO, True, 5.5, 4, 1.5),
 ])
 def test_the_rule_table(quote, dash, households, rented, owners):
     share = owner_share(np.array([quote]), np.array([dash]), np.array([households]), np.array([rented]))

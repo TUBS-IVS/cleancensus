@@ -19,7 +19,8 @@ RENTED = "Wohngebaeude_Anzahl_Wohnungen"  # rented dwellings: the census counts 
 # All constants: docs/METHOD.md, "Expected owners".
 FEW = 30.0                  # below this many households a row gets supplements
 NO_COUNT_SHARE = 0.84       # no published number of households
-DASH_SHARE, DASH_MOST = 0.4, 8.0    # dash, none rented: this share of the households, of at most eight
+DASH_THREE = 1.0            # dash, none rented, three households: owners
+DASH_SHARE, DASH_MOST = 0.4, 8.0    # dash, none rented, from four households: this share of them, of at most eight
 DASH_SOME_RENTED = 1.5      # dash, some rented: owners
 FULL_QUOTE = 99.995         # percent; from here on a quote is 100 %
 HIDDEN_RENTERS = ((5.0, 0.2), (7.0, 0.4), (FEW, 0.8))  # 100 %: renters below this many households
@@ -39,10 +40,11 @@ def _kinds(quote, dash, households, rented) -> tuple[tuple[str, ...], np.ndarray
     dash = np.asarray(dash, dtype=bool)
     n = np.maximum(published, 3.0)  # the smallest number that the census publishes
     few, none_rented = n < FEW, r <= 0
+    lone = np.where(n < 4, DASH_THREE, DASH_SHARE * np.minimum(n, DASH_MOST))
     renters = np.select([n < below for below, _ in HIDDEN_RENTERS], [hidden for _, hidden in HIDDEN_RENTERS], 0.0)
     rows = [
         ("no published number of households", published <= 0, NO_COUNT_SHARE),
-        ("dash, few households, none rented", dash & few & none_rented, DASH_SHARE * np.minimum(n, DASH_MOST) / n),
+        ("dash, few households, none rented", dash & few & none_rented, lone / n),
         ("dash, few households, some rented", dash & few & (r < n - 1), DASH_SOME_RENTED / n),
         ("any other dash", dash, 0.0),
         ("100 %", q >= FULL_QUOTE, 1.0 - renters / n),

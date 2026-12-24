@@ -388,14 +388,18 @@ tables. The rule applies to the tables that are part of the run: the living arra
    into three and the single parents into two classes. Its own classes are scaled to the completed value. If it has none, the
    shares for Germany divide the value (regional table of the households): couples 84.4 / 0.1 / 15.5 % (married, registered, unmarried),
    single parents 80.8 / 19.2 % (mothers, fathers). A run for one region therefore computes the same values as a run for Germany.
-2. **Household size** is fitted as before.
-3. **Living arrangement:** the one-person households are taken from the household size, and the other six classes are fitted to the
+2. **One-person households of the household size**, also before the fit. They receive the mean of two shares: their share in the sum
+   of the household sizes and their share in the sum of the completed living arrangement. The sum of the household sizes stays, and
+   the larger households are scaled to it. A row in which one of the two tables has no one-person households, or nothing else,
+   keeps its values. With denoising, the values of the noise model replace them at 100 m.
+3. **Household size** is then fitted as before.
+4. **Living arrangement:** the one-person households are taken from the household size, and the other six classes are fitted to the
    remaining households. If a row has more one-person households than households, its other classes are 0, and the log names these
    rows.
-4. **Family type:** the one-person households, the single parents and the others are taken from the living arrangement. Only the
+5. **Family type:** the one-person households, the single parents and the others are taken from the living arrangement. Only the
    couples are divided into couples without and with children.
 
-In steps 3 and 4, the square (the next coarser level) only determines the shares. Its margins are always scaled to the sum of its
+In steps 4 and 5, the square (the next coarser level) only determines the shares. Its margins are always scaled to the sum of its
 cells, so that the classes of every row add up to its total. If a square has none of the classes although its cells have such
 households, the shares for Germany apply, and the log names the number of squares. For the living arrangement, they are 69.3 / 0.1 /
 12.7 / 10.5 / 2.5 / 4.9 % without the one-person households. For the family type, couples are 54.2 % without and 45.8 % with
@@ -411,8 +415,21 @@ The own values of the groups, before any fit, miss their square by the following
 | Single parents | | 20.2 | 18.2 | **15.0** |
 | Others | | 5.06 | 5.09 | **4.99** |
 
-For the couples, the larger of the two values instead of the mean is worse (122.9). Three ways to share the groups were
-compared:
+For the couples, the larger of the two values instead of the mean is worse (122.9).
+
+Step 2 exists because the household size fixes the one-person households of all three tables. The two tables lack different small
+values, so that their shares of one-person households differ. If the household size alone decides, the couples of the living
+arrangement take up nearly the whole difference. The comparison with the [municipal tables](#comparison-with-the-municipal-tables)
+shows this (households in the wrong class in %):
+
+| One-person households before the fit | Household size | Living arrangement | Family type |
+|---|---:|---:|---:|
+| Former fit, every table on its own | 0.288 | 0.295 | 0.249 |
+| From the household size | 0.287 | 0.298 | 0.254 |
+| From the living arrangement (only the squares computed) | 0.292 | 0.286 | 0.244 |
+| **Mean of both shares (chosen)** | TODO(build) | TODO(build) | TODO(build) |
+
+Three ways to share the groups were compared:
 
 | Approach | For | Against |
 |---|---|---|
@@ -550,7 +567,7 @@ fits counts. The owners of a row are always between 0 and `n`.
 | Kind of row | Owners |
 |---|---|
 | No published households (with a quote or with a dash) | 0.84 × the households of the row |
-| Dash, `n` < 30, no rented dwelling | 0.4 · min(`n`, 8) |
+| Dash, `n` < 30, no rented dwelling | 1 (3 households), 0.4 · min(`n`, 8) (from 4) |
 | Dash, `n` < 30, rented dwellings with 0 < `r` < `n` − 1 | 1.5 |
 | Any other dash | 0 |
 | 100 % | `n` − 0.2 (3 to 4 households), `n` − 0.4 (5 to 6), `n` − 0.8 (7 to 29), `n` (from 30) |
@@ -581,7 +598,7 @@ The constants were measured on one half of the squares and tested on the other (
 | Published owners only | 0 | 46.9 |
 | The former rule | 0 | 46.6 |
 | The former rule and 84 % owners in cells without a household count | 1 | 23.2 |
-| **Fixed supplements by kind of row, rounded by hand (chosen)** | **8** | **18.4** |
+| **Fixed supplements by kind of row, rounded by hand (chosen)** | **9** | **18.4** |
 | The same supplements, fitted | 11 | 18.3 |
 | 32 supplements by kind of row and household count | 32 | 19.3 |
 | 43 supplements, also with the rented dwellings | 43 | 18.2 |
@@ -591,9 +608,10 @@ More constants, building types or the surroundings bring 3 % at most and are lef
 
 | Constant | In the rule | Fitted |
 |---|---:|---:|
-| Dash, no rented dwelling: share of min(`n`, 8) | 0.4 | 0.38 |
+| Dash, no rented dwelling, 3 households: owners | 1 | 0.94 |
+| Dash, no rented dwelling, from 4 households: share of min(`n`, 8) | 0.4 | 0.43 |
 | Dash, some rented dwellings: owners | 1.5 | 1.58 |
-| 100 %, 3 to 4 households: renters | 0.2 | 0.20 |
+| 100 %, 3 to 4 households: renters | 0.2 | 0.19 |
 | 100 %, 5 to 6 households: renters | 0.4 | 0.40 |
 | 100 %, 7 to 29 households: renters | 0.8 | 0.80 |
 | Rate below 100 %, no rented dwelling: owners on top | 1 | 0.97 |

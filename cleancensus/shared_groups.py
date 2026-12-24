@@ -54,8 +54,8 @@ def _level(spec: TopicSpec) -> str:
 
 
 def _completed_columns(level: str) -> list[str]:
-    """What ``complete`` changes: the one-person households by size and the seven living arrangements."""
-    return [_classes(SIZE, level)[0], *_classes(LIVING, level)]
+    """What ``complete`` changes: the six household sizes and the seven living arrangements."""
+    return [*_classes(SIZE, level), *_classes(LIVING, level)]
 
 
 def family_columns(level: str) -> list[str]:
@@ -89,17 +89,37 @@ def check_living_columns(columns: Iterable[str], level: str, path) -> None:
            f"{FAMILY} takes over the household groups of the fitted living arrangement ({LIVING})")
 
 
-def complete(df: pd.DataFrame, level: str) -> pd.DataFrame:
-    """One-person households of the household size and the seven living arrangements, before the fit.
+def _balanced(sizes: np.ndarray, living: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The household sizes with the mean share of one-person households of both tables, and which rows that concerns.
 
-    A group that one table does not publish comes from the others. Only the changed columns are
-    returned; missing values count as 0 and ``df`` stays unchanged.
+    The living arrangement takes over the fitted one-person households and shares the rest. With the share of the
+    household size alone, the noise of both tables would end up in its other classes. Each row keeps its sum. Rows in
+    which a table publishes no one-person household or nothing else stay as they are.
+    """
+    singles, larger, others = sizes[:, 0], sizes[:, 1:].sum(axis=1), living[:, 1:].sum(axis=1)
+    both = (singles > 0) & (larger > 0) & (others > 0)
+    single, larger, others = singles[both], larger[both], others[both]
+    total = single + larger
+    wanted = total * (single / total + single / (single + others)) / 2
+    out = sizes.copy()
+    out[both, 0] = wanted
+    out[both, 1:] *= ((total - wanted) / larger)[:, None]
+    return out, both
+
+
+def complete(df: pd.DataFrame, level: str) -> pd.DataFrame:
+    """The own values of the household sizes and the living arrangements, before the fit.
+
+    A group that one table does not publish comes from the others. The household sizes then get the mean share of
+    one-person households of both tables (``_balanced``). Only the changed columns are returned; missing values count
+    as 0 and ``df`` stays unchanged.
     """
     columns = _completed_columns(level)
     before = number_matrix(df, columns)
-    living, family = before[:, 1:], number_matrix(df, family_columns(level))
+    sizes, living, family = before[:, :6].copy(), before[:, 6:], number_matrix(df, family_columns(level))
 
-    singles = np.maximum(before[:, :2].max(axis=1), family[:, 0])
+    singles = np.maximum(np.maximum(sizes[:, 0], living[:, 0]), family[:, 0])
+    sizes[:, 0] = singles
     filled = living.copy()
     filled[:, 0] = singles
     filled[:, 6] = np.maximum(living[:, 6], family[:, 4])
@@ -110,12 +130,16 @@ def complete(df: pd.DataFrame, level: str) -> pd.DataFrame:
         factor = np.divide(wanted, own, out=np.zeros_like(own), where=own > 0)
         filled[:, part] = np.where((own > 0)[:, None], living[:, part] * factor[:, None], wanted[:, None] * shares)
 
-    after = np.column_stack([singles, filled])
-    for name, part in (("one-person households by size", slice(0, 1)), ("living arrangements", slice(1, 8))):
-        changed = (after[:, part] != before[:, part]).any(axis=1)
+    for name, old, new in (("one-person households by size", before[:, :1], sizes[:, :1]),
+                           ("living arrangements", living, filled)):
+        changed = (new != old).any(axis=1)
         log.info(f"{name}, {level}: {int(changed.sum()):,} of {len(df):,} rows completed from the other household "
-                 f"tables, {before[changed, part].sum():,.0f} -> {after[changed, part].sum():,.0f} households")
-    return pd.DataFrame(after, index=df.index, columns=columns)
+                 f"tables, {old[changed].sum():,.0f} -> {new[changed].sum():,.0f} households")
+    sizes, both = _balanced(sizes, filled)
+    log.info(f"one-person households, {level}: mean share of household size and living arrangement in "
+             f"{int(both.sum()):,} of {len(df):,} rows, {singles[both].sum():,.0f} -> {sizes[both, 0].sum():,.0f} "
+             f"households")
+    return pd.DataFrame(np.column_stack([sizes, filled]), index=df.index, columns=columns)
 
 
 def _take_over(spec: TopicSpec, rows: pd.DataFrame, fitted: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:

@@ -247,7 +247,7 @@ def owner_cell(kind, rng):
     """(households, residents, quote in percent, rented dwellings, dash, true owners) of one cell of the given kind."""
     n = int(rng.integers(3, 30))
     if kind == "dash lone":
-        return n, 2 * n, 0.0, 0, True, 0.4 * min(n, 8)
+        return n, 2 * n, 0.0, 0, True, 1.0 if n == 3 else 0.4 * min(n, 8)
     if kind == "dash some":
         return n, 2 * n, 0.0, int(rng.integers(1, n - 1)), True, 1.5
     if kind == "dash nearly":
@@ -293,8 +293,9 @@ def test_owner_constants_are_found_per_kind_of_cell():
     result = scc.fit_owner_constants(cells, squares, EXPECTED)
     found = {item["name"]: item for item in result["constants"]}
     truth = {
-        "dash, no rented dwelling: share of min(n, 8)": 0.4, "dash, some rented": 1.5, "dash, nearly all rented": 0.0,
-        "dash 30+": 0.0, "100% 3-4": -0.2, "100% 5-6": -0.4, "100% 7-29": -0.8, "mix, no rented dwelling": 0.97,
+        "dash, none rented, 3 households": 1.0, "dash, none rented, 4+: share of min(n, 8)": 0.4,
+        "dash, some rented": 1.5, "dash, nearly all rented": 0.0, "dash 30+": 0.0,
+        "100% 3-4": -0.2, "100% 5-6": -0.4, "100% 7-29": -0.8, "mix, no rented dwelling": 0.97,
         "mix rented 3-4": 0.0, "mix rented 15-29": 0.0, "not listed: share of n": 0.5,
         "hidden: share of the expected households": 0.84, "neither": 0.0,
     }
@@ -307,14 +308,15 @@ def test_owner_constants_are_found_per_kind_of_cell():
 
 
 def test_rule_column_is_the_constants_of_the_rule_module(monkeypatch):
-    for name, value in (("DASH_SHARE", 0.45), ("DASH_SOME_RENTED", 1.7), ("NO_COUNT_SHARE", 0.9),
-                        ("NOT_LISTED_SHARE", 0.55), ("QUOTE_MORE", 1.2),
+    for name, value in (("DASH_THREE", 1.1), ("DASH_SHARE", 0.45), ("DASH_SOME_RENTED", 1.7),
+                        ("NO_COUNT_SHARE", 0.9), ("NOT_LISTED_SHARE", 0.55), ("QUOTE_MORE", 1.2),
                         ("HIDDEN_RENTERS", ((5.0, 0.3), (7.0, 0.5), (30.0, 0.9)))):
         monkeypatch.setattr(rule, name, value)  # a second copy of a constant in the tool would not follow
     cells, squares = owner_world(n_squares=100)
     found = {item["name"]: item["rule"] for item in scc.fit_owner_constants(cells, squares, EXPECTED)["constants"]}
     assert found == {
-        "dash, no rented dwelling: share of min(n, 8)": 0.45, "dash, some rented": 1.7,
+        "dash, none rented, 3 households": 1.1, "dash, none rented, 4+: share of min(n, 8)": 0.45,
+        "dash, some rented": 1.7,
         "dash, nearly all rented": 0.0, "dash 30+": 0.0,
         "100% 3-4": -0.3, "100% 5-6": -0.5, "100% 7-29": -0.9, "mix, no rented dwelling": 1.2,
         **{f"mix rented {name}": 0.0 for name in ("3-4", "5-6", "7-9", "10-14", "15-29", "30+")},

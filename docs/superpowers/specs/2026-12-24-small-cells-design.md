@@ -196,11 +196,15 @@ Schalter `shared_household_groups`, auf 1 km und 100 m gleich:
    immer gleich). Paare und Alleinerziehende: der Mittelwert, wo Lebensform und Familientyp beide etwas veröffentlichen, sonst der eine
    Wert. Die Lebensform teilt Paare in drei und Alleinerziehende in zwei Klassen: Ihre eigenen Klassen werden auf den ergänzten Wert skaliert. Hat sie keine, teilen die
    Anteile für Deutschland (Regionaltabelle Haushalte): Paare 84,4 / 0,1 / 15,5 %, Alleinerziehende 80,8 / 19,2 %. So rechnet ein Lauf für eine Region genauso wie der für Deutschland.
-2. **Haushaltsgröße** wie bisher anpassen.
-3. **Lebensform:** Einpersonenhaushalte aus der Haushaltsgröße übernehmen, die anderen sechs Klassen in den verbleibenden Haushalten anpassen.
-4. **Familientyp:** Einpersonenhaushalte, Alleinerziehende und Übrige aus der Lebensform übernehmen, nur die Paare in „ohne Kind" und „mit Kind" teilen.
+2. **Einpersonenhaushalte der Haushaltsgröße**, auch vor der Anpassung: Sie bekommen den Mittelwert aus zwei Anteilen, dem Anteil an der Summe der Haushaltsgrößen und dem
+   Anteil an der Summe der ergänzten Lebensform. Die Summe der Haushaltsgrößen bleibt, die größeren Haushalte werden darauf skaliert. Zeilen, in denen eine der beiden
+   Tabellen keine Einpersonenhaushalte oder nichts anderes hat, bleiben. Mit Rauschkorrektur ersetzen auf 100 m die Werte des Rauschmodells diese Werte.
+   (Ergänzt nach der ersten Deutschlanddatei, siehe [Änderungen nach der ersten Messung](#änderungen-nach-der-ersten-messung).)
+3. **Haushaltsgröße** wie bisher anpassen.
+4. **Lebensform:** Einpersonenhaushalte aus der Haushaltsgröße übernehmen, die anderen sechs Klassen in den verbleibenden Haushalten anpassen.
+5. **Familientyp:** Einpersonenhaushalte, Alleinerziehende und Übrige aus der Lebensform übernehmen, nur die Paare in „ohne Kind" und „mit Kind" teilen.
 
-In Schritt 3 und 4 bestimmt die nächstgröbere Ebene nur die Anteile. Ihre Randsummen werden immer genau auf die Summe der Zellen skaliert, damit in jeder Zeile die
+In Schritt 4 und 5 bestimmt die nächstgröbere Ebene nur die Anteile. Ihre Randsummen werden immer genau auf die Summe der Zellen skaliert, damit in jeder Zeile die
 Klassen die Summe ergeben. Hat ein Quadrat keine dieser Klassen, seine Zellen aber solche Haushalte, gelten die Anteile für Deutschland, und das Protokoll nennt die Zahl
 der Quadrate: Lebensform 69,3 / 0,1 / 12,7 / 10,5 / 2,5 / 4,9 % ohne Einpersonenhaushalte, Paare 54,2 % ohne und 45,8 % mit Kind. Dieselben Übernahmen gelten für Zeilen
 ohne Quadrat.
@@ -227,7 +231,7 @@ Fehler der Eigentümer je Quadrat, angepasst auf der einen Hälfte, geprüft auf
 | nur veröffentlichte Eigentümer | 0 | 46,9 |
 | heute | 0 | 46,6 |
 | heute und 84 % Eigentümer in Zellen ohne Haushaltszahl | 1 | 23,2 |
-| **feste Zuschläge je Art der Zelle, von Hand gerundet (gewählt)** | **8** | **18,4** |
+| **feste Zuschläge je Art der Zelle, von Hand gerundet (gewählt)** | **9** | **18,4** |
 | dieselben Zuschläge, angepasst | 11 | 18,3 |
 | 32 Zuschläge nach Art und Haushaltszahl | 32 | 19,3 |
 | 43 Zuschläge, dazu vermietete Wohnungen | 43 | 18,2 |
@@ -241,7 +245,7 @@ Schalter `expected_owners`. `n` sind die veröffentlichten Haushalte, `q` die ve
 
 | Zelle | Eigentümer |
 |---|---|
-| Strich, `n` < 30, keine vermieteten Wohnungen | 0,4 · min(`n`, 8) |
+| Strich, `n` < 30, keine vermieteten Wohnungen | 1 (3 Haushalte), 0,4 · min(`n`, 8) (ab 4) |
 | Strich, `n` < 30, 0 < `r` < `n` − 1 | 1,5 |
 | jeder andere Strich | 0 |
 | 100 % | `n` − 0,2 (3 bis 4 Haushalte), − 0,4 (5 bis 6), − 0,8 (7 bis 29), − 0 (ab 30) |
@@ -277,8 +281,8 @@ aber in den falschen Zellen.
   Energieträger, Alter in elf Gruppen. Dazu, wenn die Datei der Tabelle 1000A-2081 angegeben ist, die Personen außerhalb privater Haushalte. Ausgabe: Protokoll und CSV. Mit einer zweiten Zelldatei steht der Vergleich daneben.
 - **`.github/workflows/tests.yml`** führt die Tests bei jedem Pull Request und bei jedem Push auf `main` aus, mit den Versionen aus `uv.lock`. Tests, die Rohdaten brauchen, überspringen sich dort selbst.
 - **Werkzeug für die Konstanten** (`tools/small_cell_constants.py`): rechnet die Tabellen aus Teil 1 und die Zuschläge aus Teil 3b aus den zusammengeführten Tabellen nach. Summen, Größen
-  und Profile müssen auf die letzte hier genannte Stelle stimmen. Die Zuschläge der Eigentümer sind gerundet: Das Werkzeug nennt die angepassten Werte mit Fehler daneben (0,38 / 1,58 / −0,20 /
-  −0,40 / −0,80 / 0,97 / 0,51 / 0,84).
+  und Profile müssen auf die letzte hier genannte Stelle stimmen. Die Zuschläge der Eigentümer sind gerundet: Das Werkzeug nennt die angepassten Werte mit Fehler daneben (0,94 / 0,43 / 1,58 /
+  −0,19 / −0,40 / −0,80 / 0,97 / 0,51 / 0,84).
 - **Altersprüfung mit dem Einwohnerregister** (Stadt Braunschweig, 74 Bezirke): Sie braucht zwei Downloads und kommt erst, wenn diese freigegeben sind. Nichts anderes hängt davon ab.
 
 Der Vergleich mit den Gemeinden ist unabhängig: Die Regionaltabellen gehen nicht in die Anpassung ein. Ihre Haushaltszahlen stammen aber aus demselben Zensus, sie prüfen also
@@ -322,3 +326,22 @@ Anpassung (Grenze 9). Die Grenzen 1, 2, 5, 6 und 8 und die Zeilen zu Grenze 9 h�
 ## Offen für die Umsetzung
 
 Namen von Hilfsfunktionen und Zwischenspalten, Aufteilung der Tests, Wortlaut der Protokollzeilen und Meldungen, Form der CSV.
+
+## Änderungen nach der ersten Messung
+
+Die erste Deutschlanddatei mit allen vier Regeln hat zwei der neun Grenzen verfehlt. Beide wurden untersucht, die Grenzen sind geblieben.
+
+- **Grenze 5, Gemeindetabellen:** Lebensform und Familientyp waren um 1,0 und 1,8 % schlechter als vorher, das Mittel über alle Tabellen damit auch. Ursache: Die
+  Einpersonenhaushalte kamen allein aus der Haushaltsgröße. In beiden Tabellen fehlen verschiedene kleine Werte, und den Unterschied nahmen fast ganz die Paare auf. Seitdem
+  gilt Schritt 2 in Teil 3a. Haushalte in der falschen Klasse (Größe / Lebensform / Familientyp, in %): vorher 0,288 / 0,295 / 0,249, erste Fassung 0,287 / 0,298 / 0,254,
+  mit Schritt 2 0,285 / 0,288 / 0,244. Die Lebensform allein bestimmen zu lassen, verschlechtert die Haushaltsgröße (0,292). Der gewichtete Ausgleich aller Werte einer Zeile
+  bringt weniger (0,289 / 0,291 / 0,248).
+- **Grenze 9, Eigentümer hinter einem Strich ohne vermietete Wohnungen:** Die Zellen lagen 13,5 % über der Regel. Zwei Ursachen:
+  - Rundung der Regel: Bei genau drei Haushalten sind es gemessen 0,94 ± 0,02 Eigentümer, die Regel gab 1,2. Seitdem gibt sie 1.
+  - Angaben des Quadrats: Rund 60 % des Überschusses liegen in Quadraten mit weniger als 30 Haushalten. Deren eigene Quote ist meist 100 %, und ihre Zellen müssen ihr folgen. Der Rest entsteht,
+    weil Zellen mit einem mittleren Anteil das meiste von dem aufnehmen, was einem Quadrat noch fehlt. Die Regel nennt dagegen den Durchschnitt aller Zellen. Das ist kein Fehler der Regel.
+
+  Diese Zeile verfehlt die Grenze deshalb weiter. Gegen die Messung wird die Datei besser (Zellen mit drei Haushalten: 1,31 → 1,15 Eigentümer), gegen die Regel gerechnet wächst der
+  Abstand, weil der Regelwert stärker sinkt als die Summe der Zellen.
+- **Nicht übernommen:** die Eigentümer nach den veröffentlichten statt nach den angepassten Haushalten zu rechnen. Ohne Rauschkorrektur liegt das näher an der Messung, mit
+  Rauschkorrektur macht es Eigentümer in Zellen mit 100 % zu Mietern. Die Gemeindetabellen werden dadurch in keiner der beiden Dateien besser.
