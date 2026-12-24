@@ -149,7 +149,8 @@ def test_provenance_finds_content_that_first_arose_in_a_merge(tmp_path, monkeypa
 
     base = [f"line {i}\n" for i in range(10)]
     f = tmp_path / "f.txt"
-    git("init", "-q", "-b", "main")
+    git("init", "-q")
+    git("symbolic-ref", "HEAD", "refs/heads/main")  # "init -b" needs git 2.28
     f.write_text("".join(base), encoding="utf-8")
     git("add", "f.txt")
     git("commit", "-q", "-m", "base")
