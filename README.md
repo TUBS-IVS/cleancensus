@@ -610,6 +610,12 @@ Further data originate from the Statistische Ämter des Bundes und der Länder (
 boundaries) and the BBSR (RegioStaR). The selection of the topics is motivated by the household travel survey Mobilität in
 Deutschland (MiD) 2023 of infas, DLR, IVT and infas 360.
 
+We are also grateful to [**Moritz Vocht**](https://github.com/vochtm), whose
+[pull request](https://github.com/TUBS-IVS/cleancensus/pull/5) shortened a national run from more than eight hours to
+[about 15 minutes](#run-time-and-memory) with identical results and added the tools that download and check the raw data. We look
+forward to further input from Moritz Vocht and from everyone who works with the data. Questions, ideas and pull requests are always
+welcome.
+
 The figures of this page are drawn from the census tables by [`tools/readme_figures`](tools/readme_figures/README.md), which also
 documents the origin of each number.
 
