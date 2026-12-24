@@ -21,7 +21,7 @@ from cleancensus.harmonization import BLEND_OWN, BLEND_STD, TrustBlend, build_to
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
 from cleancensus.stages import read_fit
 from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
-                                RENT_100, run_tenure)
+                                RENT_100, RENTED_1, RENTED_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
 from cleancensus.vacancy import (DWG_1, DWG_ADJ_1, HH_1, OCC_1, OCC_100, QUOTE_1 as VACANCY_1,
                                  QUOTE_100 as VACANCY_100, VAC_1, VAC_100, run_vacancy)
@@ -363,12 +363,14 @@ def test_tenure_and_vacancy_at_their_defaults_on_denoised_tables(small_pipeline,
     # The owner quote is a number, a dash or not listed, a vacancy rate stands in every fourth cell.
     cells[QUOTE_100] = np.where(number % 3 == 0, 50.0, 0.0)
     cells[VACANCY_100] = np.where(number % 4 == 3, 5.0, 0.0)
+    cells[RENTED_100] = np.where(number % 5 == 0, 3.0, 0.0)
     squares = small_pipeline.parents[[DWG_ADJ_1, HH_TOTAL_ADJ.replace("_100m-", "_1km-")]].reset_index()
     published = cells.groupby("GITTER_ID_1km")[[DWG_100, HH_TOTAL]].sum().loc[squares["GITTER_ID_1km"]]
     squares[[DWG_1, HH_1]] = published.to_numpy()
     with_rate = np.arange(len(squares)) % 2 == 0
     squares = squares.assign(GITTER_ID_10km="T", **{
-        QUOTE_1: np.where(np.arange(len(squares)) == 1, 0.0, 30.0), VACANCY_1: np.where(with_rate, 4.0, 0.0)})
+        QUOTE_1: np.where(np.arange(len(squares)) == 1, 0.0, 30.0), VACANCY_1: np.where(with_rate, 4.0, 0.0),
+        RENTED_1: 3.0})
     dashes = {"100m": cells["GITTER_ID_100m"][number % 3 == 1], "1km": squares["GITTER_ID_1km"][1:2]}
     monkeypatch.setattr("cleancensus.tenure.dash_cells", lambda cfg, level, feature: pd.Index(dashes[level]))
     squares.to_parquet(cfg.out_1, index=False)
