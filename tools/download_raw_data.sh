@@ -3,7 +3,7 @@
 # download_raw_data.sh — fetch every automatable raw input for the full pipeline.
 #
 # Covers the three manual sources that have stable direct URLs:
-#   1. 22 Destatis Zensus 2022 grid ZIPs   -> data/raw/destatis/
+#   1. 23 Destatis Zensus 2022 grid ZIPs   -> data/raw/destatis/
 #   2. BKG VG250 GeoPackage                -> data/raw/vg250/DE_VG250.gpkg
 #   3. BBSR RegioStaR reference workbook   -> data/raw/regiostar/
 #
@@ -70,7 +70,7 @@ fetch() {
 }
 
 # ---------------------------------------------------------------------------
-# 1. Destatis Zensus 2022 grid ZIPs (22)
+# 1. Destatis Zensus 2022 grid ZIPs (23)
 # ---------------------------------------------------------------------------
 # NOTE: .../Publikationen/Downloads-Publikationen/Gitterdaten/ returns 404 for every
 # ZIP — it only hosts the datensatzbeschreibung_*.xlsx metadata. This is the real
@@ -110,6 +110,8 @@ DESTATIS_ZIPS=(
   Religion.zip
   Groesse_der_Kernfamilie.zip
   Typ_der_Kernfamilie_nach_Kindern.zip
+  # -- fine age groups at 10 km and 1 km, for the merge and ages stages --
+  Alter_in_infrastrukturellen_Altersgruppen.zip
 )
 
 echo "[1/3] Destatis grid ZIPs (${#DESTATIS_ZIPS[@]}) -> data/raw/destatis/"

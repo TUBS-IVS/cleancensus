@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from cleancensus import __version__, names, report
+from cleancensus.atomic import replacing
 from cleancensus.config import load_config
 from cleancensus.logsetup import get_logger, setup_logging
 from cleancensus.pipeline import check_extend_inputs, plan, run_pipeline
@@ -36,6 +37,10 @@ def _git_sha() -> str:
         return out.stdout.strip()
     except Exception:
         return "unknown"
+
+
+def _mtime(path) -> int | None:
+    return path.stat().st_mtime_ns if path.exists() else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
+    consistency = cfg.outputs_dir / names.consistency(cfg.version_tag, subset=cfg.mode == "subset")
+    old_report = _mtime(consistency)
     started = datetime.now(timezone.utc).isoformat()
     t0 = time.perf_counter()
     timings, failures = run_pipeline(cfg, force=args.force, from_stage=args.from_stage)
@@ -127,6 +134,13 @@ def main(argv: list[str] | None = None) -> int:
                 "topics": cfg.topics,
                 "derived_vacancy": cfg.derived_vacancy,
                 "derived_tenure": cfg.derived_tenure,
+                "two_level_topics": cfg.two_level_topics,
+                "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
+                "building_types_from_dwellings": cfg.building_types_from_dwellings,
+                "owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero,
+                "vacancy_gaps_from_households": cfg.vacancy_gaps_from_households,
+                "fine_age_groups": cfg.fine_age_groups,
+                "consistency_report": cfg.consistency_report,
                 "mode": cfg.mode,
                 "ars_prefixes": cfg.ars_prefixes,
                 "sanity": cfg.sanity,
@@ -141,12 +155,15 @@ def main(argv: list[str] | None = None) -> int:
                 for p in (cfg.out_1, cfg.out_100,
                           cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet"),
                           cfg.outputs_dir / names.conflicts(
-                              cfg.version_tag, subset=cfg.mode == "subset"))
-                if p.exists()
+                              cfg.version_tag, subset=cfg.mode == "subset"),
+                          consistency)
+                # an older consistency report can still be there: switched off, or it was locked
+                if p.exists() and not (p == consistency and _mtime(p) == old_report)
             },
         }
         mpath = cfg.outputs_dir / f"run_manifest_{cfg.version_tag}.json"
-        mpath.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        with replacing(mpath) as tmp:
+            tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log.info("wrote manifest %s", mpath.name)
 
     existing_outputs = [p for p in (cfg.out_1, cfg.out_100) if p.exists()]

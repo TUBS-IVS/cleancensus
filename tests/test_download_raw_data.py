@@ -14,6 +14,9 @@ from pathlib import Path
 
 import pytest
 
+from cleancensus.destatis_csv import DESTATIS_FINE_AGES, DESTATIS_TABLES, DESTATIS_TOTALS_ONLY
+from tests.test_national_age_vector import _verify_raw_data
+
 SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "download_raw_data.sh"
 VG250_ZIP = "vg250_01-01.utm32s.gpkg.ebenen.zip"
 VG250_MEMBER = "vg250_01-01.utm32s.gpkg.ebenen/vg250_ebenen_0101/DE_VG250.gpkg"
@@ -79,13 +82,53 @@ def _run(environ, *args):
     return p.returncode, p.stdout + p.stderr
 
 
+def test_the_script_fetches_every_archive_of_the_registries():
+    assert sorted(_destatis_names()) == sorted([*DESTATIS_TABLES, *DESTATIS_TOTALS_ONLY, *DESTATIS_FINE_AGES])
+
+
+FINE_AGES_ZIP, = DESTATIS_FINE_AGES
+_10KM, _1KM = DESTATIS_FINE_AGES[FINE_AGES_ZIP]["csv_names"].values()
+
+
+@pytest.mark.parametrize("members, message", [
+    ([_10KM, _1KM], None),
+    ([f"some folder/{_10KM}", f"other/{_1KM}"], None),
+    ([_10KM], f"{FINE_AGES_ZIP} [1km]"),
+    ([_10KM, _1KM, f"copy/{_1KM}"], f"{FINE_AGES_ZIP} [1km]"),
+    ([_10KM, f"old_{_1KM}"], f"{FINE_AGES_ZIP} [1km]"),
+    (None, f"missing: {FINE_AGES_ZIP}"),
+])
+def test_verify_raw_data_checks_every_archive(tmp_path, monkeypatch, capsys, members, message):
+    """The fine age groups by file name and at two levels, all others by full path and at three."""
+    for name, spec in (DESTATIS_TABLES | DESTATIS_TOTALS_ONLY).items():
+        (tmp_path / "destatis").mkdir(exist_ok=True)
+        _zip(tmp_path / "destatis" / name, dict.fromkeys(spec["csv_names"].values(), b"x"))
+    if members:
+        _zip(tmp_path / "destatis" / FINE_AGES_ZIP, dict.fromkeys(members, b"x"))
+    tool = _verify_raw_data()
+    monkeypatch.setattr(tool, "RAW", tmp_path)
+    assert tool.check_destatis() is (message is None)
+    out = capsys.readouterr().out
+    assert ("23 ZIPs, 68 member paths verified" if message is None else message) in out
+
+
+def test_verify_raw_data_wants_the_full_member_path_of_the_other_archives(tmp_path, monkeypatch, capsys):
+    (tmp_path / "destatis").mkdir()
+    name, spec = next((n, s) for n, s in DESTATIS_TABLES.items() if "/" in s["csv_names"]["1km"])
+    _zip(tmp_path / "destatis" / name, {m.rsplit("/", 1)[-1]: b"x" for m in spec["csv_names"].values()})
+    tool = _verify_raw_data()
+    monkeypatch.setattr(tool, "RAW", tmp_path)
+    assert not tool.check_destatis()
+    assert f"{name} [1km] missing member: {spec['csv_names']['1km']}" in capsys.readouterr().out
+
+
 def test_all_sources_valid(env):
     _, raw, environ = env
     code, out = _run(environ)
     assert code == 0, out
     assert (raw / "vg250" / "DE_VG250.gpkg").read_bytes() == GPKG
-    assert len(list((raw / "destatis").glob("*.zip"))) == len(_destatis_names()) == 22
-    assert "22/22 ZIPs present, 0 corrupt" in out
+    assert len(list((raw / "destatis").glob("*.zip"))) == len(_destatis_names()) == 23
+    assert "23/23 ZIPs present, 0 corrupt" in out
 
 
 def test_missing_vg250_member_fails(env):

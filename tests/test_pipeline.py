@@ -1,3 +1,4 @@
+import dataclasses
 import itertools
 import json
 import os
@@ -8,10 +9,16 @@ import pandas as pd
 import pytest
 
 from cleancensus import names, pipeline
+from cleancensus.ages_stage import make_infr_bins
 from cleancensus.cli import main
 from cleancensus.config import load_config, PRODUCER_STAGES
 from cleancensus.denoise_stage import manifest_block
+from cleancensus.gemeinde_stage import ARS_SINCE_VG250
+from cleancensus.harmonization import build_topic_specs_for_level
 from cleancensus.pipeline import REGISTRY, STAGE_NAMES, check_extend_inputs, plan, run_pipeline
+from cleancensus.stages import extend_fit, read_fit, write_frame
+from cleancensus.tenure import tenure_fit
+from cleancensus.vacancy import vacancy_fit
 
 
 def _cfg(tmp_path, body=""):
@@ -161,6 +168,14 @@ READS = {"merge": (), "denoise": ("merge",), "totals": ("merge",), "ages_1km": (
 ADDS = {"tenure": "EigentuemerHH_Tenure_100m-Gitter", "vacancy": "BewohntWhg_Leerstand_100m-Gitter"}
 
 
+SETTINGS = {"tenure": tenure_fit, "vacancy": vacancy_fit}
+
+
+def _added(stage, level):
+    """A column that the stage adds to the output file of this level."""
+    return ADDS[stage].replace("100m", level)
+
+
 def _files(name, cfg):
     if name == "topics8_100m" and cfg.mode == "subset":
         path = cfg.work_dir / names.work("topics8", "100m")
@@ -188,14 +203,15 @@ def run(monkeypatch):
     """``run(cfg, die_in=None, raw=1, **plan options)`` gives the names of the stages that ran.
 
     Every file holds the noise_sd values (``_made_with``) and the versions of the raw data
-    (``_raw``) that went into it, and is one second newer than the one written before.
+    (``_raw``) that went into it, and is one second newer than the one written before. All
+    hold the same ages, with the fine age groups at 10 km and 1 km.
     ``die_in``: this stage fails; with ``others_finish`` all stages not behind it still run.
     """
     clock = itertools.count(1_000_000)
 
-    def put(path, frame):
+    def put(path, frame, fit=None):
         path.parent.mkdir(parents=True, exist_ok=True)
-        frame.to_parquet(path)
+        write_frame(frame, path, fit) if fit else frame.to_parquet(path)
         os.utime(path, (next(clock),) * 2)
 
     def stage(name, cfg):
@@ -203,15 +219,20 @@ def run(monkeypatch):
         noise = set().union(*map(_made_with, sources)) | ({cfg.denoise.noise_sd} if name == "denoise" else set())
         raw = set().union(*map(_raw, sources)) | ({run.raw} if name == "merge" else set())
         for path in _files(name, cfg):
+            fine = [c for level in ("10km", "1km") if f"_{level}" in path.name for c in make_infr_bins(level).cols_to_ranges]
             put(path, pd.DataFrame({"made_with": [sorted(noise)], "raw": [sorted(raw)],
-                                    "M_AGE_0_9_agg": [1], "RegioStaR2": [1]}))
+                                    "M_AGE_0_9_agg": [1], "RegioStaR2": [1], "GITTER_ID_1km": ["a"],
+                                    "AGE_16": [1.0], "AGE_17": [1.0], **dict.fromkeys(fine, 1.0)}),
+                extend_fit(cfg, name.split("_")[1]) if name.startswith("extend") else None)
         if name == "denoise":
             (cfg.work_dir / "09_denoise_model.npz").write_text(str(cfg.denoise.noise_sd))
             (cfg.work_dir / "09_denoise_report.json").write_text(json.dumps({"parameters": cfg.denoise.parameters()}))
 
     def add_columns(name, cfg):
-        for path in _files("extend_1km", cfg) + _files("extend_100m", cfg):
-            put(path, pd.read_parquet(path).assign(**{ADDS[name]: 1}))
+        own = SETTINGS[name](cfg)
+        for level in ("1km", "100m"):
+            path, = _files(f"extend_{level}", cfg)
+            put(path, pd.read_parquet(path).assign(**{_added(name, level): 1}), {**read_fit(path), **own})
             if run.fail_between_files:
                 raise OSError("disk full")
 
@@ -498,13 +519,52 @@ def test_force_run_over_work_files_with_their_old_names(tmp_path, run_real):
 
 
 def test_failed_tenure_rerun_names_the_way_out(tmp_path, run_real, monkeypatch):
-    """--from tenure --force on a finished file fails; the next run must not try the same again."""
+    """--from tenure --force broke off: the 1 km and the 100 m file can hold columns of different runs."""
     cfg = _run_config(tmp_path, "a", enabled=False)
     run_real(cfg)
     run_real(cfg, die_in="tenure", force=True, from_stage="tenure")
     with pytest.raises(ValueError, match="--from extend --force"):
         run_real(cfg)
     assert run_real(cfg, force=True, from_stage="extend") == ["extend_1km", *FINAL] and run_real(cfg) == []
+
+
+@pytest.mark.parametrize("keep_old_files", [False, True])
+def test_interrupted_force_run_on_tables_with_ages_of_the_other_fit(tmp_path, run_real, keep_old_files):
+    """The tables behind the interruption are from before the --force run and have the former ages: two
+    checks apply. Each names a command that leads out, the one on the interruption first."""
+    cfg = _run_config(tmp_path, "a", enabled=False)
+    run_real(cfg, die_in="extend_1km")  # the output files are still to be made from these tables
+    for stage in ("gemeinde", "gender", "topics8", "aggs", "regiostar"):
+        path = cfg.work_dir / names.work(stage, "100m")
+        pd.read_parquet(path).assign(AGE_16=2.0).to_parquet(path)
+    with pytest.raises(ValueError, match="holds other ages than .*--from gemeinde --force"):
+        run_real(cfg)
+    run_real(cfg, die_in="gender", force=True, from_stage="gemeinde")
+
+    expected = "a --force run was interrupted.*--from gender --force, or keep the old files by deleting"
+    with pytest.raises(ValueError, match=expected):
+        run_real(cfg)
+    if keep_old_files:  # the other way out of the first message leads to the second check
+        _note(cfg).unlink()
+        with pytest.raises(ValueError, match="holds other ages than .*--from gender --force"):
+            run_real(cfg)
+    assert run_real(cfg, from_stage="gender", force=True)[0] == "gender"
+    assert run_real(cfg) == [] and not _note(cfg).exists()
+
+
+def test_sanity_does_not_describe_an_old_file_of_an_interrupted_force_run_by_new_settings(tmp_path, run_real):
+    """The interruption alone would only be a warning, but the manifest names the settings of the config."""
+    former = replace(_run_config(tmp_path, "a", enabled=False), full_weight_dwelling_types=False)
+    cfg = replace(former, full_weight_dwelling_types=True)
+    run_real(former)
+    run_real(cfg, die_in="extend_100m", force=True, from_stage="extend")
+    with pytest.raises(ValueError, match=f"{cfg.out_100.name}.*full_weight_dwelling_types is false in the file"
+                                         ".*--from extend --force"):
+        run_real(cfg, from_stage="sanity")
+    with pytest.raises(ValueError, match="a --force run was interrupted.*--from extend_100m --force"):
+        run_real(cfg)
+    assert run_real(cfg, from_stage="extend_100m", force=True) == [*FINAL] and run_real(cfg) == []
+    assert run_real(cfg, from_stage="sanity") == []
 
 
 def test_finished_runs_of_several_tags_and_scopes_stay_cached(tmp_path, run):
@@ -611,3 +671,511 @@ def test_national_and_subset_output_of_a_tag_keep_their_own_report(tmp_path, run
     assert run(subset) == [*FINAL]
     assert manifest_block(national)["noise_sd"] == 1.385 and manifest_block(subset)["noise_sd"] == 2.5
     assert (national.outputs_dir / names.denoise_model("a_dn", subset=True)).read_text() == "2.5"
+
+
+# --- cached country-of-birth files of the other fit ------------------------------------------
+
+def _put_births(cfg, level, *, two_level, foreign=20.0, name=None):
+    """A topics8 work file as the two-step or the former fit leaves it: 100 persons per cell.
+
+    All tables hold the same ages, also the 1 km age table they belong to.
+    """
+    spec = next(s for s in build_topic_specs_for_level(level) if s.name == "Geburtsland")
+    values = [100 - foreign, foreign] + [foreign / 4] * 4
+    if not two_level:
+        values = [v * 100 / (100 + foreign) for v in values]  # all six add up to the persons
+    frame = pd.DataFrame([values] * 3, columns=spec.child_cat_cols, dtype="float32")
+    frame[spec.child_row_total_col + "_adj"] = 100.0
+    ages = pd.DataFrame({"GITTER_ID_1km": ["a", "b", "c"], "AGE_16": 1.0, "AGE_17": 1.0})
+    frame[ages.columns] = ages
+    cfg.work_dir.mkdir(parents=True, exist_ok=True)
+    ages.to_parquet(cfg.work_dir / names.work("ages", "1km"))
+    path = cfg.work_dir / (name or names.work("topics8", level))
+    frame.to_parquet(path)
+    return path
+
+
+def _birth_config(tmp_path, two_level, *, topics8=True, extra=""):
+    """Without the fine age groups: the 1 km tables of ``_put_births`` do not have them."""
+    return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = false\ntwo_level_topics = {str(two_level).lower()}\n"
+                          f"[stages]\ntopics8 = {str(topics8).lower()}\naggs = true\n{extra}\n")
+
+
+@pytest.mark.parametrize("level", ["1km", "100m"])
+@pytest.mark.parametrize("wanted", [True, False])
+def test_cached_births_of_the_other_fit_are_refused(tmp_path, level, wanted):
+    cfg = _birth_config(tmp_path, wanted)
+    paths = {lv: _put_births(cfg, lv, two_level=wanted if lv != level else not wanted) for lv in ("1km", "100m")}
+    with pytest.raises(ValueError) as error:
+        plan(cfg)
+    message = str(error.value)
+    assert str(paths[level]) in message
+    assert "--from topics8 --force" in message
+    assert f"two_level_topics = {str(not wanted).lower()}" in message
+    # the first way out is open, and so is the second
+    plan(cfg, force=True, from_stage="topics8")
+    for lv in ("1km", "100m"):
+        _put_births(cfg, lv, two_level=not wanted)
+    plan(_birth_config(tmp_path, not wanted))
+
+
+def test_cached_births_are_checked_under_the_old_file_name_and_before_the_from_window(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    path = _put_births(cfg, "100m", two_level=False, name=names.legacy_aliases("06_topics8_100m.parquet")[0])
+    for options in ({}, {"from_stage": "extend"}):
+        with pytest.raises(ValueError, match=path.name):
+            plan(cfg, **options)
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_cached_births_that_fit_are_accepted(tmp_path, wanted):
+    cfg = _birth_config(tmp_path, wanted)
+    for foreign in (20.0, 0.0):
+        for level in ("1km", "100m"):
+            # without foreign-born persons both fits give the same values
+            _put_births(cfg, level, two_level=wanted if foreign else not wanted, foreign=foreign)
+        actions = {s["name"]: s["action"] for s in plan(cfg)}
+        assert actions["topics8_1km"] == actions["topics8_100m"] == "skip-cached"
+        assert actions["aggs"] == "run"
+
+
+def test_cached_births_do_not_matter_if_nothing_is_built_on_them(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    _put_births(cfg, "1km", two_level=False)
+    _put_births(cfg, "100m", two_level=False)
+    plan(cfg, from_stage="sanity")
+    # extend alone, on prepared inputs: nothing reads the work files
+    cfg = _birth_config(tmp_path, True, topics8=False)
+    plan(dataclasses.replace(cfg, stages={**cfg.stages, "aggs": False}))
+
+
+def test_subset_run_checks_the_national_births_that_aggs_reads(tmp_path):
+    """In subset mode topics8_100m writes a file of its own, which no later stage reads."""
+    cfg = _birth_config(tmp_path, True, extra='[scope]\nmode = "subset"\nars_prefixes = ["03101"]')
+    _put_births(cfg, "1km", two_level=True)
+    national = _put_births(cfg, "100m", two_level=True)
+    _put_births(cfg, "100m", two_level=False, name="06_topics8_100m_SUBSET.parquet")
+    plan(cfg)
+    _put_births(cfg, "100m", two_level=False)
+    for options in ({}, {"force": True, "from_stage": "topics8"}):
+        with pytest.raises(ValueError, match='mode = "national"') as error:
+            plan(cfg, **options)
+        assert str(national) in str(error.value)
+
+
+def test_unreadable_or_foreign_birth_file(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    path = _put_births(cfg, "1km", two_level=True)
+    pd.DataFrame({"other": [1]}).to_parquet(path)
+    plan(cfg)  # no country of birth in it: not judged
+    path.write_text("not a parquet file")
+    with pytest.raises(ValueError, match=path.name):
+        plan(cfg)
+
+
+def test_resumed_run_does_not_take_over_births_of_the_other_fit_from_later_tables(tmp_path):
+    """A forced run broke off after topics8: aggs and regiostar still hold the former fit."""
+    cfg = _birth_config(tmp_path, True, extra="regiostar = true")
+    old = {s: names.work(s, "100m") for s in ("aggs", "regiostar")}
+
+    def put(stage, two_level):
+        path = _put_births(cfg, "100m", two_level=two_level, name=old[stage])
+        pd.read_parquet(path).assign(M_AGE_0_9_agg=1, RegioStaR2=1).to_parquet(path)
+
+    _put_births(cfg, "1km", two_level=True)
+    _put_births(cfg, "100m", two_level=True)
+    for stage in old:
+        put(stage, False)
+    assert not cfg.out_100.exists()
+    for stage in old:  # the command in the message starts at the first table that is old
+        with pytest.raises(ValueError, match=f"{old[stage]}.*--from {stage} --force") as error:
+            plan(cfg)
+        assert "two_level_topics = false" in str(error.value)
+        actions = {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage=stage)}
+        assert actions["topics8_100m"] == "skip-cached"
+        assert actions[stage] == actions["regiostar"] == actions["extend_100m"] == "run"
+        put(stage, True)
+    plan(cfg)
+
+    # aggs cannot be computed again before the missing table it reads
+    put("aggs", False)
+    (cfg.work_dir / names.work("topics8", "100m")).unlink()
+    with pytest.raises(ValueError, match=f"{old['aggs']}.*--from topics8 --force"):
+        plan(cfg)
+    # a table of a stage that is switched off is not judged
+    plan(dataclasses.replace(cfg, stages={**cfg.stages, "topics8": False, "aggs": False}))
+
+
+@pytest.mark.parametrize("off, old, needed", [
+    (("topics8",), ("topics8_100m",), "topics8"),                  # aggs would copy the table of topics8
+    (("topics8",), ("topics8_100m", "aggs", "regiostar"), "topics8"),  # so would a repeated aggs
+    (("topics8", "aggs"), ("aggs",), "aggs"),                      # regiostar would copy the table of aggs
+    (("topics8", "aggs"), ("topics8_100m", "aggs"), "topics8"),
+])
+def test_old_births_of_a_stage_that_is_off_are_refused_if_a_running_stage_reads_them(tmp_path, off, old, needed):
+    def put(two_level, stages):
+        for stage in stages:
+            path = _put_births(cfg, "100m", two_level=two_level, name=names.work(stage.split("_")[0], "100m"))
+            if stage != "topics8_100m":
+                pd.read_parquet(path).assign(M_AGE_0_9_agg=1, RegioStaR2=1).to_parquet(path)
+
+    cfg = _birth_config(tmp_path, True, extra="regiostar = true")
+    everything_on = cfg.stages
+    cfg = dataclasses.replace(cfg, stages={**cfg.stages, **dict.fromkeys(off, False)})
+    _put_births(cfg, "1km", two_level=True)
+    put(True, ["topics8_100m"])
+    put(False, old)
+    with pytest.raises(ValueError, match=f"--from {needed} --force") as error:
+        plan(cfg)
+    message = str(error.value)
+    to_switch_on = [s for s in off if f"{s} = true" in message]
+    assert needed in to_switch_on and "[stages]" in message
+    # the hint works
+    cfg = dataclasses.replace(cfg, stages={**cfg.stages, **dict.fromkeys(to_switch_on, True)})
+    plan(cfg, force=True, from_stage=needed)
+    put(True, old)
+    plan(dataclasses.replace(cfg, stages=everything_on))
+
+
+def test_damaged_birth_table_is_named(tmp_path):
+    """Intact schema, damaged data: pyarrow raises OSError and does not name the file."""
+    cfg = _birth_config(tmp_path, True)
+    path = _put_births(cfg, "1km", two_level=True)
+    data = bytearray(path.read_bytes())
+    data[20:200] = b"x" * 180
+    path.write_bytes(data)
+    with pytest.raises(OSError):
+        pd.read_parquet(path)
+    with pytest.raises(ValueError, match=path.name):
+        plan(cfg)
+
+
+# --- cached files with municipal keys from before the correction --------------------------------
+
+KEY_STAGES = ("gemeinde", "gender", "topics8", "aggs", "regiostar")
+
+
+def _key_config(tmp_path, off=(), extra=""):
+    return _cfg(tmp_path, "[harmonize]\nfine_age_groups = false\n[stages]\n"
+                + "".join(f"{s} = true\n" for s in KEY_STAGES if s not in off) + extra)
+
+
+def _put_keys(cfg, old=()):
+    """All 100 m work files that carry the municipal key; those of ``old`` with the key of 1 January 2022."""
+    for stage in KEY_STAGES:
+        frame = pd.DataFrame({"GITTER_ID_1km": ["a", "b", "c"], "AGE_16": 1.0, "AGE_17": 1.0,
+                              "M_AGE_0_9_agg": 1, "RegioStaR2": 1})
+        _put_births(cfg, "1km", two_level=True)
+        frame["RegionalSchlüssel_ARS"] = ["031010000000", None, "120735310440" if stage in old else "120735051440"]
+        frame.to_parquet(cfg.work_dir / names.work(stage, "100m"))
+
+
+@pytest.mark.parametrize("first", KEY_STAGES)
+def test_cached_tables_with_old_municipal_keys_are_refused(tmp_path, first):
+    cfg = _key_config(tmp_path)
+    _put_keys(cfg)
+    plan(cfg)
+    _put_keys(cfg, old=KEY_STAGES[KEY_STAGES.index(first):])
+    path = cfg.work_dir / names.work(first, "100m")
+    for options in ({}, {"from_stage": "extend"}):
+        message = _refusal(cfg, **options)
+        assert str(path) in message and f"--from {first} --force" in message
+    assert plan(cfg, force=True, from_stage=first)
+    plan(cfg, from_stage="sanity")  # nothing is built on them
+
+
+def test_the_way_out_of_old_municipal_keys_starts_where_they_come_from(tmp_path):
+    cfg = _key_config(tmp_path, off=("gemeinde",))
+    _put_keys(cfg, old=KEY_STAGES)
+    assert "with gemeinde = true in [stages] and --from gemeinde --force" in _refusal(cfg)
+    subset = _key_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["12073"]\n')
+    assert '--from gemeinde --force and a config with mode = "national"' in _refusal(subset)
+    plan(dataclasses.replace(cfg, stages={**cfg.stages, **dict.fromkeys(KEY_STAGES, False)}))  # prepared inputs
+
+
+@pytest.mark.parametrize("old, new", ARS_SINCE_VG250.items())
+def test_every_corrected_municipal_key_is_noticed(tmp_path, old, new):
+    cfg = _key_config(tmp_path)
+    for key in (new, old):
+        _put_keys(cfg)
+        path = cfg.work_dir / names.work("gemeinde", "100m")
+        pd.read_parquet(path).assign(**{"RegionalSchlüssel_ARS": ["031010000000", None, key]}).to_parquet(path)
+        if key == new:
+            plan(cfg)
+    assert str(path) in _refusal(cfg)
+
+
+def _put_finished(cfg, key):
+    """Finished output files; the 100 m file carries the municipal key as the extend stage leaves it (None: not)."""
+    for level, path in (("1km", cfg.out_1), ("100m", _files("extend_100m", cfg)[0])):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame = pd.DataFrame({"x": [1.0]})
+        if level == "100m" and key:
+            frame["RegionalSchlüssel_ARS"] = key
+        write_frame(frame, path, extend_fit(cfg, level))
+    return path
+
+
+@pytest.mark.parametrize("tenure", [True, False])
+def test_a_finished_output_with_old_municipal_keys_is_refused(tmp_path, tenure):
+    """The work files are corrected, the output is not: tenure or only the checks would build on it."""
+    cfg = dataclasses.replace(_key_config(tmp_path), derived_tenure=tenure)
+    _put_keys(cfg)
+    _put_finished(cfg, "120735051440")
+    plan(cfg)
+    path = _put_finished(cfg, "120735310440")
+    for options in ({}, {"from_stage": "sanity"}, {"from_stage": "vacancy"}):
+        message = _refusal(cfg, **options)
+        # extend needs the stage ages switched on as well, see test_extend_refuses_tables_from_two_sources
+        assert str(path) in message and "with ages = true in [stages] and --from gemeinde --force" in message
+    off = dataclasses.replace(cfg, stages={**cfg.stages, "gender": False, "extend": False})
+    assert "with ages = true, gender = true, extend = true in [stages] and --from gemeinde --force" in _refusal(off)
+    # what replaces the file is accepted, and so is a run that does not touch it
+    for start in ("gemeinde", "extend"):
+        plan(cfg, force=True, from_stage=start)
+    plan(dataclasses.replace(cfg, derived_tenure=False, sanity="skip"))
+
+
+def test_a_finished_output_whose_municipal_keys_no_stage_can_correct(tmp_path, caplog):
+    cfg = _key_config(tmp_path)
+    _put_keys(cfg)
+    path = _put_finished(cfg, None)
+    plan(cfg)
+    assert f"{path} has no column" in caplog.text
+    # extend read a prepared table: repeating the stages would not change it
+    prepared = _key_config(tmp_path, off=KEY_STAGES)
+    path = _put_finished(prepared, "120735310440")
+    caplog.clear()
+    plan(prepared)
+    assert f"{path} holds municipal keys of 1 January 2022" in caplog.text
+    # a subset file never carries the key
+    subset = _key_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["12073"]\n')
+    path = _put_finished(subset, None)
+    caplog.clear()
+    plan(subset)
+    assert path.name not in caplog.text
+
+
+# --- output files of another fit ---------------------------------------------------------------
+
+FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False, "building_types_from_dwellings": False}
+NEW = {name: True for name in FORMER}
+
+
+def _output_config(tmp_path, settings, *, subset=False, extend=True):
+    scope = '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n' if subset else ""
+    return _cfg(tmp_path, "[harmonize]\n" + "".join(f"{k} = {str(v).lower()}\n" for k, v in settings.items())
+                + scope + f"[stages]\nextend = {str(extend).lower()}\n")
+
+
+def _put_output(cfg, level, fit, column="x"):
+    """An output file with the settings ``fit``; None: a file from before the settings were stored."""
+    path = cfg.out_1 if level == "1km" else _files("extend_100m", cfg)[0]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame = pd.DataFrame({column: [1.0]})
+    frame.to_parquet(path) if fit is None else write_frame(frame, path, fit)
+    return path
+
+
+def _refusal(cfg, **options):
+    with pytest.raises(ValueError) as error:
+        plan(cfg, **options)
+    return str(error.value)
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("in_file, wanted", [(FORMER, NEW), (NEW, FORMER), (None, NEW)])
+def test_100m_fit_on_a_1km_output_of_the_other_fit_is_refused(tmp_path, in_file, wanted, subset):
+    """A run broke off between the two extend stages, or the national run of the tag wrote the 1 km file."""
+    cfg = _output_config(tmp_path, wanted, subset=subset)
+    path = _put_output(cfg, "1km", in_file)
+    message = _refusal(cfg)
+    assert str(path) in message and "--from extend --force" in message
+    for name, value in wanted.items():
+        assert f"{name} is {str(not value).lower()} in the file and {str(value).lower()} in the config" in message
+        assert f"{name} = {str(not value).lower()}" in message.split("[harmonize]")[1]
+    # both ways out
+    actions = {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage="extend")}
+    assert actions["extend_1km"] == actions["extend_100m"] == "run"
+    plan(_output_config(tmp_path, in_file or FORMER, subset=subset))
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("in_file, wanted", [(FORMER, NEW), (NEW, FORMER), (None, NEW)])
+def test_finished_outputs_are_not_described_by_other_settings(tmp_path, in_file, wanted, subset):
+    """Only sanity would run, and the manifest would name the settings of the config."""
+    cfg = _output_config(tmp_path, wanted, subset=subset)
+    _put_output(cfg, "1km", wanted)
+    path = _put_output(cfg, "100m", in_file)
+    for options in ({}, {"from_stage": "sanity"}):
+        assert str(path) in _refusal(cfg, **options)
+    # a stage that is off cannot repeat the file before it is switched on
+    message = _refusal(_output_config(tmp_path, wanted, subset=subset, extend=False))
+    assert str(path) in message and "extend = true in [stages]" in message
+
+
+def test_only_the_setting_that_differs_is_named(tmp_path):
+    cfg = _output_config(tmp_path, NEW)
+    path = _put_output(cfg, "1km", {"two_level_topics": True})  # written before the other setting existed
+    message = _refusal(cfg)
+    assert str(path) in message and "full_weight_dwelling_types" in message and "two_level_topics" not in message
+
+
+@pytest.mark.parametrize("wanted, in_file", [
+    (NEW, NEW), (FORMER, FORMER), (FORMER, None), (FORMER, {}), (NEW, {**NEW, "of_another_stage": True})])
+def test_outputs_with_the_settings_of_the_config_are_accepted(tmp_path, wanted, in_file):
+    cfg = _output_config(tmp_path, wanted)
+    for level in ("1km", "100m"):
+        _put_output(cfg, level, in_file)
+        actions = {s["name"]: s["action"] for s in plan(cfg)}
+        assert actions["extend_1km"] == "skip-cached" and actions["sanity"] == "run"
+    assert actions["extend_100m"] == "skip-cached"
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("old_level", ["1km", "100m"])
+@pytest.mark.parametrize("in_file, wanted", [(False, True), (None, True), (True, False)])
+@pytest.mark.parametrize("stage, setting", [("tenure", "owner_quote_dash_as_zero"),
+                                            ("vacancy", "vacancy_gaps_from_households")])
+def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, in_file, wanted, old_level, subset):
+    """One of the two files comes from a run in which the stage used its other rule for cells without a quote."""
+    settings = {**NEW, f"derived_{stage}": True, setting: wanted}
+    cfg = _output_config(tmp_path, settings, subset=subset)
+    path = {}
+    for level in ("1km", "100m"):
+        value = in_file if level == old_level else wanted
+        fit = NEW if value is None else {**NEW, setting: value}
+        path[level] = _put_output(cfg, level, fit, _added(stage, level))
+    for options in ({}, {"from_stage": "sanity"}):
+        message = _refusal(cfg, **options)
+        assert str(path[old_level]) in message and "--from extend --force" in message
+        assert f"{setting} is {str(not wanted).lower()} in the file" in message
+        assert "two_level_topics" not in message
+    plan(cfg, force=True, from_stage="extend")
+    plan(dataclasses.replace(cfg, **{f"derived_{stage}": False}))  # nobody asks for these columns
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("stage, setting", [("tenure", "owner_quote_dash_as_zero"),
+                                            ("vacancy", "vacancy_gaps_from_households"),
+                                            ("extend_1km", "two_level_topics")])
+def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, setting, subset, caplog):
+    """A national and a subset run of a tag have one 1 km file. The second one may not refit it unasked."""
+    on = {f"derived_{stage}": True} if stage in ADDS else {}
+    cfg = _output_config(tmp_path, {**NEW, **on, setting: False}, subset=subset)
+    other = dataclasses.replace(cfg, mode="national" if subset else "subset")
+    if stage in ADDS:
+        _put_output(cfg, "1km", {**NEW, setting: True})
+    path = _put_output(other, "100m", {**NEW, setting: True}, ADDS.get(stage, "x"))
+    message = _refusal(cfg)
+    assert str(path) in message and "shares the 1 km file" in message and "version_tag" in message
+    assert f"{setting} is true in the file and false in the config" in message
+    assert not caplog.records
+    plan(cfg, force=True)  # asked for: the next run of the other mode is refused
+    assert f"compute {path.name} again afterwards" in caplog.text
+    plan(dataclasses.replace(cfg, **{setting: True}))
+    if stage in ADDS:  # the other file has no such columns yet, so nothing is lost
+        _put_output(cfg, "1km", {**NEW})
+        _put_output(other, "100m", {**NEW})
+        plan(cfg)
+
+
+@pytest.mark.parametrize("fine", [True, False])
+def test_each_file_is_compared_with_the_settings_of_its_own_level(tmp_path, fine):
+    """The 1 km ages come from the stages, the 100 m table is a prepared one: nobody knows how it was fitted."""
+    def config(mode):
+        return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = {str(fine).lower()}\n"
+                              f"[stages]\ntopics8 = true\nextend = true\n[scope]\nmode = \"{mode}\"\n"
+                              + 'ars_prefixes = ["03101"]\n' * (mode == "subset"))
+
+    national, subset = config("national"), config("subset")
+    fit = extend_fit(national, "100m")
+    assert fit["fine_age_groups"] is None and extend_fit(national, "1km")["fine_age_groups"] is fine
+    path = _put_output(national, "100m", fit)
+    for level in ("1km", "100m"):
+        _put_births(subset, level, two_level=True)
+    for stage in ("ages", "topics8") * fine:
+        file = subset.work_dir / names.work(stage, "1km")
+        pd.read_parquet(file).assign(**dict.fromkeys(make_infr_bins("1km").cols_to_ranges, 1.0)).to_parquet(file)
+    plan(subset)
+    # a setting that both files know still counts
+    _put_births(subset, "100m", two_level=True).unlink()
+    path = _put_output(national, "100m", {**fit, "two_level_topics": False})
+    message = _refusal(subset)
+    assert str(path) in message and "two_level_topics is false in the file" in message
+    assert "fine_age_groups" not in message
+
+
+def test_a_setting_that_does_not_reach_the_1km_file_does_not_protect_it(tmp_path):
+    """The mirrored case: the 1 km table is a prepared one, so the run writes the same 1 km file with either setting."""
+    cfg = _cfg(tmp_path, '[harmonize]\nfine_age_groups = false\n[stages]\nregiostar = true\n'
+                         '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n')
+    assert extend_fit(cfg, "1km")["fine_age_groups"] is None and extend_fit(cfg, "100m")["fine_age_groups"] is False
+    national = dataclasses.replace(cfg, mode="national")
+    fit = {**extend_fit(cfg, "100m"), "fine_age_groups": True}
+    _put_output(national, "100m", fit)
+    assert {s["name"]: s["action"] for s in plan(cfg)}["extend_1km"] == "run"
+    path = _put_output(national, "100m", {**fit, "two_level_topics": False})
+    message = _refusal(cfg)
+    assert str(path) in message and "two_level_topics is false" in message and "fine_age_groups" not in message
+
+
+def test_files_without_tenure_columns_yet_are_accepted(tmp_path):
+    cfg = _output_config(tmp_path, {**NEW, "derived_tenure": True})
+    for level in ("1km", "100m"):
+        _put_output(cfg, level, NEW)
+    assert {s["name"]: s["action"] for s in plan(cfg)}["tenure"] == "run"
+
+
+@pytest.mark.parametrize("subset", [False, True])
+@pytest.mark.parametrize("stage, starts", [("tenure", ("vacancy", "sanity")), ("vacancy", ("sanity",))])
+def test_a_start_behind_a_stage_that_has_not_run_names_this_stage(tmp_path, stage, starts, subset):
+    """The files have no such columns yet. That is no fit with other settings, and nothing else is to be repeated."""
+    cfg = _output_config(tmp_path, {**NEW, f"derived_{stage}": True, "derived_vacancy": True}, subset=subset)
+    for level in ("1km", "100m"):
+        path = _put_output(cfg, level, NEW)
+    for start in starts:
+        for present in ("neither file", "1km"):  # a run can also break off between the two files
+            message = _refusal(cfg, from_stage=start)
+            assert f"has no columns of the stage {stage} yet" in message and f"--from {stage}," in message
+            assert f"derived_{stage} = false" in message
+            assert "other settings" not in message and "--force" not in message
+            _put_output(cfg, "1km", {**NEW, **SETTINGS[stage](cfg)}, _added(stage, "1km"))
+            assert (str(path) in message) == (present == "1km")
+        _put_output(cfg, "1km", NEW)
+    assert {s["name"]: s["action"] for s in plan(cfg, from_stage=stage)}[stage] == "run"
+    # Only the 100 m file has them: the stage counts as finished, so it has to be forced.
+    _put_output(cfg, "100m", {**NEW, **SETTINGS[stage](cfg)}, _added(stage, "100m"))
+    assert f"--from {stage} --force," in _refusal(cfg, from_stage="sanity")
+    assert {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage=stage)}[stage] == "run"
+
+
+@pytest.mark.parametrize("stage", ["tenure", "vacancy"])
+def test_a_national_stage_behind_extend_does_not_read_the_old_tables(tmp_path, stage):
+    """Country of birth and municipal keys, as in the test of the ages: the outputs hold values of their own."""
+    cfg = dataclasses.replace(_key_config(tmp_path), **{f"derived_{stage}": True})
+    _put_keys(cfg, old=KEY_STAGES)
+    _put_births(cfg, "100m", two_level=False, name=names.work("regiostar", "100m"))
+    _put_finished(cfg, "120735051440")
+    assert {s["name"]: s["action"] for s in plan(cfg, from_stage=stage)}[stage] == "run"
+    subset = _key_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["12073"]\n')
+    subset = dataclasses.replace(subset, **{f"derived_{stage}": True})
+    _put_finished(subset, None)
+    assert "municipal keys of 1 January 2022" in _refusal(subset, from_stage=stage)
+    _put_keys(cfg)
+    path = _put_births(cfg, "100m", two_level=False)
+    assert str(path) in _refusal(subset, from_stage=stage)
+
+
+def test_unreadable_output_is_named(tmp_path):
+    cfg = _output_config(tmp_path, NEW)
+    path = _put_output(cfg, "1km", NEW)
+    path.write_bytes(b"not a parquet file")
+    assert path.name in _refusal(cfg)
+
+
+def test_the_message_on_old_birth_tables_comes_first(tmp_path):
+    cfg = _birth_config(tmp_path, True)
+    _put_births(cfg, "1km", two_level=False)
+    _put_output(cfg, "1km", FORMER)
+    assert "--from topics8 --force" in _refusal(cfg)

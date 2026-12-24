@@ -64,7 +64,7 @@ affected column at 10km.
 | Column | Note |
 |--------|------|
 | `Eigentuemerquote_Eigentuemerquote_{level}-Gitter` | Owner-occupancy share; z22data has this, T: does not (it was available but not included in notebook merge) |
-| `Wohngebaeude_Anzahl_Wohnungen_{level}-Gitter` | `dwellings_0` from z22data = 21.3M residential dwellings; T: "Insgesamt_Wohnungen" columns hold the floor-space/rooms category sums (41.8M), a different universe |
+| `Wohngebaeude_Anzahl_Wohnungen_{level}-Gitter` | `dwellings_0` from z22data: the number of **rented** dwellings next to the average rent (20.8M at 100 m), equal in every cell to `AnzahlWohnungen_Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen`. The column name does not say so. T: "Insgesamt_Wohnungen" columns hold the floor-space/rooms category sums (41.8M), a different universe |
 
 ---
 
@@ -151,23 +151,24 @@ themselves are unaffected (158 EXACT out of 159 shared).
 
 ### T:-only features (NOT available in z22data)
 
-These features are in the T: notebook-era merged CSVs but **not published in z22data**
-because they are Zensus 2011-only or were not released in z22:
+These features are in the T: notebook-era merged CSVs but **not in z22data**. Destatis publishes the
+census tables below as grid data of the 2022 census. `merge` reads most of them from the official archives
+(`destatis_csv.py`, `DESTATIS_TABLES`):
 
-| T: feature topic | Reason not in z22data |
+| T: feature topic | Where CleanCensus gets it |
 |------------------|-----------------------|
-| `Alter_INFR` (INFR age classes: Unter3, 3bis5, ..., 75+) | z11-only INFR classification; z22 uses `age_short`/`age_long` |
-| `Baujahr_JZ` (JZ construction year, 11 classes) | z11 JZ scheme; z22 uses MZ classes (`building_constr_year`) |
-| `Seniorenstatus_eines_privaten_Haushalts` (senior status) | z11 only (`household_senior`) |
-| `Typ_priv_HH_Familie` (HH by family type) | z11 only (`household_family`) |
-| `Typ_priv_HH_Lebensform` (HH by lifestyle) | z11 only (`household_lifestyle`) |
-| `Grosse_Kernfamilie_bis6undmehrPers` (family size) | z11 only (`family_size`) |
-| `Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen` (rent count) | Auxiliary count not published |
-| `Religion` (3 categories) | z11 only (`religion`); z22 did not release religion grid data |
-| `Zahl_der_Staatsangehoerigkeiten` (number of citizenships) | z11 only (`citizenship_total`) |
+| `Alter_INFR` (INFR age classes: Unter3, 3bis5, ..., 75+) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`destatis_csv.py`, `DESTATIS_FINE_AGES`) |
+| `Baujahr_JZ` (JZ construction year, 11 classes) | Published for the 2022 census, only z22data lacks it; not used: CleanCensus takes the coarser MZ classes (`building_constr_year`) |
+| `Seniorenstatus_eines_privaten_Haushalts` (senior status) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`Seniorenstatus_eines_privaten_Haushalts.zip`) |
+| `Typ_priv_HH_Familie` (HH by family type) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`Typ_des_privaten_Haushalts_Familien.zip`) |
+| `Typ_priv_HH_Lebensform` (HH by lifestyle) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`Typ_des_privaren_Haushalts_Lebensform.zip`) |
+| `Grosse_Kernfamilie_bis6undmehrPers` (family size) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`Groesse_der_Kernfamilie.zip`) |
+| `Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen` (rent count) | Not missing: z22data publishes it as `dwellings_0` (see `Wohngebaeude_Anzahl_Wohnungen` above) |
+| `Religion` (3 categories) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`Religion.zip`) |
+| `Zahl_der_Staatsangehoerigkeiten` (number of citizenships) | Published for the 2022 census, only z22data lacks it; read from the Destatis archive (`Zahl_der_Staatsangehoerigkeiten.zip`) |
 | All `Insgesamt_*` universe-total columns in T: | Derived from category sums in T: notebook; z22 merged table derives totals similarly |
 | `werterlaeuternde_Zeichen_*` (annotation flags) | Destatis-internal annotation flags; not in z22data |
-| `AnzahlWohnungen_Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen` | Auxiliary count |
+| `AnzahlWohnungen_Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen` | Not missing: the same count, `dwellings_0` |
 
 ### Swapped z22data feature names (building_size vs dwelling_building_size) — REPORTED & FIXED UPSTREAM 2026-06-12
 

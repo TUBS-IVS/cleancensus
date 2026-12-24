@@ -46,10 +46,14 @@ import pytest
 import cleancensus.destatis_csv as dnew
 import cleancensus.z22 as znew
 from cleancensus import names
+from cleancensus.ages_stage import make_infr_bins
+from cleancensus.config import load_config
+from cleancensus.ingest_totals import collapse_population_totals
 from tests._bitwise import BitwiseMismatch, assert_bitwise_equal
 from tests.reference import destatis_csv_main as dref
 from tests.reference import z22_5615909 as zref
 from tests.reference import z22_main as zbase
+from tests.test_destatis_csv import FINE_AGES_ZIP, write_fine_ages
 
 FEATURES = list(znew.FEATURE_MAP)
 assert FEATURES == list(zref.FEATURE_MAP) == list(zbase.FEATURE_MAP)
@@ -547,6 +551,8 @@ class _Cfg:
         self.inputs_dir = root / "data" / "inputs"
         self.work_dir = root / "data" / "work"
         self.destatis_raw_dir = root / "data" / "raw" / "destatis"
+        self.destatis_dir = None    # [data] destatis_raw_dir is not set
+        self.fine_age_groups = False
 
 
 LEVEL_GRID = {
@@ -648,8 +654,11 @@ def run_merge_both(mod_z, mod_d, tmp_path: Path, with_destatis=True):
 
 
 def _expected_merge_log(ref_msgs: list[str]) -> list[str]:
-    """The one intended difference: 'ingesting ...' now comes before 'building ...'."""
-    out = list(ref_msgs)
+    """The two intended differences: 'ingesting ...' now comes before 'building ...', and the
+    warning about the missing folder names the number of all ZIPs."""
+    zips = len(dnew.DESTATIS_TABLES) + len(dnew.DESTATIS_TOTALS_ONLY)
+    out = [m.replace("Copy the 6 ZIPs there to include the 6 missing topics.",
+                     f"Copy the {zips} ZIPs there to include their topics.") for m in ref_msgs]
     i = 0
     while i < len(out):
         if "building z22 merged table" in out[i]:
@@ -669,6 +678,112 @@ def test_run_merge_files_identical(tmp_path, with_destatis):
     assert outcome == ("ok", None) and sorted(files) == sorted(LEVEL_GRID)   # really compared
     added = [m for m in logs["merge"] if "Destatis-CSV columns" in m]
     assert len(added) == (3 if with_destatis else 0)                          # supplement joined
+
+
+def test_fine_age_groups_only_add_their_columns(tmp_path, monkeypatch):
+    """At 10 km and 1 km, behind all other columns; so the population totals are the same."""
+    monkeypatch.setattr(znew, "download_z22", lambda *a, **k: [])
+    tables = {}
+    with workers(1):
+        for on in (False, True):
+            cfg = make_pipeline_root(tmp_path / str(on))
+            cfg.fine_age_groups = on
+            write_fine_ages(cfg.destatis_raw_dir, rows=_fine_age_rows(cfg))
+            znew.run_merge_z22(cfg)
+            tables[on] = {lv: pd.read_parquet(cfg.work_dir / names.work("merge", lv)) for lv in LEVEL_GRID}
+    for lv in LEVEL_GRID:
+        off, on = tables[False][lv], tables[True][lv]
+        fine = [] if lv == "100m" else list(make_infr_bins(lv).cols_to_ranges)
+        assert list(on.columns) == [*off.columns, *fine]
+        assert_bitwise_equal(on[off.columns], off)
+        if fine:
+            assert on[fine].notna().any().all()
+            totals = [collapse_population_totals(t.copy(), lv, verbose=False)[0][f"POP_TOTAL_{lv}"] for t in (off, on)]
+            assert_bitwise_equal(*totals)
+
+
+def test_fine_age_groups_come_from_the_folder_in_the_config(tmp_path, monkeypatch):
+    """[data] destatis_raw_dir holds for all archives; the default folder does not even exist."""
+    monkeypatch.setattr(znew, "download_z22", lambda *a, **k: [])
+    fake = make_pipeline_root(tmp_path)
+    write_fine_ages(fake.destatis_raw_dir, rows=_fine_age_rows(fake))
+    fake.destatis_raw_dir.rename(tmp_path / "zips")
+    (tmp_path / "c.toml").write_text('[data]\ndestatis_raw_dir = "zips"\n', encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    assert cfg.inputs_dir == fake.inputs_dir.resolve() and cfg.fine_age_groups
+    with workers(1):
+        znew.run_merge_z22(cfg)
+    for level in ("10km", "1km"):
+        merged = pd.read_parquet(cfg.work_dir / names.work("merge", level))
+        assert merged[list(make_infr_bins(level).cols_to_ranges)].notna().any().all()
+    (tmp_path / "zips" / FINE_AGES_ZIP).unlink()
+    with pytest.raises(FileNotFoundError) as error:
+        znew.run_merge_z22(cfg)
+    assert str(cfg.destatis_raw_dir / FINE_AGES_ZIP) in str(error.value)
+
+
+def _population_file(cfg, level) -> Path:
+    return cfg.inputs_dir.parent / "raw" / "z22" / level / "population_0.parquet"
+
+
+def _fine_age_rows(cfg, share=1.0) -> dict:
+    """Rows of the fine age archive by level: ``share`` of the persons of z22, spread over the groups."""
+    rows = {}
+    for level in ("10km", "1km"):
+        z22 = pd.read_parquet(_population_file(cfg, level))
+        # rounded so that the sum is exactly the share
+        persons = np.diff(np.round(z22["value"].cumsum() * share), prepend=0).astype(int)
+        ids = znew.make_gitter_ids(z22["x"].to_numpy(), z22["y"].to_numpy(), level)
+        rows[level] = [";".join([gid, "1", "2", "0"] + [str(v) if v else "–" for v in [n - n // 11 * 10] + [n // 11] * 10])
+                       for gid, n in zip(ids, persons)]
+    return rows
+
+
+@pytest.mark.parametrize("case", ["right", "4 % short", "6 % short", "6 % above", "header only", "other ids", "only at 10 km",
+                                  "one square"])
+def test_fine_age_groups_must_hold_the_population(tmp_path, monkeypatch, case):
+    """A table that does not join would leave empty columns, and these stand for "fitted with the groups"."""
+    monkeypatch.setattr(znew, "download_z22", lambda *a, **k: [])
+    cfg = make_pipeline_root(tmp_path)
+    cfg.fine_age_groups = True
+    rows = _fine_age_rows(cfg, {"4 % short": 0.96, "6 % short": 0.94, "6 % above": 1.06}.get(case, 1.0))
+    if case == "header only":
+        rows = {}
+    elif case == "other ids":
+        rows = {level: [r.replace("CRS3035RES", "") for r in lines] for level, lines in rows.items()}
+    elif case == "only at 10 km":
+        rows["1km"] = []
+    elif case == "one square":
+        rows = {level: lines[:1] for level, lines in rows.items()}
+    write_fine_ages(cfg.destatis_raw_dir, rows=rows)
+    with workers(1):
+        if case in ("right", "4 % short"):
+            znew.run_merge_z22(cfg)
+            return
+        with pytest.raises(ValueError) as error:
+            znew.run_merge_z22(cfg)
+    level = "1km" if case == "only at 10 km" else "10km"
+    message, persons = str(error.value), pd.read_parquet(_population_file(cfg, level))["value"].sum()
+    assert level in message and f"{persons:,}" in message and FINE_AGES_ZIP in message
+    assert "ids" in message and "empty or cut" in message
+    assert not (cfg.work_dir / names.work("merge", level)).exists()
+
+
+@pytest.mark.parametrize("folder", ["missing", "without the archive"])
+def test_missing_fine_age_groups_stop_the_merge_before_any_download(tmp_path, monkeypatch, folder):
+    def download(*args, **kwargs):
+        raise AssertionError("download started")
+
+    monkeypatch.setattr(znew, "download_z22", download)
+    cfg = make_pipeline_root(tmp_path, with_destatis=folder != "missing")
+    assert cfg.destatis_raw_dir.exists() == (folder != "missing")
+    cfg.fine_age_groups = True
+    with pytest.raises(FileNotFoundError) as error:
+        znew.run_merge_z22(cfg)
+    message = str(error.value)
+    assert str(cfg.destatis_raw_dir / "Alter_in_infrastrukturellen_Altersgruppen.zip") in message
+    assert "tools/download_raw_data.sh" in message and "fine_age_groups = false" in message
+    assert not cfg.work_dir.exists()
 
 
 # ================================================================== path coverage

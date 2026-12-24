@@ -1,18 +1,53 @@
-# Configuration Reference
+# Configuration
 
-cleancensus uses a single TOML config file.
-Pass it with `--config <path>` on every invocation.
+Every run is described by one TOML file, which is passed with `--config`:
 
+```bash
+uv run cleancensus --config config_mid_controls.toml --dry-run   # shows the plan without computing anything
+uv run cleancensus --config config_mid_controls.toml
 ```
-uv run cleancensus --config config.toml
-uv run cleancensus --config config.toml --dry-run   # prints the plan, no I/O
-```
 
-The config file is loaded by `cleancensus/config.py:load_config()`.
-All paths in the config are resolved relative to the directory that contains the config file.
+The files that are part of the repository are listed in the [README](../README.md#quick-start), and `config.example.toml` can be used
+as a template. Relative paths refer to the folder of the configuration file. An unknown section or key stops the run with a list of
+the valid ones, so that typing errors are noticed. Switches must be `true` or `false` without quotes.
 
-An unknown section or key is an error that names the valid ones, so a typo cannot be ignored. On/off
-keys must be `true` or `false` without quotes.
+| Section | Content |
+|---|---|
+| [Command line](#command-line) | Options of the program, worker processes |
+| [`[data]`](#data) | Folders, version tag, reference files |
+| [`[harmonize]`](#harmonize) | Topics and rules of the fit |
+| [`[scope]`](#scope) | Germany or selected districts |
+| [`[run]`](#run) | Final check, reports, manifest |
+| [`[stages]`](#stages) | Stages from the raw data to the prepared table |
+| [`[denoise]`](#denoise) | Optional denoising |
+| [Examples](#examples) | Selected districts, additional topic for an existing file |
+
+---
+
+## Command line
+
+| Option | Effect |
+|---|---|
+| `--config <file>` | Configuration file (required) |
+| `--dry-run` | Prints the plan and ends without computing or writing anything |
+| `--from <stage>` | Skips the stages before the given one and treats them as finished. From there on, all stages without an output file are computed, and with `--force` the finished ones as well |
+| `--force` | Computes finished stages again |
+| `-v`, `--verbose` | Detailed log (DEBUG) |
+| `-q`, `--quiet` | Only warnings and errors |
+| `--gemeinde-controls` | Converts the regional tables of the census into [municipal tables](GEMEINDE_CONTROLS.md) and ends without computing any stage |
+| `--fill {none,harmonize}` | Only with `--gemeinde-controls`: suppressed values remain empty (`none`, default) or are estimated (`harmonize`) |
+
+`--from` accepts the names of all 16 stages, for example `ages_100m`. The short names `ages`, `topics8` and `extend` start with the
+1 km part of the stage. `--from tenure --force` only computes the owners and renters, the vacant dwellings and the final check again.
+The new values replace the former columns in the files of `extend`.
+
+If a run with `--force` is interrupted, the files that it has not replaced yet are listed in `forced_run.json` in the folder of the
+intermediate files. A later run that would treat one of them as finished stops and names the command that computes them again. Only
+`--from sanity` starts, with a warning.
+
+The environment variable `CLEANCENSUS_MAX_WORKERS` sets the number of worker processes per stage. By default, all available
+processor cores except two are used. On Windows, the number is limited to 61. Since the stages run in processes of their own, a Python
+script that calls `run_pipeline` directly has to place this call inside an `if __name__ == "__main__":` block.
 
 ---
 
@@ -20,338 +55,206 @@ keys must be `true` or `false` without quotes.
 
 ### `[data]`
 
-| Key | Type | Default | Validation | Effect |
-|---|---|---|---|---|
-| `inputs_dir` | string (path) | `"data/inputs"` | Must exist at run time | Directory containing the three canonical input files |
-| `outputs_dir` | string (path) | `"data/outputs"` | Created if absent | Destination for versioned output parquet files and the run manifest |
-| `version_tag` | string | `"v2"` | Any string; avoid spaces and slashes | Appended to output file names to distinguish pipeline runs |
-| `destatis_raw_dir` | string (path) | *(derived)* | Optional | Override for the Destatis CSV ZIPs directory (default: `data/raw/destatis/`, next to `inputs_dir`). `tools/download_raw_data.sh` fills the default folder. |
-| `regiostar_ref` | string (path) | *(auto-discovered)* | Optional | Override the BBSR RegioStaR reference workbook. Default: auto-discovers the BBSR Referenz Gemeinden Gebietsstand 31.12.2022 xlsx in `data/raw/regiostar/`. Without either, the stage stops with an error. |
-| `regiostar_sheet` | string | `""` | Optional | Sheet name within the `regiostar_ref` workbook. Leave empty for auto-detection. |
-| `regionaltabellen_xlsx` | string (path) | *(derived)* | Optional | Path to `Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` for `--gemeinde-controls`. Default: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`. |
-| `vg250_gpkg_path` | string (path) | *(auto-discovered)* | Optional | Override for the BKG VG250 GeoPackage used by the `gemeinde` stage. Default resolution: (1) this key, (2) `data/raw/vg250/DE_VG250.gpkg`. Without either, the stage stops with an error. |
-| `gemeinde_age_csv_path` | string (path) | *(auto-discovered)* | Optional | Override for the GENESIS 1000A-2027 CSV used by the `gender` stage. Default resolution: (1) this key, (2) `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv`. Without either, the stage stops with an error. |
+| Key | Default | Effect |
+|---|---|---|
+| `inputs_dir` | `"data/inputs"` | Folder of the [prepared input files](DATA.md#prepared-input-files) |
+| `outputs_dir` | `"data/outputs"` | Folder of the results. It is created if it does not exist |
+| `version_tag` | `"v2"` | Last part of the names of the output files, which distinguishes the runs. It should contain neither spaces nor slashes |
+| `destatis_raw_dir` | `data/raw/destatis/` | Folder of the [supplementary archives](DATA.md#supplementary-tables), which `tools/download_raw_data.sh` fills. If the key is set and the folder contains none of the archives, `merge` stops |
+| `vg250_gpkg_path` | `data/raw/vg250/DE_VG250.gpkg` | Municipal boundaries for the stage `gemeinde` (VG250 of the BKG, 1 January 2022, EPSG:25832) |
+| `gemeinde_age_csv_path` | `data/raw/genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` | Age and sex per municipality for the stage `gender` ([table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027)) |
+| `regiostar_ref` | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | RegioStaR classes of the municipalities for the stage `regiostar` (BBSR, 31 December 2022) |
+| `regiostar_sheet` | `""` | Sheet of this file. If it is empty, the sheet is detected |
+| `regionaltabellen_xlsx` | `data/raw/regionaltabellen/Regionaltabelle_`<br>`Bildung_Erwerbstaetigkeit.xlsx` | Regional tables for `--gemeinde-controls` |
+
+If a key is set, only this path is used, and a stage stops with an error if its file is missing. The folders `work/`, `work_denoise/`
+and `raw/` with the grid tables, the supplementary archives and the regional tables are located next to `inputs_dir`. In contrast,
+the default files of `vg250_gpkg_path`, `gemeinde_age_csv_path` and `regiostar_ref` always belong to the folder of the repository.
 
 ### `[harmonize]`
 
-Exactly one of `topics` or `tiers` may be specified; specifying both raises an error.
-If neither is specified, the pipeline uses the MiD-controllable default:
-`["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`.
-MiD = Mobilität in Deutschland, the German national household travel survey (2023 edition).
-The default topics are exactly those census attributes that the MiD household data can serve
-as PopulationSim controls for: building type via the geocoded `haustyp` variable
-(`Whg_Gebaeudetyp`) and senior status via household member ages (`HH_Seniorenstatus`).
+The first four keys determine what is harmonized:
 
-| Key | Type | Default | Validation | Effect |
-|---|---|---|---|---|
-| `topics` | list of strings, or the literal string `"all"` | *(omit for default)* | Each name must be in `RAW_TOPICS`; `"all"` selects all 14 catalog topics; mutually exclusive with `tiers` | Explicit list of topic names to harmonize |
-| `tiers` | list of integers | *(omit for default)* | Values must be from `{1, 2, 3}`; mutually exclusive with `topics` | Selects all topics belonging to the given tiers |
-| `derived_tenure` | bool | `false` | — | When `true`, runs `run_tenure` after the harmonization stages and appends tenure checks to `run_sanity`. Tenure anchors to the harmonized household total and reads the harmonized dwelling total of the rooms table; both are already present in the 100 m INPUT file. It does **not** require any specific topic in `[harmonize].topics`. |
-| `derived_vacancy` | bool | `false` | — | When `true`, runs `run_vacancy` after the harmonization stages and adds `BewohntWhg_Leerstand_*` (occupied) and `LeerstehendWhg_Leerstand_*` (vacant) dwelling columns to both the 1 km and 100 m outputs. Anchored to the universe-A dwelling total (Wohnungen nach Zahl der Raeume ≈ 41.8 M). Signal: `Leerstandsquote > 0`; zero-quote cells receive parent-share fill. National vacancy rate ≈ 4.26 % (official Zensus 2022 ≈ 4.3 %). |
+| Key | Default | Effect |
+|---|---|---|
+| `topics` | – | List of [topics](DATA.md#topics), or `"all"` for all 14 additional topics |
+| `tiers` | – | List with the values 1, 2 or 3, which selects all topics of these tiers, for example `[1, 2]` |
+| `derived_tenure` | `false` | Derives [owners and renters](DATA.md#tenure-columns-when-derived_tenure--true). No specific topic is required |
+| `derived_vacancy` | `false` | Derives [occupied and vacant dwellings](DATA.md#vacancy-columns-when-derived_vacancy--true) |
+
+Either `topics` or `tiers` can be set, and an error is raised if both are given. If neither is set, `Whg_Gebaeudetyp` and
+`HH_Seniorenstatus` are harmonized, since the German travel survey Mobilität in Deutschland (MiD) 2023 contains both attributes, i.e.
+the building type of the household (`haustyp`) and the ages of its members. If dwellings by type (`Whg_Gebaeudetyp`) are used,
+buildings by type (`Geb_Gebaeudetyp`) should be harmonized as well. Otherwise, a cell can contain apartments but no apartment
+building.
+
+The following switches select the rules of the fit. They are set to `true` by default, and `false` restores the fit of earlier
+versions:
+
+| Switch | Effect of `true` | Recomputed from |
+|---|---|---|
+| `two_level_topics` | Fits `Geburtsland` and `Pers_StaatsangGruppen` in two steps, first Deutschland and Ausland, then the four groups inside Ausland ([method](METHOD.md#two-level-topics)) | `topics8` |
+| `full_weight_dwelling_types` | Fits dwellings by building type to the numbers of the cell itself instead of the average of its square ([method](METHOD.md#dwellings-by-building-type)) | `extend` |
+| `building_types_from_dwellings` | Does the same for buildings by type and estimates hidden buildings from the dwellings of the cell ([method](METHOD.md#buildings-by-type)). Only with the topic `Geb_Gebaeudetyp` | `extend` |
+| `owner_quote_dash_as_zero` | Reads a dash in the published owner rate as "no owner" and gives the rate a higher weight ([method](METHOD.md#quote-semantics)). Only with `derived_tenure` | `tenure` |
+| `vacancy_gaps_from_households` | Derives the vacant dwellings of cells without a rate from the published dwellings and households ([data](DATA.md#vacancy-columns-when-derived_vacancy--true)). Only with `derived_vacancy` | `vacancy` |
+| `fine_age_groups` | Also fits the ages of the 10 km and 1 km squares to eleven fine age groups ([method](METHOD.md#single-ages-ages-stage)) | `merge` |
+
+Existing files keep their values until they are computed again from the stage in the last column on, for example with
+`--from topics8 --force`. A run is refused before it starts if it would build on intermediate files with other settings, or if
+finished output files have other settings ([stored settings](DATA.md#settings-stored-in-the-output-files)). In addition, the following
+applies to single switches:
+
+- **`building_types_from_dwellings`:** The inputs at 1 km and 100 m must contain the ten columns `*_Wohnung_Gebaeudetyp_Groesse_*` as
+  published, even if `Whg_Gebaeudetyp` is not a topic. The stage `extend` stops if they are missing or originate from an earlier run.
+- **`owner_quote_dash_as_zero`:** The stage `tenure` reads `data/raw/z22/{1km,100m}/owner_occupier_0.parquet`, even in runs with
+  prepared input files, and downloads the two files (10 MB) if they are missing. It stops if these files and the table of the run
+  originate from different versions of the census table.
+- **`fine_age_groups`:** The stage `merge` stops if the archive of the table is missing. If the ages originate from prepared input
+  files, their fit is not checked.
 
 ### `[scope]`
 
-| Key | Type | Default | Validation | Effect |
-|---|---|---|---|---|
-| `mode` | `"national"` or `"subset"` | `"national"` | Exactly one of the two values | `"national"` processes all cells; `"subset"` filters to the given ARS prefixes |
-| `ars_prefixes` | list of strings | `[]` | Required and non-empty when `mode = "subset"`; must be absent (or empty) when `mode = "national"` | ARS-5 codes (2-digit Land + 1-digit Regierungsbezirk + 2-digit Kreis) used to select 1 km parent cells for subset runs |
+| Key | Default | Effect |
+|---|---|---|
+| `mode` | `"national"` | `"national"` computes all cells, and `"subset"` the squares of selected districts |
+| `ars_prefixes` | `[]` | District keys with five digits (state, administrative district, district), for example `["03101"]` for Braunschweig. Required with `"subset"` and not permitted with `"national"` |
 
-`mode = "subset"` without `ars_prefixes` (and vice versa: `ars_prefixes` set with `mode = "national"`) raises a `ValueError` at config load, before anything runs.
-
-With the raw stages on, a subset run uses the 100 m tables a national run has left in `data/work/`. It cannot
-rebuild them: if they are missing, or `--force` covers them, the run is refused. Start it with
-`--from aggs --force` or later.
+If the stages from the raw data are switched on, a subset run uses the 100 m tables that a national run has left in the folder of the
+intermediate files, since it cannot compute them itself. If they are missing, the run is refused, and a national run with the same
+configuration is required first. The run is also refused if `--force` covers these tables. In this case, it is started with
+`--from aggs --force` or a later stage.
 
 ### `[run]`
 
-| Key | Type | Default | Validation | Effect |
-|---|---|---|---|---|
-| `sanity` | `"fail"`, `"warn"`, or `"skip"` | `"fail"` | Exactly one of the three values | `"fail"` — exit code 1 if any invariant check fails; `"warn"` — print failures but exit 0; `"skip"` — omit sanity stage entirely |
-| `write_manifest` | bool | `true` | — | When `true`, writes `run_manifest_<version_tag>.json` to `outputs_dir` on completion |
+| Key | Default | Effect |
+|---|---|---|
+| `sanity` | `"fail"` | Final check of the results ([README](../README.md#checks)). With `"fail"`, a violated rule leads to exit code 1. With `"warn"`, it is only reported, and with `"skip"`, the check is left out |
+| `consistency_report` | `true` | Writes the [consistency report](DATA.md#consistency-report) at the end of the check |
+| `write_manifest` | `true` | Writes the [run manifest](DATA.md#run-manifest) |
 
 ### `[stages]`
 
-Controls which data-producing stages execute.  `tenure` is controlled by
-`[harmonize].derived_tenure`; `sanity` is controlled by `[run].sanity` (not listed here).
+The section switches the stages from the raw data to the prepared table on. Only `extend` is on by default, which then reads the
+prepared input files. Owners and renters, vacant dwellings and the final check are controlled by the sections `[harmonize]` and
+`[run]`.
 
-By default only `extend = true`; all raw→prepared stages default to `false` (prepared-mode
-behaviour — the three canonical input files in `data/inputs/` are used directly).
-
-| Stage | Default | Description | Prerequisite |
+| Stage | Default | Content | Requires |
 |---|---|---|---|
-| `merge` | `false` | Download z22data Parquet files and assemble wide tables at 10 km / 1 km / 100 m | Internet access; writes to `data/raw/z22/` |
-| `totals` | `false` | Consensus-collapse population total columns; proportional cross-level adjustment | `merge` output in `work/` |
-| `ages` | `false` | Single-year age columns `AGE_0..AGE_100` via trust-mixed IPF | `totals` output in `work/` |
-| `gemeinde` | `false` | Spatial join of BKG VG250 Gemeinde polygons → ARS/Land/Kreis on 100 m cells | `ages` output; `vg250_gpkg_path` |
-| `gender` | `false` | Male/female age split using GENESIS 1000A-2027 per-Gemeinde shares + orphan backfill | `gemeinde` output; `gemeinde_age_csv_path` |
-| `topics8` | `false` | Trust-blended IPF downscaling of 8 original categorical topics 10 km → 1 km → 100 m | `gender` output |
-| `aggs` | `false` | Decade-binned gendered age aggregates (`M_AGE_0_9_agg` … `F_AGE_80_plus_agg`) | `topics8` output |
-| `regiostar` | `false` | Join 7 BBSR RegioStaR 2022 classification columns via 8-digit AGS | `aggs` output; `regiostar_ref` |
-| `extend` | **`true`** | Harmonize additional topics from the catalog (stage_a 10 km→1 km, stage_b 1 km→100 m) | Prepared input files in `data/inputs/` (or `regiostar` output) |
+| `merge` | `false` | Downloads the grid tables and merges them into one table per level | Internet access, supplementary archives |
+| `totals` | `false` | Combines the population totals of the tables and adjusts them to the level above | `merge` |
+| `ages` | `false` | Single ages 0 to 100 | `totals`, municipal table of the ages |
+| `gemeinde` | `false` | Municipality of each 100 m cell | `ages`, municipal boundaries |
+| `gender` | `false` | Men and women by age | `gemeinde`, municipal table of the ages |
+| `topics8` | `false` | Fit of the eight base topics | `gender` |
+| `aggs` | `false` | Ten-year age groups by sex | `topics8` |
+| `regiostar` | `false` | RegioStaR classes | `aggs`, RegioStaR file |
+| `extend` | `true` | Fit of the additional topics | `regiostar` or prepared input files |
 
-**Inputs of `extend`.** It reads the 10 km table of `ages`, the 1 km table of `topics8` and the 100 m
-table of `regiostar`, and for each of these stages that is off the prepared file in `inputs_dir`. New
-and old tables must not be mixed: with `extend` on, either all three stages are on (finished ones are
-not run again) or no raw→prepared stage at all. Any other combination stops before the first stage, also
-with `--dry-run`. To run only some raw stages, set `extend = false`.
-
-**External reference file config keys** (set these under `[data]` in the TOML):
-
-| Config key | Stage | Default resolution | Description |
-|---|---|---|---|
-| `vg250_gpkg_path` | `gemeinde` | `data/raw/vg250/DE_VG250.gpkg` | Path to BKG VG250 GeoPackage (`DE_VG250.gpkg`, reference date 2022-01-01, EPSG:25832). Download with `tools/download_raw_data.sh`. |
-| `gemeinde_age_csv_path` | `gender` | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` | Path to the GENESIS 1000A-2027 CSV export (population by age and sex at Gemeinde level). Download from [ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027). |
-| `regiostar_ref` | `regiostar` | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | Path to BBSR RegioStaR reference workbook. Default: auto-discovered in `data/raw/regiostar/`. |
-
-**CLI flags:**
-
-| Flag | Description |
-|---|---|
-| `--dry-run` | Print the resolved execution plan and exit; no I/O |
-| `--force` | Re-run stages even if their outputs already exist (bypass cache). If the run breaks off, the files it had not replaced yet stay listed in `data/work/forced_run.json`. A later run that would take one of them as finished stops and names the command that computes them again; only `--from sanity` starts, with a warning |
-| `--from <stage>` | Skip all stages before `<stage>` (treat them as already complete). From there on, stages whose output is missing run; add `--force` to recompute finished ones. To recompute `tenure` or `vacancy`, use `--from extend --force`: both add columns to the files of `extend` |
-| `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level parquets and exit. Does not run any pipeline stage. Source: `data/raw/regionaltabellen/Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx` (or `regionaltabellen_xlsx` in config). Writes `outputs_dir/gemeinde_controls/{erwerbsstatus,schulabschluss,berufl_abschluss}.parquet`. See [`docs/GEMEINDE_CONTROLS.md`](GEMEINDE_CONTROLS.md). |
-| `--fill {none,harmonize}` | Suppressed cells of the Gemeinde tables: keep them empty (`none`, default) or estimate them. Only with `--gemeinde-controls`, otherwise an error |
+`extend` reads the 10 km table of `ages`, the 1 km table of `topics8` and the 100 m table of `regiostar`. If one of these stages is
+switched off, the prepared file is read instead. Since new and old tables must not be mixed, either all three stages or none of the
+stages before `extend` have to be switched on. Finished stages are not computed again. Any other combination is refused before the
+first stage, even with `--dry-run`. If only some of the first stages are needed, `extend = false` has to be set.
 
 ### `[denoise]`
 
-Census denoising (optional): the IPF steps for ages and for all household tables use denoised 100 m
-cell values.
-Procedure: [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise). Off by default;
-off, every result is byte-identical with a run without the section. It is a switch of its own,
-not a `[stages]` entry; the stage `denoise` runs after `merge` and `ages_100m`, `topics8_100m` and
-`extend_100m` wait for it.
+The section switches on the optional denoising of the 100 m cells, as in
+[`config_denoise.toml`](../config_denoise.toml) for Germany. The fits of the ages and of all household tables then use
+corrected values, as described in [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise). If it is switched off, the
+results are identical to those of a run without this section. The stage `denoise` follows after `merge`, and the stages `ages_100m`,
+`topics8_100m` and `extend_100m` wait for it.
 
-| Key | Type | Default | Validation | Effect |
-|---|---|---|---|---|
-| `enabled` | bool | `false` | With `true`, `[data] version_tag` must end in `_dn` and the stages named below must be on; a tag ending in `_dn` is refused without the switch | Switches denoising on. All intermediates go to `data/work_denoise/` instead of `data/work/`, so a run never overwrites a file without denoising. |
-| `noise_sd` | float | `1.385` | `> 0`, and below 2.81 with `noise_max_shift = 4` (1.70 with 3, 3.86 with 5) | Standard deviation of the shift of a published count (noise model) |
-| `noise_max_shift` | int | `4` | `>= 3` | Largest shift in either direction |
-| `learn_share` | float | `0.09` | in `(0, 1]` | Share of the 1 km squares whose cells the regressions learn from |
-| `seed` | int | `4` | — | Seed of the draw of the learning squares; same inputs and seed give the same result for any number of processes |
-| `model_path` | string (path, relative to the config file) | *(none)* | Optional | A learned model of an earlier run (`denoise_model_<version_tag>.npz` in `outputs_dir`, also under the tag of the new run). Nothing is learned then; the model's noise variance must equal the one of `noise_sd`. |
+| Key | Default | Effect |
+|---|---|---|
+| `enabled` | `false` | Switches the denoising on. The `version_tag` must then end in `_dn`, and a tag with this ending is refused otherwise |
+| `noise_sd` | `1.385` | Standard deviation of the shift of a published count. The value has to be above 0 and, with `noise_max_shift = 4`, below 2.81 (1.70 with 3, 3.86 with 5) |
+| `noise_max_shift` | `4` | Largest shift in either direction, at least 3 |
+| `learn_share` | `0.09` | Share of the 1 km squares whose cells are used for learning, above 0 and at most 1 |
+| `seed` | `4` | Seed for the selection of these squares. The same inputs and the same seed give the same result for any number of processes |
+| `model_path` | – | Model of an earlier run (`denoise_model_<version_tag>.npz`), which is then used without learning, also under the tag of the new run. Its noise variance has to agree with `noise_sd` |
 
-An unknown key raises a `ValueError` at config load, and so do noise values outside the limits above: 1
-and 2 are never published, so the shifts of small counts could not average 0.
+The limits of the noise values result from the fact that 1 and 2 are never published. Outside these limits, the shifts of small
+counts could not have a mean of 0, and the configuration is refused.
 
-**Stages it needs.** The switch acts only where the raw→prepared chain runs: `merge`, `totals`,
-`ages`, `gemeinde`, `gender`, `topics8`, `aggs` and `regiostar` must be `true` in `[stages]`,
-otherwise the config is refused. With prepared files from `data/inputs/` the outputs would mix
-denoised and raw values. Finished stages are skipped anyway, so they need not be switched off.
+**Required stages.** All stages from `merge` to `regiostar` have to be switched on, since prepared input files would mix corrected
+and published values. Finished stages are skipped and do not have to be switched off.
 
-**Several tags, changed values.** All `_dn` tags share `data/work_denoise/`. The stage `denoise` counts as
-finished only if its report names exactly the `[denoise]` values of the config. With other values a
-plain run redoes `denoise` and every stage behind it (`ages_100m`, `gemeinde`, `gender`, `topics8_100m`,
-`aggs`, `regiostar`, `extend_100m`, `tenure`, `vacancy`); switching between two tags with different
-values therefore costs a new calculation each time. With the switch on, every finished stage is also
-redone when an enabled stage before it runs or has a newer file. `tenure` and `vacancy` only add columns
-to the output files and leave the file times as they are.
+**Folder.** All intermediate files are written into `data/work_denoise/` instead of `data/work/`, so that no file without denoising is
+overwritten. All tags with `_dn` share this folder. The stage `denoise` only counts as finished if its report contains exactly the
+values of the configuration. With other values, a run computes `denoise` and all stages behind it again, i.e. `ages_100m`, `gemeinde`,
+`gender`, `topics8_100m`, `aggs`, `regiostar`, `extend_100m`, `tenure` and `vacancy`. Alternating between two tags with different
+values therefore requires a new calculation each time.
 
-**Subset runs** (`[scope] mode = "subset"`) use the 100 m tables a national run has left in
-`data/work_denoise/` and cannot rebuild them: if these are missing or outdated, or `--force` covers
-`topics8_100m`, the run is refused. National and subset runs of one version tag need equal
-`[denoise]` values, because with `derived_tenure` a subset run rewrites the owner and renter columns of
-their shared 1 km file.
+**Outdated files.** With denoising, a finished stage is also computed again if an enabled stage before it is computed or has a newer
+file. `tenure` and `vacancy` only add columns to the output files and do not change their time stamps.
 
-**`--from`.** A start after `denoise` is refused with an error if the denoised files are missing or were
-made with other values. `--from sanity` is always allowed: it leaves the output files alone and writes
-the run manifest and the report on [persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes)
-again. A subset run takes that report from the shared files and skips it with a warning if these hold other
-values. Otherwise `--from` takes the files of the skipped stages as they are, even if they are older than
-the denoised values. The next run without `--from` puts that right.
+**Subset runs.** They use the 100 m tables of a national run in `data/work_denoise/` and are refused if these are missing or outdated,
+or if `--force` covers `topics8_100m`. The national run and the subset run of one version tag need the same values in `[denoise]`, since
+a subset run with `derived_tenure` writes the owners and renters of their shared 1 km file again.
 
-**Interrupted `--force` runs.** They can be resumed without `--force` once `merge` has finished, also after
-changed raw data: all other stages come after `merge`, so those not yet redone count as outdated. If the run
-broke off before that, or was started with `--from`, the next one can stop and name the `--force` command to use. A stage that breaks off while it writes
-leaves the former file as it was.
+**Start with `--from`.** A start after `denoise` is refused if the corrected values are missing or were computed with other settings.
+Otherwise, the files of the skipped stages are used as they are, even if they are older than the corrected values. The next run
+without `--from` corrects this. Missing or outdated corrected values do not prevent `--from sanity`, which leaves the output files
+unchanged and only writes the manifest and the two [reports](DATA.md#reports) again. It is still refused if the output files do not
+fit the configuration ([stored settings](DATA.md#settings-stored-in-the-output-files)). A subset run takes the
+[report on persons and household sizes](DATA.md#contradictions-between-persons-and-household-sizes) from the shared files and skips it
+with a warning if they contain other values.
 
-A national run needs about 46 GB of main
-memory (planning estimate, not yet measured); [`config_denoise.toml`](../config_denoise.toml) is
-the national profile. `python -m tools.denoise_check` checks the method on the raw data.
+**Interrupted runs with `--force`.** After `merge` has finished, they can be continued without `--force`, even if the raw data have
+changed, since all other stages follow after `merge` and count as outdated. If the run was interrupted earlier or started with
+`--from`, the next run can stop and name the required command. A stage that is interrupted while it writes leaves the former file
+unchanged.
+
+**Memory.** A national run with denoising needs as much main memory as a run without it
+([README](../README.md#run-time-and-memory)).
+
+`uv run python -m tools.denoise_check` tests the procedure on the raw data.
 
 ---
 
-## Example configurations
+## Examples
 
-### (a) National default — two MiD-controllable topics + tenure
+### Selected districts
 
-This is the configuration used for the validated national v2 run.
-
-```toml
-# config.toml — national default
-[data]
-inputs_dir  = "data/inputs"
-outputs_dir = "data/outputs"
-version_tag = "v2"
-
-[harmonize]
-topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"]
-derived_tenure = true
-
-[scope]
-mode = "national"
-
-[run]
-sanity = "fail"
-write_manifest = true
-```
-
-### (b) ZGB subset validation — equivalence gate before national run
-
-Use this pattern to test on the ZGB (Zweckverband Großraum Braunschweig — the regional
-association of Braunschweig, covering 8 Kreise in Lower Saxony: Braunschweig 03101,
-Salzgitter 03102, Wolfsburg 03103, Gifhorn 03151, Goslar 03153, Helmstedt 03154,
-Peine 03157, Wolfenbüttel 03158) region subset.
+The following file computes the eight districts of the Braunschweig region on the basis of prepared input files:
 
 ```toml
-# config_zgb_subset.toml — ZGB subset validation
 [data]
-inputs_dir  = "data/inputs"
-outputs_dir = "data/outputs"
-version_tag = "v2_zgb"
+version_tag = "v6_zgb"
 
 [harmonize]
-topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"]
-derived_tenure = true
-
-[scope]
-mode = "subset"
-ars_prefixes = ["03101", "03102", "03151", "03153", "03154", "03157", "03158", "03103"]
-
-[run]
-sanity = "fail"
-write_manifest = true
-```
-
-Then compare against the reference output using:
-```
-uv run python tools/equivalence_zgb.py --new data/outputs/cells_100m_..._v2_zgb_SUBSET.parquet \
-    --ref <reference.parquet>
-```
-
-### (c) Full catalog — all three tiers + tenure
-
-Run the complete 14-topic catalog plus tenure.
-Expect longer runtime (~2–3 h at 100 m) and larger output files.
-
-```toml
-# config_full.toml — all tiers 1-3 + tenure
-[data]
-inputs_dir  = "data/inputs"
-outputs_dir = "data/outputs"
-version_tag = "v3_full"
-
-[harmonize]
-tiers = [1, 2, 3]
-derived_tenure = true
-
-[scope]
-mode = "national"
-
-[run]
-sanity = "warn"       # downgrade to warn so the run always completes
-write_manifest = true
-```
-
-### (d) Tier 1+2 production — full _adj catalog for eqasim-bs controls
-
-This is the production harmonization scope used by the eqasim-bs control workflows.
-It harmonizes all 9 Tier-1+2 topics (building/dwelling characteristics + household
-composition + citizenship) and auto-validates `sum(cats) == *_adj` for all 9 via `run_sanity`.
-Outputs are named with `v3_tier1_2` so they do not overwrite the v2 two-topic reference run.
-
-```toml
-# config_tier1_2.toml — national production: Tier 1+2 (9 topics)
-[data]
-version_tag = "v3_tier1_2"
-
-[harmonize]
-tiers = [1, 2]          # resolves to 9 topics: 6 Tier-1 (Geb/Whg) + 3 Tier-2 (HH/Pers)
+topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]
 derived_tenure = true
 derived_vacancy = true
 
 [scope]
-mode = "national"
+mode = "subset"
+ars_prefixes = ["03101", "03102", "03103", "03151", "03153", "03154", "03157", "03158"]
 
 [run]
 sanity = "fail"
-write_manifest = true
-
-[stages]
-merge     = true
-totals    = true
-ages      = true
-gemeinde  = true
-gender    = true
-topics8   = true
-aggs      = true
-regiostar = true
-extend    = true
 ```
 
-The 9 resolved topic names are:
-- **Tier 1** (building/dwelling): `Geb_Gebaeudetyp`, `Geb_AnzahlWohnungen`, `Geb_Baujahr`,
-  `Geb_Energietraeger`, `Whg_Gebaeudetyp`, `Whg_Heizungsart`
-- **Tier 2** (household/citizenship): `HH_Seniorenstatus`, `HH_Familientyp`,
-  `Pers_Staatsangehoerigkeit`
+Two output files, for example of two versions, are compared cell by cell with
 
-`sanity = "fail"` ensures all 9 `sum(cats) == *_adj` invariants hold before the run exits.
+```bash
+uv run python tools/equivalence_zgb.py --new data/outputs/zensus2022_grid_100m_de_v6_zgb_SUBSET.parquet --ref <file>
+```
 
-### (e) Full mode — raw→final pipeline (all 11 stages)
+### Additional topic for an existing file
 
-Run the complete pipeline from the raw z22data Parquet files through to the final output.
-Requires internet access (merge stage) and the two external reference files (gemeinde/gender).
+If a topic is to be added to existing results, the 10 km table and the existing files at 1 km and 100 m are placed in `inputs_dir`
+under the names of the [prepared input files](DATA.md#prepared-input-files). No stage is switched on, and only the new topic is named:
 
 ```toml
-# config_fullmode.toml — complete raw->final pipeline
 [data]
-inputs_dir  = "data/inputs"
-outputs_dir = "data/outputs"
-version_tag = "v2_full"
+version_tag = "v3_midctrl_geb"         # the existing files are not overwritten
 
 [harmonize]
-topics = ["Whg_Gebaeudetyp", "HH_Seniorenstatus"]
-derived_tenure = true
-
-[scope]
-mode = "national"
-
-[run]
-sanity = "fail"
-write_manifest = true
-
-[stages]
-merge     = true
-totals    = true
-ages      = true
-gemeinde  = true
-gender    = true
-topics8   = true
-aggs      = true
-regiostar = true
-extend    = true
-
-# Paths to external reference files (auto-discovered under data/raw/ by default):
-# vg250_gpkg_path         = "data/raw/vg250/DE_VG250.gpkg"
-# gemeinde_age_csv_path   = "data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv"
-# regiostar_ref           = "data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx"
+topics = ["Geb_Gebaeudetyp"]
+building_types_from_dwellings = false  # the dwellings by type in the existing file are fitted, not published
 ```
 
----
-
-## Topic catalog
-
-For reference, the following topic names are valid in `topics = [...]`:
-
-**Tier 1** (building and dwelling characteristics):
-`Geb_Gebaeudetyp`, `Geb_AnzahlWohnungen`, `Geb_Baujahr`, `Geb_Energietraeger`,
-`Whg_Gebaeudetyp`, `Whg_Heizungsart`
-
-**Tier 2** (household composition and citizenship):
-`HH_Seniorenstatus`, `HH_Familientyp`, `Pers_Staatsangehoerigkeit`
-
-**Tier 3** (detailed citizenship, religion, family structure):
-`Pers_StaatsangGruppen`, `Pers_ZahlStaatsang`, `Pers_Religion`,
-`Fam_Groesse`, `Fam_TypNachKindern`
-
-Use `topics = "all"` to select all 14 topics at once.
+All other columns of the 100 m file are copied without changes. The 1 km file is written again, and its empty values become 0. If the
+switch in the last line is `true`, this input is refused. To estimate hidden buildings from the dwellings, `extend` has to compute both
+topics from the tables on which the existing files are based.

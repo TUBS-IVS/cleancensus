@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import textwrap
 from pathlib import Path
@@ -144,7 +145,10 @@ def _in_config(tmp_path):
 def test_manifest_has_no_denoise_block_when_the_switch_is_off(tmp_path, monkeypatch):
     resolved = _manifest(tmp_path, monkeypatch, "[denoise]\nseed = 5\n", {"parameters": {"seed": 4}})
     assert set(resolved) == {
-        "version_tag", "topics", "derived_tenure", "derived_vacancy", "mode", "ars_prefixes", "sanity", "stages"}
+        "version_tag", "topics", "derived_tenure", "derived_vacancy", "two_level_topics",
+        "full_weight_dwelling_types", "building_types_from_dwellings", "owner_quote_dash_as_zero",
+        "vacancy_gaps_from_households", "fine_age_groups",
+        "consistency_report", "mode", "ars_prefixes", "sanity", "stages"}
 
 
 def test_manifest_names_the_denoise_parameters(tmp_path, monkeypatch):
@@ -170,3 +174,24 @@ def test_manifest_says_when_the_denoise_parameters_are_unknown(tmp_path, monkeyp
     block = _manifest(tmp_path, monkeypatch, DENOISE_CONFIG, report)["denoise"]
     assert set(block) == {"parameters_unknown", "config_values"}
     assert reason in block["parameters_unknown"] and block["config_values"] == _in_config(tmp_path)
+
+
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("written", [True, False])
+def test_manifest_lists_only_a_consistency_report_of_this_run(tmp_path, monkeypatch, before, written):
+    """A report left by an earlier run of the tag (switch off, or the file was locked) is not listed."""
+    outputs = tmp_path / "data/outputs"
+    outputs.mkdir(parents=True)
+    path = outputs / "consistency_t.csv"
+    if before:
+        path.write_text("level\n")
+        os.utime(path, (1_000_000,) * 2)
+
+    def stages(cfg, **_):
+        if written:
+            path.write_text("level\n")
+        return {}, 0
+    monkeypatch.setattr("cleancensus.cli.run_pipeline", stages)
+    assert main(["--config", str(_write(tmp_path, '[data]\nversion_tag = "t"\n'))]) == 0
+    manifest = json.loads((outputs / "run_manifest_t.json").read_text(encoding="utf-8"))
+    assert (path.name in manifest["outputs"]) is written

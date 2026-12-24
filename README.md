@@ -1,596 +1,548 @@
-# cleancensus
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/hero-phone.svg">
+    <img src="docs/assets/readme/hero.svg" width="100%" alt="cleancensus, harmonized census grids for Germany. Animated view of Germany from the south with one column per square of 10 km. The blue part of a column shows the dwellings published in the 100 m cells, 33.9 million in total, and the orange part shows the 7.9 million dwellings restored by the harmonization.">
+  </picture>
+</p>
 
-**Analysis-ready German Zensus 2022 grid data at 100 m / 1 km / 10 km** — a reproducible
-pipeline of 12 stages and an optional denoising stage that resolves disclosure perturbation, harmonizes categorical topics across
-resolutions, and derives tenure and vacancy — producing consistent, zero-sanity-failure cell
-tables for synthetic-population generation.
+<p align="center">
+  <a href="#quick-start"><kbd>&nbsp;Quick start&nbsp;</kbd></a>&nbsp;
+  <a href="#method"><kbd>&nbsp;Method&nbsp;</kbd></a>&nbsp;
+  <a href="#corrected-values"><kbd>&nbsp;Corrected values&nbsp;</kbd></a>&nbsp;
+  <a href="#data"><kbd>&nbsp;Data&nbsp;</kbd></a>&nbsp;
+  <a href="#citation"><kbd>&nbsp;Citation&nbsp;</kbd></a>
+</p>
 
-[![Tests](https://img.shields.io/badge/tests-pytest-blue)](tests)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
-[![Paper](https://img.shields.io/badge/paper-doi%3A10.1016%2Fj.procs.2026.04.122-orange)](https://doi.org/10.1016/j.procs.2026.04.122)
-[![Data](https://img.shields.io/badge/data%20licence-dl--de%2Fby--2--0-blue)](#data)
+<p align="center">
+  <a href="https://doi.org/10.1016/j.procs.2026.04.122"><img src="https://img.shields.io/badge/paper-10.1016%2Fj.procs.2026.04.122-orange" alt="Paper: 10.1016/j.procs.2026.04.122"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.13%2B-blue" alt="Python 3.13 or newer"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
+  <a href="#licenses-of-the-data"><img src="https://img.shields.io/badge/data%20license-dl--de%2Fby--2--0-blue" alt="License of the census data: dl-de/by-2-0"></a>
+</p>
 
-![Germany at 100 m: population density and home-ownership rate, computed by this pipeline](docs/assets/hero_grids.png)
+cleancensus harmonizes the grid tables of the German census 2022. The published tables contradict each other, since the
+numbers are slightly altered for data protection and small numbers are left out. We therefore adjust 22 census topics until the
+categories of each cell add up to its total and the 100 m cells add up to their square kilometer. In addition, single years of
+age, age by sex, owners and renters, and vacant dwellings are derived for each cell. The resulting tables serve as input for
+synthetic populations, for example in the transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
 
-*3.15 million 100 m cells, harmonized by cleancensus*
+> [!IMPORTANT]
+> The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
+> have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
+> version tags before `v6_midctrl`.
 
-> **Known error in the right-hand map:** home ownership is drawn too high. The old formula left out cells with a suppressed ownership rate and weighted by residents, which gives 56 % nationally instead of the official 44 %. `tools/make_hero_figure.py` is corrected; the image will be redrawn with the next national run.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/numbers-phone.svg">
+    <img src="docs/assets/readme/numbers.svg" width="100%" alt="The census grid comprises 3,148,482 cells of 100 m, 212,758 squares of 1 km and 3,824 squares of 10 km. 22 census topics are harmonized.">
+  </picture>
+</p>
 
-```mermaid
-flowchart LR
-    subgraph RI["raw ingest"]
-        M["merge<br/>z22data parquets<br/>→ wide tables<br/>10 km / 1 km / 100 m"]
-        T["totals<br/>collapse POP_TOTAL<br/>cross-level adjust"]
-        A["ages<br/>AGE_0..100<br/>trust-mixed IPF"]
-    end
-    subgraph H["harmonize"]
-        G4["gemeinde<br/>VG250 spatial join<br/>ARS / Land / Kreis"]
-        G5["gender<br/>M-F split<br/>36-row backfill"]
-        T8["topics8<br/>8 original topics<br/>10 km → 1 km → 100 m"]
-        AG["aggs<br/>decade-binned<br/>gendered ages"]
-        RS["regiostar<br/>BBSR RegioStaR 2022<br/>null-rim 5 188 → 633"]
-        EX["extend<br/>additional topics<br/>stage_a 10 km→1 km<br/>stage_b 1 km→100 m"]
-    end
-    subgraph DV["derive & validate"]
-        TEN["tenure<br/>owner / renter HH<br/>from Eigentuemerquote"]
-        VAC["vacancy<br/>occupied / vacant Whg<br/>from Leerstandsquote"]
-        SAN["sanity<br/>0 failures<br/>5 invariants"]
-    end
-    M --> T --> A --> G4 --> G5 --> T8 --> AG --> RS --> EX
-    A -.->|1 km part runs in parallel<br/>with the 100 m chain| T8
-    T8 -.->|1 km| EX
-    EX --> TEN --> VAC --> SAN
-    SAN --> O1["zensus2022_grid_1km_de_v2.parquet<br/>212 758 cells"]
-    SAN --> O100["zensus2022_grid_100m_de_v2.parquet<br/>3 148 482 cells"]
-```
+## Contradictions in the published tables
 
----
+The statistical offices protect individual persons with the
+[cell key method](https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Zensus2022/Datenbank/geheimhaltung-cell-key-methode.html),
+which alters some of the numbers by a small amount. As a result, the categories of a table do not necessarily add up to its
+total, and the sum of the cells deviates from the number of their square. In addition, the numbers 1 and 2 never appear in the
+grid tables, and categories with few cases are missing altogether. The smaller the cells and the more detailed the categories,
+the larger this loss becomes.
 
-## Braunschweig 100 m pilot
+The title figure illustrates the effect for the dwellings by floor area. The table of the 10 km squares contains 41.8 million
+dwellings, but only 33.9 million of them appear in the 100 m cells. The height of each column grows with the square root of its
+dwellings, so that rural squares remain visible next to Berlin.
 
-The [pilot overview](docs/CLEANCENSUS_2026-12-21.md) compares household assignment
-and mobility experiments through variant O. The [IPF and PopulationSim summary](docs/CLEANCENSUS_IPF_POPSIM.md)
-and [detailed handover](docs/UEBERGABE_CLEANCENSUS_IPF_POPSIM.md) explain the control
-rounding trials, their limits and how to reproduce the [aggregate comparison](docs/results/braunschweig/replay_metrics.csv).
-These reports are in German. The five-way comparison covers 2,210 cells across
-eight districts, including 193 in Braunschweig. The experiments leave the default
-national pipeline unchanged.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/visible-phone.svg">
+    <img src="docs/assets/readme/visible.svg" width="100%" alt="One bar per census topic with the share of its cases that is published in the 100 m cells. The share ranges from 81.1 % for the floor area of dwellings and 81.4 % for families by age of the children to 99.8 % for the number of citizenships.">
+  </picture>
+  <br><b>Figure 1.</b> Share of each topic that is published in the 100 m cells, relative to the table of the 10 km squares.
+</p>
 
-The [pilot instructions](docs/JOINT_PILOT_REPORT.md) describe the additional
-inputs. In command examples, replace `project-server` with your own SSH alias.
-Restricted survey records, intermediate files and local environments stay outside Git.
+Figure 1 compares both levels for all 22 topics. The tables of dwellings by floor area and of families by age of the children
+lose almost a fifth of their cases at 100 m. In contrast, all tables of persons are nearly complete with more than 99 %.
 
-Run `uv run python -m pytest -q -rs tests` to see which optional checks are available.
-For the learning and optimization experiments, follow the [additional package setup](docs/VARIANT_HPLUS_BRAUNSCHWEIG.md).
-The download tests use Bash and unzip. On Windows, put the Git for Windows
-`usr/bin` directory first on the test process's PATH. The verification-root tests
-require permission to create symbolic links and can also run under Linux.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/square-phone.svg">
+    <img src="docs/assets/readme/square.svg" width="100%" alt="Two grids with the 100 m cells of one square kilometer. The published cells add up to 133 buildings, whereas the published square contains 165. The harmonized cells add up to 166.1 buildings, which equals the harmonized square; restored cells are marked in orange.">
+  </picture>
+  <br><b>Figure 2.</b> Buildings with 3 to 6 dwellings in the most populous square kilometer of Braunschweig before and after the
+  harmonization.
+</p>
 
-## 📋 The problem
+The effect on a single square is shown in Figure 2 for the buildings with 3 to 6 dwellings. According to the table of the 1 km
+squares, this square contains 165 such buildings, whereas its published cells only add up to 133. Cells with one or two of these
+buildings never show their number. The harmonization recognizes them by their published dwellings of the same building type and
+assigns the missing buildings to them. Subsequently, the cells add up to their square again. The square itself is adjusted to the
+10 km table and therefore changes slightly from 165 to 166.1.
 
-The Zensus 2022 grid release applies cell-level **disclosure control**: each cell's category
-counts are independently perturbed before publication. As a result, the sum of categories
-within a cell does not equal the published cell total, and the same universe measured at
-100 m, 1 km, and 10 km gives three inconsistent values for the same spatial extent.
+Models that use the published tables directly work with these contradictions. For example, iterative proportional fitting has no
+exact solution if the households by size and the households by type have different totals.
 
-Any downstream model that ingests these tables raw will work with contradictory marginals,
-produce IPF infeasibilities, or silently accumulate rounding errors.
+## Method
 
-The following toy example illustrates the problem for a single cell:
+The harmonization proceeds from coarse to fine, since the tables of the 10 km squares are the most complete ones. They set the
+totals of all topics. The 1 km squares are fitted to them first, and the 100 m cells are fitted to the 1 km squares afterwards.
 
-| Column | Raw published value |
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
+    <img src="docs/assets/readme/pipeline.svg" width="100%" alt="Dependency graph of the 16 stages. Light runs from the merged tables and the population totals through two lanes, one for the squares of 1 km and one for the cells of 100 m, to the checks of the finished files.">
+  </picture>
+  <br><b>Figure 3.</b> Stages of the pipeline in the order of their computation.
+</p>
+
+Each dot in Figure 3 represents a stage, and each line represents a dependency. One lane contains the calculations for the 1 km
+squares and the other one those for the 100 m cells. Stages that do not depend on each other run at the same time. The violet
+rings mark the stages that use denoised numbers if the optional denoising is switched on.
+
+The main steps are summarized below. Each card refers to the description of the respective method.
+
+<p align="center">
+  <a href="docs/METHOD.md#single-ages-ages-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-ages-phone.svg"><img src="docs/assets/readme/card-ages.svg" alt="Single ages: published age classes split into the ages 0 to 100."></picture></a>
+  <a href="docs/METHOD.md#age-by-sex-gender-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-sexes-phone.svg"><img src="docs/assets/readme/card-sexes.svg" alt="Men and women: male share of each age in the municipality."></picture></a>
+  <a href="docs/METHOD.md#two-level-topics"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-origin-phone.svg"><img src="docs/assets/readme/card-origin.svg" alt="Country of birth: Germany and abroad first, then the groups abroad."></picture></a>
+  <a href="docs/METHOD.md#3-trust-blended-downscaling-downscale_topic"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-buildings-phone.svg"><img src="docs/assets/readme/card-buildings.svg" alt="Buildings by type: hidden buildings estimated from their dwellings."></picture></a>
+  <a href="docs/METHOD.md#5-tenure-derivation"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
+  <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
+  <a href="docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: optional correction of the counts of small cells."></picture></a>
+  <a href="#checks"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-checks-phone.svg"><img src="docs/assets/readme/card-checks.svg" alt="Checks: sums, shares and gaps of the finished tables."></picture></a>
+</p>
+
+### Fit of a table
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/trust-phone.svg">
+    <img src="docs/assets/readme/trust.svg" width="100%" alt="Line chart of the weight that the numbers of a cell have in its fit. In most tables the weight rises from 40 % to 100 % at five cases per category. For owners and renters it rises from 80 % to 100 % at ten cases, and for dwellings and buildings by type it is close to 100 % in every cell.">
+  </picture>
+  <br><b>Figure 4.</b> Weight of the numbers of a cell depending on the size of the cell.
+</p>
+
+The numbers of a small cell consist largely of census noise. Therefore, the fit blends the numbers of each cell with the pattern
+of its square, and the weight of the cell increases with its size (Figure 4). In most tables, the numbers of the cell count in
+full from five cases per category. Dwellings and buildings by type count almost in full in every cell, since building types
+cluster and the average of a square says little about a single cell. The owner-occupancy rate lies in between.
+
+Subsequently, iterative proportional fitting adjusts the cells of a square until they match both the total of each cell and the
+sums of the square. The [method description](docs/METHOD.md) contains the equations and the treatment of special cases, and the
+scientific background is given in the [paper](#citation).
+
+### Topics
+
+The base topics are part of every output file, whereas the additional topics are selected in the configuration. Topics with
+different units cannot be compared with each other. This also holds for the two groups of dwelling tables, which have different
+totals.
+
+| Unit | Germany, million | Base topics | Additional topics |
+|---|---:|---|---|
+| Persons | 82.71 | marital status, country of birth | German or foreign citizenship, groups of citizenships, number of citizenships, religion |
+| Households | 40.24 | household size, type of household | households with seniors, households by family type |
+| Families | 21.68 | – | family size, families by age of the children |
+| Buildings | 19.96 | heating system | building type, dwellings per building, year of construction, heating fuel |
+| Dwellings by rooms and floor area | 41.81 | number of rooms, floor area | – |
+| Dwellings by building type and heating | 43.11 | heating fuel | building type, heating system |
+
+The column names and categories of all topics are listed in [`docs/DATA.md`](docs/DATA.md#produced-columns). Further columns
+contain the single ages by sex, ten-year age groups, the municipality and the RegioStaR classes of each cell, and, if switched
+on, the owners and renters and the vacant dwellings.
+
+<details>
+<summary><b>Stages in detail</b></summary>
+<br>
+
+| Stage | Task |
 |---|---|
-| Total households (`Insgesamt`) | 25 |
-| 1-person households | 8 |
-| 2-person households | 5 |
-| 3-person households | 4 |
-| 4-person households | 3 |
-| 5-person households | 2 |
-| **Sum of categories** | **22** |
+| `merge` | Downloads the grid tables and joins them to one table each for 10 km, 1 km and 100 m |
+| `totals` | Unites the population totals of the tables and scales the squares and cells to the level above |
+| `ages` | Splits the published age classes into the ages 0 to 100, from Germany to the 10 km squares, the 1 km squares and the 100 m cells |
+| `gemeinde` | Assigns each cell to a municipality of the boundaries of 1 January 2022 |
+| `gender` | Divides each age into men and women with the shares of the municipality |
+| `topics8` | Harmonizes the eight base topics |
+| `aggs` | Sums the single ages to ten-year groups, also by sex |
+| `regiostar` | Adds the RegioStaR classes of the municipality |
+| `extend` | Harmonizes the additional topics |
+| `tenure` | Derives owners and renters from the owner-occupancy rate (optional) |
+| `vacancy` | Derives occupied and vacant dwellings from the vacancy rate (optional) |
+| `sanity` | Checks the finished files and writes the reports |
+| `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell (optional) |
 
-`sum(categories) = 22 ≠ 25 = Insgesamt` — the discrepancy is the disclosure perturbation.
-cleancensus resolves this with trust-blended IPF: the 10 km totals serve as trusted anchors;
-fine-resolution cell distributions are adjusted so categories sum exactly to the corrected
-total at every resolution.
+The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in
+the 16 stages of Figure 3.
 
----
+</details>
 
-## 🧭 What the output looks like
+## Corrected values
 
-Six attributes computed end-to-end by the pipeline, shown for the **Braunschweig region** (50 × 50 km window, 100 m cells; the city Kreis is outlined in cyan, with a 10 km scale bar):
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg">
+    <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 52.9 %, published 52.9 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
+  </picture>
+  <br><b>Figure 5.</b> Values before and after the corrections of this version.
+</p>
+
+This version corrects several errors of earlier files. For the three values in the upper part of Figure 5, a published value is
+available for comparison. The three errors in the lower part were determined separately. For buildings and dwellings, the
+publication was simulated for a given stock of buildings around Braunschweig. The number of children was compared with the
+official table of the municipalities in Lower Saxony.
+
+- **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
+  their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
+- **Owners and renters:** A dash in the published owner-occupancy rate means that no owner was counted. Since it was read as a
+  missing value, rental blocks received owners whom the surrounding cells lost.
+- **Vacant dwellings:** Cells without a published vacancy rate received the rate of their square. However, most of the small
+  cells of this kind have exactly as many households as dwellings, i.e. no vacant dwelling.
+- **Dwellings and buildings by type:** Small cells were pulled toward the average of their square, which placed apartments in
+  cells with one-family houses only. In addition, buildings that the census hides are now estimated from the dwellings of the
+  same cell.
+- **Ages:** The published table with eleven fine age groups had been lost when the data source was changed. It is used again for
+  the squares of 10 km and 1 km.
+- **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
+  The national share of the age is used instead.
+
+All corrections except the last one can be switched off individually ([`[harmonize]`](docs/CONFIG.md#harmonize)). The
+[changelog](CHANGELOG.md) lists the changed columns and the stages that have to be computed again, and the
+[design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
+
+### Limits
+
+- **Single cells:** The true numbers of a cell are unknown. The estimates are therefore suited for models and for areas of
+  several cells, but not for statements on a single small cell.
+- **Owners in cells with a dash:** These cells receive 0.23 million owner households, whereas 0.42 to 0.46 million are expected.
+  The owners who are missing there are assigned to other cells of the same square
+  ([design note](docs/superpowers/specs/2026-12-23-owner-quote-dash-design.md)).
+- **Households beyond the dwelling table:** Some cells contain clearly more households than dwellings. The additional households
+  count as renters, since no table contains their tenure
+  ([method](docs/METHOD.md#households-beyond-the-rooms-table)).
+- **Residents between the levels:** For some inhabited squares, the census publishes no cell at all. Their 2,749 residents are
+  missing at 100 m ([method](docs/METHOD.md#people-that-do-not-fit-between-the-levels)).
+
+## Maps of the output
+
+The following maps are drawn from the national file `v6_midctrl`, i.e. without denoising, and contain the
+[corrections](#corrected-values).
+
+### Germany in cells of 100 m
+
+![Two maps of Germany at 100 m: population density and share of households that own their home](docs/assets/hero_grids.png)
+
+<p align="center"><b>Figure 6.</b> Population density and home ownership in Germany.</p>
+
+In this file, 44 % of all households own their home.
+
+### Braunschweig region
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/gallery/01_male_share.png" width="100%" alt="Share of men — men as a fraction of all residents"></td>
-    <td width="50%"><img src="docs/assets/gallery/02_senior_only_households.png" width="100%" alt="Senior-only households — households where everyone is 65 or older"></td>
+    <td width="50%"><img src="docs/assets/gallery/01_male_share.png" width="100%" alt="Map of the share of men among all residents"></td>
+    <td width="50%"><img src="docs/assets/gallery/02_senior_only_households.png" width="100%" alt="Map of the share of households in which everybody is 65 or older"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/assets/gallery/03_multifamily_dwellings.png" width="100%" alt="Homes in apartment buildings — dwellings in buildings with 3 or more units"></td>
-    <td width="50%"><img src="docs/assets/gallery/04_home_ownership.png" width="100%" alt="Home ownership — households that own their home"></td>
+    <td width="50%"><img src="docs/assets/gallery/03_multifamily_dwellings.png" width="100%" alt="Map of the share of dwellings in buildings with 3 or more dwellings"></td>
+    <td width="50%"><img src="docs/assets/gallery/04_home_ownership.png" width="100%" alt="Map of the share of households that own their home"></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/assets/gallery/05_vacancy_rate.png" width="100%" alt="Vacant homes — share of dwellings standing empty"></td>
-    <td width="50%"><img src="docs/assets/gallery/06_mean_household_size.png" width="100%" alt="Average household size — people per private household"></td>
+    <td width="50%"><img src="docs/assets/gallery/05_vacancy_rate.png" width="100%" alt="Map of the share of vacant dwellings"></td>
+    <td width="50%"><img src="docs/assets/gallery/06_mean_household_size.png" width="100%" alt="Map of the average number of persons per household"></td>
   </tr>
 </table>
 
-*Every panel is derived or harmonized end-to-end: gender split from GENESIS per-Gemeinde shares, senior-household status (Seniorenstatus), dwelling-type distribution (Wohnung_Gebaeudetyp_Groesse), tenure (Eigentuemerquote), vacancy (Leerstandsquote) and mean household size — all from the harmonized 100 m grid, on fixed reproducible colour scales. The vacancy panel shows the published rates of the single cells; cells whose rate is suppressed stay empty, like cells without dwellings. Any region: `python tools/make_attribute_gallery.py --window-ars <ARS5>` (default: 03101 = Braunschweig).*
+<p align="center"><b>Figure 7.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
 
-### Regional variation across Germany
+The frame marks the extent of the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the
+published rates of the cells, and cells without a rate remain empty. Other regions are drawn with
+`uv run python tools/make_attribute_gallery.py --window-ars <district key>`.
 
-Zoomed out to all of Germany (5 km bins), the same harmonized attributes reveal clear regional structure — a sharp east/west divide in vacancy and a south/north, rural/urban gradient in household size:
+The share of men is only a rough estimate in small municipalities
+([deviation from the official table](docs/METHOD.md#age-by-sex-gender-stage)).
 
-![Regional variation across Germany — vacant homes and average household size](docs/assets/gallery/attribute_gallery_macro.png)
+### Germany in squares of 5 km
 
-> **Known error in the left-hand map:** vacancy is drawn too low and the regional contrast is distorted. The old formula counted suppressed vacancy rates as 0, which gives 3.1 % nationally instead of the official 4.3 %. `tools/make_attribute_gallery.py` is corrected; the image will be redrawn with the next national run.
+![Two maps of Germany in squares of 5 km: vacant dwellings and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-*Regenerate via `python tools/make_attribute_gallery.py --macro --parquet <100 m output file>` (the vacancy map needs `derived_vacancy = true`); pick other attributes with `--macro-attrs vacancy,home_ownership,senior_only,mfh,male_share,mean_hh_size` or focus on the north with `--macro-region north`.*
+<p align="center"><b>Figure 8.</b> Vacant dwellings and average household size in Germany.</p>
 
----
+In this file, 4.3 % of all dwellings are vacant. Vacancy is higher in the east of Germany (6.2 % including Berlin) than in the west
+(3.8 %). The largest households are found in the northwest and in rural Bavaria, and the smallest ones in the large cities, on the
+coast and in the east. Further attributes are selected with `--macro-attrs`, as described in the help of
+`tools/make_attribute_gallery.py`.
 
-## ⚡ Quickstart
-
-```bash
-# 0. Install uv (https://docs.astral.sh/uv/getting-started/installation/) and clone this repo.
-
-# 1. Install dependencies (Python 3.13+ required)
-uv sync
-
-# 2. Copy and edit the example config
-cp config.example.toml config.toml
-
-# 3. Preview the resolved plan without running anything
-uv run cleancensus --config config.toml --dry-run
-
-# 4. Run
-uv run cleancensus --config config.toml
-```
-
-There are two entry modes depending on what data you have:
-
-### (a) Prepared mode — fastest, default
-
-Place the three pre-processed input files in `data/inputs/` (see [**Data**](#data) below for
-file names). Only **extend**, **tenure**, **vacancy** (optional), and **sanity** run — the
-raw→prepared chain is skipped. This is what `config.example.toml` enables by default.
-
-**Hardware:** the 100 m stage streams the 7.7 GB input in 1 M-row batches; peak RAM ~4–6 GB;
-a national run with the 2 default topics + tenure takes approximately 2–4 h on a desktop CPU.
-
-### (b) Full mode — raw→final (all 12 stages)
-
-Runs all 12 stages from raw census data. `config_full.toml` enables every producer stage,
-all 14 catalog topics, `tenure`, and `vacancy` (`version_tag = "v3_full"`):
+## Quick start
 
 ```bash
-bash tools/download_raw_data.sh       # Destatis ZIPs, BKG VG250, BBSR RegioStaR (once)
-# + GENESIS 1000A-2027 Gemeinde CSV: manual browser export (see "Getting the data", #5)
-python tools/verify_raw_data.py       # verify all raw inputs before starting a full run
-uv run cleancensus --config config_full.toml --dry-run
-uv run cleancensus --config config_full.toml
+git clone https://github.com/TUBS-IVS/cleancensus.git
+cd cleancensus
+uv sync                                                          # Python 3.13 and all packages
+bash tools/download_raw_data.sh                                  # census archives, municipal boundaries, RegioStaR
+uv run python tools/verify_raw_data.py                           # lists missing or damaged files
+uv run cleancensus --config config_mid_controls.toml --dry-run   # shows the plan without computing anything
+uv run cleancensus --config config_mid_controls.toml             # national run
 ```
 
-The `merge` stage downloads the 480 z22data Parquet files automatically. See
-[**Getting the data**](#getting-the-data) for all source details, including the manual
-GENESIS export. To run a smaller scope, copy `config_full.toml` and restrict `[harmonize]`
-(for example, `tiers = [1, 2]` as in `config_tier1_2.toml`). To run only some of the raw stages, disable
-the others in `[stages]` and set `extend = false`.
+1. **Installation:** The environment is managed with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+2. **Data:** All input data are openly available. One table has to be exported by hand from the census database before the first
+   run (see [Getting the data](#getting-the-data), no. 5), and the 480 grid files are downloaded by the first stage.
+3. **Configuration:** Each run is described by one file. The following files are included:
 
-**Workers.** Parallel stages use available CPU cores minus 2, respecting CPU affinity and
-cgroup CPU quotas. Set `CLEANCENSUS_MAX_WORKERS=N` to limit worker processes on a shared
-machine. `N` is a per-pool limit, not a total budget: stages that run at the same time
-can each use up to `N` workers. Output does not depend on the worker count.
-
-**Runtime.** Measured on 2026-12-15 on an Intel i9-14900K (32 threads, 30 workers, 188 GB
-RAM) with `config_full.toml`: a full national run completes in 14.7 min (mean of 3 runs,
-13.9–15.2 min) with 45.5 GB mean peak RAM (max 47.1 GB), down from 8 h 24 min before the
-parallel speedup. One-time raw-data downloads add approximately 31 s for
-`download_raw_data.sh` and 13 s for the 480 z22data files on a fast connection.
-
-> **Per-stage E2E status:** all 12 stage gates passed (see [Validated reference results](#-validated-reference-results)). Full-chain national runs with `config_full.toml` (all 12 stages, `sanity = "fail"`) completed on 2026-12-15 before and after the parallel speedup with byte-identical work and output files.
-
-### Logging & CLI output
-
-Every run opens with a startup banner (resolved config, enabled stages) and closes with a
-run-summary box (per-stage timings, output row counts, sanity result). Log lines use a
-unified format `HH:MM:SS │ LEVEL │ stage │ message` — colorized on a terminal, auto-plain
-when redirected to a file. Verbosity defaults to **INFO**; pass `--verbose`/`-v` for DEBUG
-or `--quiet`/`-q` for WARNING-and-above. The banner and summary box live in
-`cleancensus/report.py`; logging is configured centrally in `cleancensus/logsetup.py`.
-
----
-
-## 🗂️ Data universes
-
-The Zensus 2022 grid distributes attributes across **six distinct universes**. Topics from
-different universes cannot be anchored against each other — the pipeline enforces this rule.
-
-| Universe | National total | Example topics |
+| File | Content | Version tag |
 |---|---|---|
-| Personen | ~82.7 M (`POP_TOTAL_adj`) | Familienstand, Geburtsland, Staatsangehoerigkeit, Religion |
-| Haushalte | ~40.2 M | Haushaltsgroesse, Lebensform, HH_Seniorenstatus, HH_Familientyp, Tenure |
-| Familien | 21.7 M | Fam_Groesse, Fam_TypNachKindern |
-| Gebäude | 19.96 M | Geb_Gebaeudetyp, Geb_AnzahlWohnungen, Geb_Baujahr, Geb_Energietraeger |
-| Wohnungen A (Räume / Fläche) | 41.2 M | Raeume, Wohnflaeche |
-| Wohnungen B (Gebäudetyp / Heizung) | 42.5 M | Whg_Gebaeudetyp, Whg_Heizungsart |
+| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v6_midctrl` |
+| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v6_midctrl_dn` |
+| `config_full.toml` | All 14 additional topics | `v3_full` |
+| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2` |
+| `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo` |
+| `config_e2e.toml` | National test of all stages | `e2e` |
+| `config.example.toml` | Template for [prepared input files](#prepared-input-files) | `v2` |
 
-> Wohnungen A and B are separate cross-tabulations of the same dwelling stock and must not be
-> mixed in the same IPF run.
+### Run time and memory
 
----
+A national run with all 14 additional topics took 14.7 min on average (three runs, 13.9 to 15.2 min) on an Intel i9-14900K with
+30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
+15 December 2026, i.e. before the corrections of this version.
 
-## 📊 Validated reference results
+The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on a Linux server on
+23 December 2026. Each run took 44 min, and its largest process used 49 GB, both without and with denoising. The two measurements
+are not comparable, since the computers differ. In addition, about 1.5 GB of raw data are downloaded once.
 
-All raw→prepared stages are **equivalence-gated** against the reference implementation
-(archived in `notebooks_archive/` for provenance).
-Per-stage gates all passed; the full-chain national E2E run is in final validation.
+By default, the stages use all available processor cores except two. `CLEANCENSUS_MAX_WORKERS=N` sets the number of worker
+processes per stage. Since several stages can run at the same time, the total number can be higher. The results do not depend on
+the number of processes.
 
-### Gate scoreboard
+### Repeated and interrupted runs
 
-| Stage | Gate metric | Result |
-|---|---|---|
-| **merge** — z22 10 km | 157 / 158 shared columns EXACT; 1 near-exact (households total −0.018%, disclosure revision) | ✅ PASS |
-| **merge** — z22 1 km | 158 / 159 shared columns EXACT; 1 systematic (cell-level suppression, not a port bug) | ✅ PASS |
-| **merge** — Destatis supplement | 33 / 33 columns EXACT at 10 km and 1 km; +14 / 14 columns for Typ_der_Kernfamilie_nach_Kindern | ✅ PASS |
-| **merge** — Destatis totals | 15 / 15 new Insgesamt columns EXACT at 10 km and 1 km | ✅ PASS |
-| **totals** | 10 km: exact; 1 km: max\|d\| = 3.6e-12 | ✅ PASS |
-| **ages** | 10 km exact; 1 km exact (212 758 cells); 100 m exact (54-cell subset) | ✅ PASS |
-| **gemeinde** | ARS sub-field transform verified on 100 unique ARS; T: artifact row count confirmed (3 148 224) | ✅ PASS |
-| **gender** | Bavaria subset (575 875 rows): column sums rel diff < 2.4e-6 (float32 noise); backfill 36 / 36 rows exact | ✅ PASS |
-| **topics8** | 1 km max\|d\| = 0; ZGB 78 / 82 exact + 1 benign orphan cell | ✅ PASS |
-| **aggs** | Gendered bins exact zero diff; AGE_\* float noise ~1e-7 (M+F summation) | ✅ PASS |
-| **regiostar** | Null-rim cells: 5 188 → 633 (−4 555); match rate ≥ 99.97% vs BMDV 2020 | ✅ PASS |
-| **extend** | ZGB equivalence gate max\|d\| = 3.05e-05 (float32 noise); raw totals bit-exact | ✅ PASS |
-| **tenure** | National owner share 0.4419 (official Zensus 2022 ≈ 0.436); 4 orphan cells deviate ≤ 3 HH (benign) | ✅ PASS |
-| **vacancy** | National signal rate 4.26% (official Zensus 2022 ≈ 4.3%); anchored to universe A; 0 sanity failures | ✅ PASS |
-| **sanity** | 0 failures across all 5 invariants; 3 148 482 cells | ✅ PASS |
+Finished stages are not computed again, so that an interrupted run continues where it stopped. `--from <stage>` skips the stages
+before the given one, and `--force` computes finished stages again. Before the first stage starts, the pipeline compares the
+settings stored in existing files with the configuration. It refuses to build on files with other settings and names the command
+that computes them again. All settings and options are described in [`docs/CONFIG.md`](docs/CONFIG.md).
 
-### End-to-end output numbers
+## Output files
 
-Topics = `["Whg_Gebaeudetyp", "HH_Seniorenstatus"]`, `derived_tenure = true`.
+The files are written to `data/outputs/` and carry the version tag of the configuration.
 
-| Metric | Value |
+| File | Content |
 |---|---|
-| 100 m output rows | 3 148 482 |
-| 1 km output rows | 212 758 |
-| Sanity failures | 0 |
-| `sum(categories) == *_adj` per cell | exact (max \|d\| < 0.5) |
-| `Seniorenstatus_adj == HH-Groesse_adj` per cell | exact |
-| National mass relative deviation | 0.0001 |
-| National owner share (Eigentuemerquote) | 0.4419 (official ≈ 0.436) |
-| National vacancy signal rate (Leerstandsquote) | 4.26% (official ≈ 4.3%) |
-| ZGB equivalence gate worst max\|d\| | 3.05e-05 (float32 noise) |
-| ZGB raw totals vs legacy | bit-exact |
-| 1 km cells filled from 10 km group mean (tenure) | 12 086 |
-| 100 m no-signal cells filled from parent share (tenure) | 471 752 |
+| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m |
+| `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km |
+| `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
+| `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
+| `run_manifest_<tag>.json` | Configuration, version, run times and file sizes |
+| `denoise_model_<tag>.npz`, `denoise_report_<tag>.json` | Model and report of the denoising, only if it is switched on |
 
-The tenure figures (also in the table above) come from the run before the rule for
-[households beyond the rooms table](docs/METHOD.md#households-beyond-the-rooms-table). They will change
-with the next national run.
+A run for selected districts writes the 100 m file and the reports with the suffix `_SUBSET`. The columns are described in
+[`docs/DATA.md`](docs/DATA.md).
+
+## Checks
+
+The last stage checks the finished 100 m file. With `sanity = "fail"`, a run that violates one of the following rules ends with
+exit code 1:
+
+| Rule | Tolerance |
+|---|---|
+| The categories of a topic add up to the total of the cell, and the groups of foreign citizenships to all foreigners | 0.5 |
+| Tables with the same unit have the same total in every cell | 0.5 to 1 |
+| The cells of a square kilometer add up to its total, in every table | 0.1 |
+| The sum over Germany agrees with the table of the 10 km squares | 2 % |
+| No category is missing or negative | – |
+| Owners and renters add up to the households, and the owner share of Germany lies between 40 and 50 % | 0.5 |
+| Occupied and vacant dwellings add up to all dwellings, and the vacancy rate of Germany lies between 3 and 6 % | 0.5 |
+| The owners and the vacant dwellings of the cells add up to their square | 5 in 99.9 % of the squares |
+
+The rules on categories, on the sum over Germany and on missing values apply to the additional topics of the run. For the eight base
+topics, this stage only checks the sums of the square kilometers and leaves the categories to the consistency report.
+
+For buildings by type, the comparison with the other building tables is limited to cells with a published total, since missing
+totals are [estimated](docs/METHOD.md#3-trust-blended-downscaling-downscale_topic). In addition, two reports without influence on
+the result are written: the [consistency report](docs/DATA.md#consistency-report) and the list of
+[contradictions between persons and household sizes](docs/DATA.md#contradictions-between-persons-and-household-sizes).
+
+### Comparison with official values
+
+| Germany | cleancensus | Census 2022 |
+|---|---|---|
+| Residents born in Germany | 81.2 % | 81.2 % (table of the 10 km squares) |
+| Owners | 43.8 % of all households | 44.3 % of the occupied dwellings in residential buildings without dormitories ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)) |
+| Vacant dwellings | 4.3 % of 41.8 million dwellings | 4.3 % ([Destatis 2024](https://www.destatis.de/DE/Presse/Pressemitteilungen/Zensus2022-Pressemitteilungen/PM_zenus2022_46.html)) |
+
+The values of cleancensus originate from the national file `v6_midctrl`. Since the pipeline uses the published rates itself, the
+agreement confirms the calculation, but it does not validate the values of single cells.
 
 <details>
-<summary>Full stage descriptions</summary>
+<summary><b>Comparison with the original notebooks</b></summary>
+<br>
 
-| # | Stage | Description |
-|---|---|---|
-| 1 | **merge** | Downloads z22data Parquet files (Jonas Lieth's GitHub mirror, 160 files) and assembles wide per-level tables at 10 km, 1 km, and 100 m; all 36 feature families mapped (160 FEATURE_MAP entries); ingests Destatis-CSV supplement (7 tables). |
-| 2 | **totals** | Consensus-collapses population total columns and proportionally adjusts child sums to match parent totals across 10 km → 1 km → 100 m. |
-| 3 | **ages** (`ages_1km`, `ages_100m`) | Fits single-year age columns AGE_0..AGE_100 via trust-mixed multiplicative IPF on the 10 km grid (trust_local = 0.99, outer_iters = 10, inner_passes = 30), then hierarchically downscales to 1 km (`ages_1km`) and 100 m (`ages_100m`). |
-| 4 | **gemeinde** | Spatial join of BKG VG250 Gemeinde polygons (EPSG:25832 → 3035) onto 100 m cell centroids; attaches ARS-derived sub-fields (Land, Kreis, Gemeinde). |
-| 5 | **gender** | Male/female age split at 100 m using GENESIS 1000A-2027 per-Gemeinde shares; orphan-cell backfill for 36 cells with population but no age breakdown. |
-| 6 | **topics8** (`topics8_1km`, `topics8_100m`) | Trust-blended IPF downscaling of the 8 original categorical topics (Familienstand, Energietraeger, Heizungsart, HH-Groesse, Lebensform, Raeume, Wohnflaeche, Geburtsland) from 10 km → 1 km → 100 m; orphan pass inline. |
-| 7 | **aggs** | Decade-binned gendered age aggregates (M_AGE_0_9_agg … F_AGE_80_plus_agg) and undifferentiated AGE_*_agg columns. |
-| 8 | **regiostar** | Joins 7 BBSR RegioStaR 2022 classification columns onto 100 m cells via 8-digit AGS derived from the ARS key. Uses BBSR Gebietsstand 31.12.2022 (10 990 Gemeinden). |
-| 9 | **extend** (`extend_1km`, `extend_100m`) | Harmonizes additional topics from the catalog (see Topic catalog below) at 10 km → 1 km (stage_a, `extend_1km`) and 1 km → 100 m streamed (stage_b, `extend_100m`); controlled by `[harmonize].topics`. |
-| 10 | **tenure** *(optional)* | Derives owner/renter household counts from `Eigentuemerquote`, anchored to the harmonized household total chain; fills from 10 km group mean or national mean for cells without a local signal. |
-| 11 | **vacancy** *(optional)* | Derives occupied/vacant dwelling counts from `Leerstandsquote`; adds `BewohntWhg_*` + `LeerstehendWhg_*`; anchored to universe A (~41.8 M dwellings). |
-| 12 | **sanity** | Invariant checks: `sum(categories) == *_adj` per cell; universe equality; national mass within 2% of 10 km raw total; no NaN / negatives. |
+The pipeline replaces the notebooks in `notebooks_archive/`. When a stage was ported in June 2026, its results were compared with
+those of the notebooks. The following results refer to this state, i.e. to the time before the
+[corrections](#corrected-values), which change some of the values on purpose.
 
-**Optional stage `denoise`** (switch `[denoise]`, not counted in the 12 stages above): estimates the age and household
-values of each 100 m cell from all published tables of the cell, so that the IPF steps do not fit the
-disclosure noise. It runs after `merge`. See [`docs/METHOD.md`](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
+| Stage | Result of the comparison |
+|---|---|
+| `merge`, 10 km | 157 of 158 shared columns identical; the total of the households differs by 0.018 % |
+| `merge`, 1 km | 158 of 159 shared columns identical; one differs because of suppressed cells |
+| `merge`, supplementary tables | All 33 + 14 columns identical at 10 km and 1 km |
+| `merge`, supplementary totals | All 15 columns identical at 10 km and 1 km |
+| `totals` | 10 km identical; 1 km with a largest difference of 3.6e-12 |
+| `ages` | 10 km and 1 km identical; 100 m identical in a sample of 54 cells |
+| `gemeinde` | Municipal keys verified for 100 municipalities; number of rows confirmed (3,148,224) |
+| `gender` | Bavaria (575,875 cells): relative difference of the column sums below 2.4e-6; all 36 filled cells identical |
+| `topics8` | 1 km identical; Braunschweig region: 78 of 82 columns identical; the others differ in one cell without a square by at most 0.05 |
+| `aggs` | Age groups by sex identical; age groups differ by about 1e-7 |
+| `regiostar` | 633 instead of 5,188 cells without a class; at least 99.97 % agreement with the reference of 2020 |
+| `extend` | Braunschweig region: largest difference 3.05e-05; published totals identical |
+| `tenure` | Owner share of Germany 44.19 %; four cells without a square deviate by at most 3 households |
+| `vacancy` | Vacancy rate of Germany 4.26 % |
+| `sanity` | No violation in 3,148,482 cells |
 
-**Scheduling.** Each stage declares its input dependencies, and the runner starts a stage
-as soon as those dependencies complete. `ages`, `topics8`, and `extend` split into 1 km
-and 100 m sub-stages so 1 km work (`topics8_1km`, `extend_1km`) runs concurrently with
-`ages_100m` and the 100 m chain. Concurrent stages run in separate `forkserver` processes;
-log lines interleave and progress prints as plain lines. Config keys remain `ages`,
-`topics8`, and `extend`, and `--from ages|topics8|extend` starts at the first sub-stage.
-`--from <stage>` skips the stages before it in the table order. From there on, stages whose
-output is missing run; add `--force` to recompute finished ones (for `tenure` and `vacancy`:
-`--from extend --force`).
-Scripts that call `run_pipeline` directly must place the call inside an
-`if __name__ == "__main__":` block.
+Two national runs on 15 December 2026, before and after the stages were computed in parallel, produced identical files. The
+detailed reports are [`Z22_GATE_REPORT.md`](docs/Z22_GATE_REPORT.md) for the raw data,
+[`AGES_GATE_REPORT.md`](docs/AGES_GATE_REPORT.md) for totals and ages, and
+[`GENDER_GATE_REPORT.md`](docs/GENDER_GATE_REPORT.md) for municipalities, sexes and RegioStaR.
 
 </details>
 
-<details>
-<summary>Gate report links</summary>
+## Data
 
-| Report | Content |
-|---|---|
-| [`docs/Z22_GATE_REPORT.md`](docs/Z22_GATE_REPORT.md) | z22data ingest validation: GITTER_ID formula, 10 km / 1 km gates, Destatis supplement, vacancy |
-| [`docs/AGES_GATE_REPORT.md`](docs/AGES_GATE_REPORT.md) | Totals and ages stage gates |
-| [`docs/GENDER_GATE_REPORT.md`](docs/GENDER_GATE_REPORT.md) | Gemeinde and gender stage gates, RegioStaR gate |
-
-</details>
-
----
-
-## 🗂️ Attribute roles and topic catalog
-
-Census attributes produced by this pipeline serve three roles in downstream population
-synthesis: **controls** (IPF margin variables seeding PopulationSim — age × sex bins,
-HH size, building type, tenure, senior status, Gemeinde-level employment share),
-**handoff** (structural counts for building-stock models — Geb_Gebaeudetyp,
-Geb_AnzahlWohnungen, vacancy), and **enrichment** (housing-attribute imputation —
-Raeume, Wohnflaeche, Whg_Heizungsart, Geb_Baujahr).
-
-The full **14-topic catalog** (3 tiers, 6 data universes) and the complete attribute-role
-diagram live in [`docs/DATA.md`](docs/DATA.md). Gemeinde-level control attributes
-(employment status, education) are documented in [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md).
-
----
-
-## ⚙️ Config quick-reference
-
-Full documentation: [`docs/CONFIG.md`](docs/CONFIG.md).
-
-| Section | Key | Type | Default | Effect |
-|---|---|---|---|---|
-| `[data]` | `inputs_dir` | path | `"data/inputs"` | Three canonical input files or work_dir artifacts |
-| `[data]` | `outputs_dir` | path | `"data/outputs"` | Destination for versioned output parquets and run manifest |
-| `[data]` | `version_tag` | string | `"v2"` | Suffix on output file names |
-| `[data]` | `vg250_gpkg_path` | path | auto-discovered | BKG VG250 GeoPackage (required for gemeinde stage) |
-| `[data]` | `gemeinde_age_csv_path` | path | auto-discovered | GENESIS 1000A-2027 CSV (required for gender stage) |
-| `[data]` | `regiostar_ref` | path | auto-discovered | BBSR RegioStaR referenzdatei (required for regiostar stage) |
-| `[data]` | `regiostar_sheet` | string | `""` | Sheet name override if auto-detection fails |
-| `[harmonize]` | `topics` | list or `"all"` | MiD default | Explicit topic names; mutually exclusive with `tiers` |
-| `[harmonize]` | `tiers` | list of int | — | Include all topics in tiers 1, 2, or 3; mutually exclusive with `topics` |
-| `[harmonize]` | `derived_tenure` | bool | `false` | Derive owner / renter HH counts from `Eigentuemerquote` |
-| `[harmonize]` | `derived_vacancy` | bool | `false` | Derive occupied / vacant Whg from `Leerstandsquote`; anchored to universe A |
-| `[scope]` | `mode` | `"national"` or `"subset"` | `"national"` | Subset filters 100 m cells by ARS prefix |
-| `[scope]` | `ars_prefixes` | list of strings | `[]` | Required when `mode = "subset"` |
-| `[run]` | `sanity` | `"fail"` / `"warn"` / `"skip"` | `"fail"` | Invariant-check behaviour: fail aborts (exit 1), warn prints, skip omits |
-| `[run]` | `write_manifest` | bool | `true` | Write `run_manifest_<version_tag>.json` on completion |
-| `[stages]` | `merge` … `extend` | bool | `false` (extend: `true`) | Enable / disable individual producer stages |
-| `[denoise]` | `enabled`, `noise_sd`, … | see [`docs/CONFIG.md`](docs/CONFIG.md#denoise) | off | Census denoising; needs a `version_tag` ending in `_dn` |
-| env | `CLEANCENSUS_MAX_WORKERS` | int | usable cores − 2 | Maximum worker processes per pool (concurrent stages each get up to N); never more than 61 on Windows |
-
-### CLI flags
-
-| Flag | Description |
-|---|---|
-| `--config PATH` | Path to the TOML config (required) |
-| `--dry-run` | Print the resolved plan and exit without writing any files |
-| `--force` | Re-run enabled stages even if their output already exists. If the run breaks off, the next one names the command that computes the rest |
-| `--from STAGE` | Skip the stages before this one; from here on, stages whose output is missing run (with `--force`: all of them) |
-| `--gemeinde-controls` | Parse Regionaltabellen P2/P4 into Gemeinde-level control parquets; skips all pipeline stages |
-| `--fill {none,harmonize}` | Suppression handling for Gemeinde tables (an error without `--gemeinde-controls`) |
-| `--verbose`, `-v` | Increase log verbosity to DEBUG (default: INFO) |
-| `--quiet`, `-q` | Reduce log verbosity to WARNING and above |
-
----
-
-## 🏗️ Repository layout
-
-| Path | Description |
-|---|---|
-| `cleancensus/pipeline.py` | Stage registry (`REGISTRY`), `plan()`, `run_pipeline()` — orchestrates the stages: 16 registry entries, which are the 12 stages above (`ages`, `topics8` and `extend` have two entries each) and the optional `denoise` |
-| `cleancensus/config.py` | `Config` dataclass and `load_config()` — single contract for all pipeline parameters |
-| `cleancensus/cli.py` | CLI entry point (`uv run cleancensus`) |
-| `cleancensus/z22.py` | `FEATURE_MAP` (160 entries, all 36 z22data features), `download_z22()`, `build_merged_table()` |
-| `cleancensus/ingest_totals.py` | Totals stage: consensus collapse + proportional cross-level adjustment |
-| `cleancensus/ages_stage.py` | Ages stage: `fit_single_years_10km()`, `downscale_single_years()` |
-| `cleancensus/gemeinde_stage.py` | Gemeinde stage: spatial join of BKG VG250 polygons → ARS/Land/Kreis on 100 m cells |
-| `cleancensus/gender_stage.py` | Gender stage: M/F split from GENESIS per-Gemeinde shares + orphan backfill |
-| `cleancensus/topics8.py` | Topics8 stage: trust-blended IPF downscaling of 8 original categorical topics |
-| `cleancensus/enrich.py` | Aggs stage (`run_aggs`) and RegioStaR stage (`run_regiostar`) |
-| `cleancensus/harmonization.py` | Core machinery: `TrustBlend`, `rake_to_margins`, `downscale_topic`, `impute_orphan_rows_100m` |
-| `cleancensus/topics.py` | Topic catalog: `RAW_TOPICS` (14 topics, 3 tiers) and `MID_CONTROLLABLE_DEFAULT` |
-| `cleancensus/stages.py` | `run_stage_a` (10 km → 1 km) and `run_stage_b` (1 km → 100 m, streamed) |
-| `cleancensus/tenure.py` | `run_tenure` and `check_tenure` |
-| `cleancensus/vacancy.py` | `run_vacancy` and `check_vacancy` |
-| `cleancensus/gemeinde_controls.py` | Parse Regionaltabellen P2/P4 → Gemeinde-level control parquets |
-| `cleancensus/sanity.py` | `run_sanity` — post-run invariant checks |
-| `cleancensus/progress.py` | Progress reporting utilities |
-| `cleancensus/destatis_csv.py` | Destatis CSV supplement ingest |
-| `tools/equivalence_zgb.py` | Cell-exact equivalence gate comparing two output parquets |
-| `notebooks_archive/` | Original notebook pipeline (preserved for provenance; fully superseded) |
-| `docs/` | CONFIG.md, DATA.md, METHOD.md, GEMEINDE_CONTROLS.md, RAW_DOWNLOAD.md, gate reports |
-| `tests/` | pytest suite with synthetic fixtures and optional reference data |
-| `config.example.toml` | Annotated example configuration |
-| `data/` | Gitignored — `inputs/`, `outputs/`, `work/` (stage intermediates), `raw/` |
-
----
-
-## 📥 Data
-
-### Raw source
-
-The pipeline starts from the **publicly available original Zensus 2022 grid data**
-("Gitterdaten") and adds no proprietary data.
-
-The 2022 German census publishes results on the Europe-wide **INSPIRE grid**
-(ETRS89-LAEA, EPSG:3035) at three nested resolutions — **100 m**, **1 km**, and **10 km**
-square cells, each with a stable ID (e.g. `CRS3035RES100mN2691900E4341100`).
-
-- **Default ingest:** the `merge` stage downloads directly from the
-  [z22data GitHub mirror](https://github.com/JsLth/z22data) by Jonas Lieth — stable Parquet
-  URLs, same dl-de/by-2-0 licence, no portal navigation required. The merge stage also
-  ingests a **Destatis-CSV supplement** (7 tables: Seniorenstatus, Lebensform, Familien-Typ,
-  Religion, Zahl der Staatsangehörigkeiten, Größe der Kernfamilie, Typ der Kernfamilie nach
-  Kindern) from `data/raw/destatis/`; all 33 + 14 columns gate EXACT.
-- **RegioStaR reference:** the `regiostar` stage uses the **BBSR Referenz Gemeinden
-  Gebietsstand 31.12.2022** workbook (auto-discovered in `data/raw/regiostar/`), reducing
-  null-rim cells from 5 188 (BMDV 2020) to 633 (−4 555 cells gained).
-- **Manual alternative:** [www.zensus2022.de](https://www.zensus2022.de) → Ergebnisse →
-  Gitterzellenbasierte Ergebnisse — ZIP archives of CSV tables at all three resolutions.
-
-**Note on the z22data feature-name swap (fixed upstream 2026-06-12):** z22data's
-`building_size` and `dwelling_building_size` feature names used to be swapped relative to
-their contents — we [reported this](https://github.com/JsLth/z22data/issues/4) and the
-upstream *re-process 2022 data* commit corrected it, so the names now match their contents
-(`building_size` = Gebäude, `dwelling_building_size` = Wohnungen). The `FEATURE_MAP` maps
-them accordingly (verified against the official Destatis Insgesamt totals; a regression
-test guards the direction). A second fix (2026-06-13) made the `households` totals dense at
-1 km/100 m (they were previously inferred from category sums and dropped most cells). **If you
-have z22data parquets cached from before 2026-06-13, delete `data/raw/z22/` so the corrected
-files are re-downloaded.**
-See [`docs/Z22_GATE_REPORT.md`](docs/Z22_GATE_REPORT.md) for the full investigation.
-Credit: Jonas Lieth / z22data.
+The pipeline is based on the [grid tables of the census 2022](https://www.zensus2022.de), which are published for the European
+INSPIRE grid (EPSG:3035) with cells of 100 m, 1 km and 10 km. No restricted data are required.
 
 ### Getting the data
 
-| # | What | Where from | Save as (exact path) | Needed for |
-|---|---|---|---|---|
-| 1 | **z22data parquets** | Automatic — merge stage downloads from [github.com/JsLth/z22data](https://github.com/JsLth/z22data) | `data/raw/z22/{level}/` | `stages.merge = true` |
-| 2 | **Destatis grid ZIPs** (22 files) | Automatic — `tools/download_raw_data.sh`, from `https://www.destatis.de/static/DE/zensus/gitterdaten/` | `data/raw/destatis/<filename>.zip` (unchanged, not unzipped) | `stages.merge = true` |
-| 3 | **BBSR RegioStaR reference** | Automatic — `tools/download_raw_data.sh`; BBSR Referenztabellen → "Referenz Gebietsstand 31.12.2022" workbook ([bbsr.bund.de](https://www.bbsr.bund.de/BBSR/DE/forschung/raumbeobachtung/Raumabgrenzungen/downloads/raumgliederungen-referenzen-2022.xlsx?__blob=publicationFile&v=2)) | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` | `stages.regiostar = true` |
-| 4 | **BKG VG250 GeoPackage** (full mode only) | Automatic — `tools/download_raw_data.sh`; plain VG250 (not VG250-EW), Gebietsstand 01.01.2022, UTM32s / EPSG:25832, dl-de/by-2-0 ([daten.gdz.bkg.bund.de](https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_0101/2022/vg250_01-01.utm32s.gpkg.ebenen.zip)) | `data/raw/vg250/DE_VG250.gpkg` | `stages.gemeinde = true` |
-| 5 | **GENESIS 1000A-2027** (full mode only) | **Manual** (the API rejects anonymous requests): [ergebnisse.zensus2022.de → table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027) → Anpassen → regional level *Gemeinden* → CSV download. The default export is Bundesland level and does not work. | `data/raw/genesis/1000A-2027_bevoelkerung_alter_geschlecht_gemeinden.csv` | `stages.gender = true`, `stages.ages = true` |
-| 6 | **National age vector** (optional) | Derived automatically from #5 when absent (see below) | `data/raw/national_age_vector.csv` | `stages.ages = true` |
+| No. | Data | Source | File in `data/raw/` |
+|---:|---|---|---|
+| 1 | Grid tables of the census, 480 files | [z22data](https://github.com/JsLth/z22data) | `z22/{10km,1km,100m}/` |
+| 2 | Supplementary grid tables, 23 archives | [Destatis](https://www.destatis.de/static/DE/zensus/gitterdaten/) | `destatis/<name>.zip` |
+| 3 | RegioStaR classes, 31 December 2022 | [BBSR](https://www.bbsr.bund.de/BBSR/DE/forschung/raumbeobachtung/Raumabgrenzungen/downloads/raumgliederungen-referenzen-2022.xlsx?__blob=publicationFile&v=2) | `regiostar/bbsr-referenz-gebietsstand-2022.xlsx` |
+| 4 | Municipal boundaries VG250, 1 January 2022 | [BKG](https://daten.gdz.bkg.bund.de/produkte/vg/vg250_ebenen_0101/2022/vg250_01-01.utm32s.gpkg.ebenen.zip) | `vg250/DE_VG250.gpkg` |
+| 5 | Age and sex per municipality, table 1000A-2027 | [Census database](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027), by hand | `genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` |
+| 6 | Residents of Germany by single age, optional | Derived from no. 5 | `national_age_vector.csv` |
 
-`bash tools/download_raw_data.sh` downloads sources #2–#4 (about 620 MB on disk) and prints
-instructions for #5. The script skips valid cached files and exits with status 1 if a
-download or an archive check fails; pass `--force` to download again.
-Keep the original Destatis ZIP filenames unchanged. The `merge` stage looks up archives by
-exact filename and logs only a warning when a ZIP is missing, which causes `extend` to fail
-later. Run `python tools/verify_raw_data.py` (standard library only) before a full run to
-check filenames, ZIP members, the VG250 layer, the RegioStaR sheet, and the GENESIS
-regional level and national column.
+The pipeline downloads the grid tables (no. 1) itself, and `tools/download_raw_data.sh` downloads no. 2 to 4 (about 620 MB). The
+names of the archives must not be changed. Table no. 5 is exported by hand, since the interface of the census database requires a
+login. Before the CSV file is downloaded, the regional level has to be set to *Gemeinden* under *Anpassen*, because the default
+export only contains the federal states.
 
-**National age vector (#6).** The `ages` stage requires the national population by single
-year of age. If `data/raw/national_age_vector.csv` exists, the stage uses it unchanged.
-Otherwise, the stage derives the vector from the "Deutschland" column of GENESIS table
-1000A-2027 (#5) and logs a warning. It needs exactly one column labelled `Deutschland`
-and one valid count per age 0–100. A missing or duplicate column, a missing age row, or a
-cell such as `X`, `-` or empty stops the run with an error that names the age. A literal
-`0` is a valid count. The derived vector is bitwise identical to a correctly
-formatted CSV of the same values, and all 101 single-year values match table
-[1000A-1008](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-1008) (verified
-2026-12-15).
-
-To supply `national_age_vector.csv` manually, create a `;`-separated CSV with columns
-`Alter` and `Zahl` and age labels `0 Jahre` through `100 Jahre`. **Caution:** do not keep
-the raw GENESIS labels `Unter 1 Jahr` or `100 Jahre und älter`. The parser does not match
-those labels and sets ages 0 and 100+ to 0 (760 912 persons omitted in Zensus 2022).
-
-See [`docs/RAW_DOWNLOAD.md`](docs/RAW_DOWNLOAD.md) for detailed download instructions.
-
-### Pipeline inputs (prepared mode)
-
-Place these three canonical input files in `data/inputs/` and run `uv run cleancensus --config config.example.toml`.
-Only the **extend**, **tenure** (optional), **vacancy** (optional), and **sanity** stages run — the raw→prepared chain is skipped.
-A national run with the 2 default topics + tenure takes approximately **2–4 hours** on a desktop CPU; peak RAM ~4–6 GB.
-The production harmonization scope (used by eqasim-bs control workflows) is `config_tier1_2.toml`: `tiers = [1, 2]` resolves to the full 9-topic _adj catalog (6 building/dwelling + 3 household/citizenship); sanity auto-validates all 9.
-
-| File | Shape | Content |
-|---|---|---|
-| `zensus2022_grid_10km_de_prepared.parquet` | 3 824 × 346 | 10 km grid with merged topic tables + single-year age columns AGE_0..100 |
-| `zensus2022_grid_1km_de_prepared.parquet` | 212 758 × 256 | 1 km cells with harmonized 8-topic result and binned age/gender columns |
-| `zensus2022_grid_100m_de_prepared.parquet` | 3 148 482 × 570 | Full national 100 m table (~7.7 GB); age/gender, topic columns, RegioStaR classification, `is_orphan` flag |
-
-> Legacy notebook-era file names (`df10_with_single_years.pickle`, `cells_1km_with_binneds.parquet`,
-> `cells_100m_with_gender_backf_binneds_happyorphans_with_aggs_regiostar.parquet`) are still
-> accepted as fallback when the canonical names are not present.
-
-To obtain the prepared files directly, contact the authors (see [`CITATION.cff`](CITATION.cff));
-publication on a data archive (e.g. Zenodo) is planned. To reproduce from scratch, enable all stages (see Quickstart (b) above).
-
-**Suppression:** `fillna(0)` is applied to all frames — a zero in a category column is
-indistinguishable from a disclosure-suppressed zero. `Eigentuemerquote == 0` always means
-missing (the rate is never published as zero for inhabited cells).
-
-### Outputs
-
-| File | Rows | Description |
-|---|---|---|
-| `zensus2022_grid_1km_de_<version_tag>.parquet` | 212 758 | 1 km harmonized cell table |
-| `zensus2022_grid_100m_de_<version_tag>.parquet` | 3 148 482 | 100 m harmonized cell table |
-| `person_household_conflicts_<version_tag>.parquet` | varies | Cells whose persons and household sizes contradict each other (written by `sanity`) |
-| `run_manifest_<version_tag>.json` | — | Provenance: resolved config, package version and commit, stage timings, output file sizes |
-| `denoise_model_<version_tag>.npz`, `denoise_report_<version_tag>.json` | — | Only with `[denoise]`: the learned model and the report of the denoising, see [`docs/DATA.md`](docs/DATA.md) |
-
-### Licence and attribution
-
-- Census content: © Statistische Ämter des Bundes und der Länder, Zensus 2022 — **dl-de/by-2-0**
-- Grid geometry: © GeoBasis-DE / BKG 2023
-- z22data mirror: Jonas Lieth / z22data — dl-de/by-2-0
-
----
-
-## 🔬 Method invariants
-
-The following properties hold for every cell in the produced output (verified by `run_sanity`):
-
-1. `sum(categories) == Insgesamt_*_adj` per cell, per topic (max abs deviation < 0.5)
-2. Topics sharing a universe have identical `_adj` totals per cell
-3. National mass per topic is within 2% of the corresponding 10 km raw total
-4. No NaN values and no negative values in produced category columns
-5. Owner + renter household counts equal the harmonized household total per cell
-
-Algorithm parameters (fixed, not config-exposed): TrustBlend `w_min = 0.40`, `t_pc = 5.0`;
-IPF `inner_passes = 10`, `outer_iters = 2`; ages 10 km: `trust_local = 0.99`,
-`outer_iters = 10`, `inner_passes = 30`; raking tolerance 1e-11.
-
-See [`docs/METHOD.md`](docs/METHOD.md) for the full mathematical description.
-
----
-
-## 🏛️ Gemeinde controls
-
-`--gemeinde-controls` builds Gemeinde-level and Kreis-level control parquets from the
-Regionaltabellen P2/P4 (`Regionaltabelle_Bildung_Erwerbstaetigkeit.xlsx`):
-
-- **Erwerbsstatus** (employment status): national total 80 777 360 persons of all ages;
-  41 043 450 Erwerbstätige
-- **Schulabschluss** and **Berufl. Abschluss**: 69 439 520 persons 15+ each
-
-`--fill harmonize` fills only the suppressed values, from what the published values leave of the
-Kreis (population shares and IPF), and adds an `is_estimated` bool column.
-
-See [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md) for category lists, MiD
-crosswalks, geography notes, and the overspecification warning.
-
----
-
-## 📝 Validation & provenance
-
-The pipeline applies two quality-assurance methods:
-
-**Equivalence gates:** every pipeline stage is gated against a reference implementation
-(see [Validated reference results](#-validated-reference-results)). Each gate records exact
-match counts, max absolute differences, and any documented systematic deviations
-(disclosure suppression, not port bugs). The reference implementation is archived in
-`notebooks_archive/` for provenance; the pipeline fully supersedes it.
-
-**Sanity invariants:** the five invariants in [`run_sanity`](#-method-invariants) are checked
-after every run. A run that violates any invariant exits with code 1 by default.
-
-The `run_manifest_<version_tag>.json` records the resolved config, package version and
-commit, stage timings, and output file sizes for provenance tracking.
-
----
-
-## 📖 Citation
-
-If you use this software or the method it implements, please cite the paper:
-
-> **Petre, F., Bienzeisler, L., & Friedrich, B. (2026).**
-> *A Framework for Harmonizing and Enriching Multi-Scale Census Grids: Application to Germany's 2022 Census Data.*
-> Procedia Computer Science, **280**, 965–970. (ANT 2026 / EDI40)
-
-[![DOI](https://img.shields.io/badge/DOI-10.1016%2Fj.procs.2026.04.122-orange)](https://doi.org/10.1016/j.procs.2026.04.122)
-[![Open Access](https://img.shields.io/badge/access-open-brightgreen)](https://www.sciencedirect.com/science/article/pii/S187705092601135X)
-
-The paper is **open access** — read it on [ScienceDirect](https://www.sciencedirect.com/science/article/pii/S187705092601135X).
-
-> 💡 On GitHub, use the **“Cite this repository”** button (top-right sidebar) — it is generated automatically from [`CITATION.cff`](CITATION.cff) and exports APA / BibTeX in one click.
+`tools/verify_raw_data.py` checks all files before a run. A stage stops if its file is missing. Of the archives of no. 2, only the
+one with the fine age groups stops the first stage. Any other missing archive causes a warning there, and the run stops later when
+a topic needs its columns. Further details are given in [`docs/RAW_DOWNLOAD.md`](docs/RAW_DOWNLOAD.md).
 
 <details>
-<summary>📋 BibTeX</summary>
+<summary><b>Format of the table of single ages (no. 6)</b></summary>
+<br>
+
+If `national_age_vector.csv` exists, it is used without changes. Otherwise, the values are derived from the column "Deutschland"
+of table no. 5, and a warning is logged. This requires exactly one column with this name and one valid number for each age from 0
+to 100. A missing age or a cell such as `X`, `-` or an empty one stops the run, whereas a `0` is a valid number. The derived
+values agree with table [1000A-1008](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-1008) for all 101 ages
+(verified on 15 December 2026).
+
+A file of one's own has to be separated by semicolons and to contain the columns `Alter` and `Zahl` with the labels `0 Jahre` to
+`100 Jahre`. The labels of the census database, `Unter 1 Jahr` and `100 Jahre und älter`, are not recognized. They would set
+both ages to 0, so that 760,912 persons would be missing.
+
+</details>
+
+<details>
+<summary><b>Files of z22data from before 13 June 2026</b></summary>
+<br>
+
+Files that were downloaded before 13 June 2026 have to be deleted from `data/raw/z22/`, since two errors of z22data have been
+corrected since. First, the names `building_size` and `dwelling_building_size` were
+[swapped](https://github.com/JsLth/z22data/issues/4). Second, the totals of the households were missing in most of the 1 km and
+100 m cells. The investigation is documented in [`docs/Z22_GATE_REPORT.md`](docs/Z22_GATE_REPORT.md).
+
+</details>
+
+### Prepared input files
+
+Alternatively, the additional topics can be harmonized without the raw data of the first stages. For this purpose, three prepared
+files are placed in `data/inputs/`, and the pipeline is started with a copy of `config.example.toml`.
+
+| File | Rows × columns | Content |
+|---|---:|---|
+| `zensus2022_grid_10km_de_prepared.parquet` | 3,824 × 346 | Merged tables and single ages of the 10 km squares |
+| `zensus2022_grid_1km_de_prepared.parquet` | 212,758 × 256 | Base topics and age groups of the 1 km squares |
+| `zensus2022_grid_100m_de_prepared.parquet` | 3,148,482 × 570 | Base topics, ages by sex, municipality and RegioStaR classes of the 100 m cells (7.7 GB) |
+
+The files are available from the authors on request (see [`CITATION.cff`](CITATION.cff)). They keep the values with which they were
+computed, i.e. files from before this version do not contain the corrections of the ages and of the base topics.
+
+### Licenses of the data
+
+- Census: © Statistische Ämter des Bundes und der Länder, Zensus 2022, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)
+- Grid and municipal boundaries: © GeoBasis-DE / BKG 2023, dl-de/by-2-0
+- z22data: Jonas Lieth, dl-de/by-2-0
+
+## Further tables and experiments
+
+### Municipal tables
+
+`uv run cleancensus --config <file> --gemeinde-controls` converts the regional tables of the census on employment, school-leaving
+certificates and vocational qualifications into one file each for the municipalities and districts. Many values of small
+municipalities are suppressed. With `--fill harmonize`, only these gaps are estimated, and the estimated values are marked. The
+workbooks with the regional tables are downloaded by hand. Their sources, the categories and the comparison with the travel survey
+MiD are described in [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md).
+
+### Braunschweig pilot
+
+The [pilot overview](docs/CLEANCENSUS_2026-12-21.md) compares several methods that assign whole households and their travel days to
+the 100 m cells. The [summary](docs/CLEANCENSUS_IPF_POPSIM.md) and the [detailed handover](docs/UEBERGABE_CLEANCENSUS_IPF_POPSIM.md)
+explain the trials on rounding the controls, their limits and the reproduction of the
+[aggregated comparison](docs/results/braunschweig/replay_metrics.csv). These reports are in German. The comparison covers 2,210
+cells in eight districts, 193 of them in the city of Braunschweig. The experiments do not change the national pipeline.
+
+The [pilot instructions](docs/JOINT_PILOT_REPORT.md) describe the additional input data. In the commands, `project-server` stands
+for the SSH name of the server used. Survey records, intermediate files and local environments are not part of this repository.
+
+## Repository layout
+
+<details>
+<summary><b>Folders and modules</b></summary>
+<br>
+
+| Path | Content |
+|---|---|
+| `cleancensus/pipeline.py`, `cli.py`, `config.py`, `names.py` | Stages and their order, command line, configuration, file names |
+| `cleancensus/z22.py`, `destatis_csv.py`, `ingest_totals.py` | Reading and merging of the raw tables, population totals |
+| `cleancensus/denoise.py`, `denoise_stage.py`, `yardstick.py` | Optional denoising and its measures |
+| `cleancensus/ages_stage.py`, `national_age.py`, `gemeinde_stage.py`, `gender_stage.py` | Single ages, municipalities, age by sex |
+| `cleancensus/harmonization.py`, `hierarchy.py`, `building_types.py` | Fit of a table, topics with two levels, hidden buildings |
+| `cleancensus/topics.py`, `topics8.py`, `stages.py` | Additional topics, base topics and their calculation at 1 km and 100 m |
+| `cleancensus/enrich.py` | Age groups and RegioStaR classes |
+| `cleancensus/tenure.py`, `vacancy.py` | Owners and renters, vacant dwellings |
+| `cleancensus/sanity.py`, `consistency.py`, `plausibility.py` | Checks and reports |
+| `cleancensus/gemeinde_controls.py` | Municipal tables |
+| `cleancensus/parallel.py`, `atomic.py`, `logsetup.py`, `progress.py`, `report.py`, `theme.py` | Worker processes, writing of files, terminal output |
+| `cleancensus/households.py`, `buildings.py` | Functions of the Braunschweig pilot |
+| `tools/download_raw_data.sh`, `verify_raw_data.py`, `download_zensus_grid.py` | Download and check of the raw data |
+| `tools/denoise_check.py` | Acceptance test of the denoising |
+| `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two versions |
+| `tools/make_hero_figure.py`, `make_attribute_gallery.py`, [`readme_figures/`](tools/readme_figures/README.md) | Maps and animated figures of this page |
+| `tools/joint_pilot.py`, `bs_extract.py`, `bs_replay.py`, `mid_exchange.py`, `synpop_pilot.py`, `variant_*.py` | Experiments of the Braunschweig pilot |
+| `docs/` | [Method](docs/METHOD.md), [data](docs/DATA.md), [configuration](docs/CONFIG.md), [raw data](docs/RAW_DOWNLOAD.md), [municipal tables](docs/GEMEINDE_CONTROLS.md), [design notes](docs/superpowers/specs) and reports |
+| `tests/` | Tests with synthetic data and optional reference data |
+| `notebooks_archive/` | Original notebooks |
+| `data/` | Not in Git: raw data (`raw/`), intermediate files (`work/`, `work_denoise/`), prepared input files (`inputs/`) and results (`outputs/`) |
+
+</details>
+
+The tests are started with `uv run python -m pytest -q -rs tests`, which also lists the skipped ones and their reasons. The
+learning and optimization experiments of the pilot require [additional packages](docs/VARIANT_HPLUS_BRAUNSCHWEIG.md). On Windows,
+the download tests need the folder `usr/bin` of Git for Windows at the beginning of the PATH, and the tests of
+`tools/verify_root.py` need the permission to create symbolic links.
+
+## Citation
+
+If cleancensus or its method is used in a publication, please cite the paper, which is available in
+[open access](https://www.sciencedirect.com/science/article/pii/S187705092601135X):
+
+> Petre, F., Bienzeisler, L., & Friedrich, B. (2026). A Framework for Harmonizing and Enriching Multi-Scale Census Grids:
+> Application to Germany's 2022 Census Data. *Procedia Computer Science*, 280, 965–970.
+> [doi:10.1016/j.procs.2026.04.122](https://doi.org/10.1016/j.procs.2026.04.122)
+
+<details>
+<summary><b>BibTeX</b></summary>
+<br>
 
 ```bibtex
 @article{PETRE2026965,
@@ -610,33 +562,18 @@ The paper is **open access** — read it on [ScienceDirect](https://www.scienced
 
 </details>
 
----
+## Acknowledgments
 
-## 🙏 Acknowledgements & data sources
+This project builds on open data. We thank **Jonas Lieth** for [z22data](https://github.com/JsLth/z22data) and
+[z22](https://github.com/JsLth/z22), from which the grid tables are obtained, and for the quick correction of both reported errors.
+Further data originate from the Statistische Ämter des Bundes und der Länder (census 2022), GeoBasis-DE / BKG (grid and municipal
+boundaries) and the BBSR (RegioStaR). The selection of the topics is motivated by the household travel survey Mobilität in
+Deutschland (MiD) 2023 of infas, DLR, IVT and infas 360.
 
-This project builds on open data and open infrastructure — credit where it is due:
+The figures of this page are drawn from the census tables by [`tools/readme_figures`](tools/readme_figures/README.md), which also
+documents the origin of each number.
 
-- **[z22data](https://github.com/JsLth/z22data) / [z22](https://github.com/JsLth/z22)** by
-  **Jonas Lieth** — the `merge` stage ingests the Zensus 2022 grid directly from this
-  GitHub Parquet mirror (stable URLs, no portal scraping). Thank you for maintaining it.
-  *(We reported two upstream issues, both fixed promptly: (1) the `building_size` /
-  `dwelling_building_size` feature names were swapped relative to their contents
-  ([issue #4](https://github.com/JsLth/z22data/issues/4)), corrected in the 2026-06-12
-  re-process — our `FEATURE_MAP` now follows the corrected names; (2) the `households`
-  totals were sparse at 1 km/100 m (inferred from category sums in the early CSV), fixed
-  2026-06-13 by sourcing the totals directly from the official census totals — now dense
-  and matching Destatis exactly. Thanks for the fast turnaround! See
-  [`docs/Z22_GATE_REPORT.md`](docs/Z22_GATE_REPORT.md).)*
-- **Statistische Ämter des Bundes und der Länder — Zensus 2022.** Census grid content;
-  © Statistische Ämter des Bundes und der Länder, 2024. Licence: dl-de/by-2-0.
-- **GeoBasis-DE / BKG** — INSPIRE grid geometry and VG250 municipality boundaries
-  (© GeoBasis-DE / BKG 2023, dl-de/by-2-0).
-- **BBSR** — RegioStaR regional typology (Referenz Gebietsstand 31.12.2022).
-- **infas / DLR / IVT / infas 360** — MiD 2023 (Mobilität in Deutschland), the household
-  travel survey that motivates the control selection.
+## License
 
----
-
-## ⚖️ License
-
-GPL-3.0-or-later — see [`LICENSE`](LICENSE).
+The software is licensed under the GPL-3.0 or later (see [`LICENSE`](LICENSE)). The census data have
+[their own license](#licenses-of-the-data).

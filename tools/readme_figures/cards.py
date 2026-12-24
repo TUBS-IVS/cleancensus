@@ -1,0 +1,143 @@
+"""Overview cards of the README: a small animated picture, a title and one sentence per part of the method.
+
+Every card is a file of its own, so that the README can link it to its section of the method document. The pictures are
+symbols and show no data.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from tools.readme_figures import svgkit as kit
+
+ICON = 144
+QUIET, WALL, DARK = "#5a6896", "#1f2947", "#2a3355"
+GROW = "transform-box:fill-box;transform-origin:50% 100%;"
+
+
+def _delayed(name: str, seconds: float) -> str:
+    return f'class="{name}" style="animation-delay:{kit.num(seconds, 2)}s"'
+
+
+def ages() -> tuple[str, str]:
+    """Wide age classes split into single ages."""
+    css = kit.loop("a", "0%,12%{opacity:1}30%,80%{opacity:0}94%,100%{opacity:1}", "7s ease-in-out")
+    css += kit.loop("b", "0%,14%{transform:scaleY(.55);opacity:0}34%,80%{transform:none;opacity:1}94%,100%{transform:scaleY(.55);"
+                         "opacity:0}", "7s ease-in-out", GROW)
+    heights = [34, 40, 45, 41, 38, 47, 58, 66, 70, 64, 56, 60, 72, 80, 78, 66, 54, 46, 36, 24, 13]
+    body = "".join(f'<rect {_delayed("b", i * 0.03)} x="{20 + i * 5}" y="{120 - h}" width="3.6" height="{h}" rx="1.8"'
+                   f' fill="{kit.RESTORED}"/>' for i, h in enumerate(heights))
+    classes = [(20, 24, 40), (45, 24, 60), (70, 24, 64), (95, 28, 40)]
+    return css, body + "".join(f'<rect class="a motion" x="{x}" y="{120 - h}" width="{w}" height="{h}" rx="4"'
+                               f' fill="{QUIET}"/>' for x, w, h in classes)
+
+
+def sexes() -> tuple[str, str]:
+    """A population pyramid that opens."""
+    css = kit.loop("m", "0%,6%{transform:scaleX(0)}26%,84%{transform:none}96%,100%{transform:scaleX(0)}", "7s ease-in-out")
+    body = ""
+    for i, (men, women) in enumerate([(8, 15), (20, 26), (33, 35), (43, 42), (36, 34), (30, 29), (32, 30), (25, 23)]):
+        y = 24 + i * 12.4
+        for x, w, color, origin in ((69 - men, men, kit.PUBLISHED, 69), (75, women, kit.PINK, 75)):
+            body += (f'<rect class="m" style="transform-origin:{origin}px 0;animation-delay:{kit.num((7 - i) * 0.08, 2)}s"'
+                     f' x="{x}" y="{kit.num(y)}" width="{w}" height="8.4" rx="3" fill="{color}"/>')
+    return css, body
+
+
+def origin() -> tuple[str, str]:
+    """One bar, split in two, the second part split in four."""
+    css = kit.loop("s", "0%,10%{opacity:0;transform:translateY(-22px)}26%,86%{opacity:1;transform:none}96%,100%{opacity:0;"
+                        "transform:none}", "7s ease-in-out")
+    body = f'<rect x="22" y="24" width="100" height="22" rx="6" fill="{QUIET}"/>'
+    body += (f'<g {_delayed("s", 0)}><rect x="22" y="61" width="66" height="22" rx="6" fill="{kit.PUBLISHED}"/>'
+             f'<rect x="92" y="61" width="30" height="22" rx="6" fill="{kit.RESTORED}"/></g>')
+    parts = "".join(f'<rect x="{x}" y="98" width="{w}" height="22" rx="4" fill="{c}"/>' for x, w, c in (
+        (50, 23, "#ffab3d"), (76, 20, "#ff8f5a"), (99, 14, "#ff7488"), (116, 6, "#ff5fa8")))
+    return css, body + f'<path {_delayed("s", 0.9)} fill="{kit.RESTORED}" fill-opacity=".16" d="M92 83h30v15H50z"/>' + (
+        f'<g {_delayed("s", 0.9)}>{parts}</g>')
+
+
+def buildings() -> tuple[str, str]:
+    """Lit dwellings first, then the building around them."""
+    css = kit.loop("h", "0%,18%{opacity:.08}40%,86%{opacity:1}97%,100%{opacity:.08}", "7s ease-in-out")
+    body = (f'<g class="h"><rect x="36" y="22" width="72" height="100" rx="6" fill="{WALL}" stroke="{kit.RESTORED}"'
+            f' stroke-width="4"/><path stroke="{kit.RESTORED}" stroke-width="4" stroke-linecap="round" d="M22 122h100"/></g>')
+    return css, body + "".join(f'<rect x="{49 + i % 3 * 18}" y="{35 + i // 3 * 21}" width="11" height="13" rx="2"'
+                               f' fill="{kit.PUBLISHED}"/>' for i in range(12))
+
+
+def owners() -> tuple[str, str]:
+    """A key that turns."""
+    css = kit.loop("k", "0%,14%,86%,100%{transform:rotate(0)}38%,62%{transform:rotate(-90deg)}", "6s ease-in-out",
+                   "transform-origin:72px 72px;")
+    return css, (f'<circle cx="72" cy="72" r="52" fill="{WALL}"/><g class="k"><circle cx="72" cy="50" r="19" fill="none"'
+                 f' stroke="{kit.GREEN}" stroke-width="10"/><path fill="none" stroke="{kit.GREEN}" stroke-width="10"'
+                 ' stroke-linecap="round" stroke-linejoin="round" d="M72 70v42M72 94h15M72 111h12"/></g>')
+
+
+def vacancy() -> tuple[str, str]:
+    """Windows go on and off; two stay dark."""
+    css = kit.loop("w", f"0%,100%{{fill:{DARK}}}10%,78%{{fill:{kit.RESTORED}}}90%{{fill:{DARK}}}", "8s steps(1,end)",
+                   f"fill:{kit.RESTORED};")
+    body = (f'<rect x="28" y="22" width="88" height="100" rx="6" fill="{WALL}"/><path stroke="{QUIET}" stroke-width="5"'
+            ' stroke-linecap="round" d="M16 122h112"/>')
+    for i in range(12):
+        place = f'x="{38 + i % 4 * 18.5}" y="{34 + i // 4 * 28}" width="12" height="16" rx="2"'
+        body += (f'<rect {place} fill="{kit.BACKGROUND}" stroke="{QUIET}" stroke-width="2"/>' if i in (2, 9) else
+                 f'<rect {_delayed("w", i * 7 % 12 * 0.17)} {place}/>')
+    return css, body
+
+
+def noise() -> tuple[str, str]:
+    """Scattered counts settle on their curve."""
+    shifts = [-17, 13, -9, 19, -15, 10, -20, 14, -11]
+    heights = [104, 92, 78, 62, 48, 44, 52, 68, 88]
+    css, dots = "", ""
+    for i, (shift, y) in enumerate(zip(shifts, heights)):
+        css += kit.loop(f"n{i}", f"0%,16%{{transform:translateY({shift}px)}}42%,84%{{transform:none}}"
+                                 f"100%{{transform:translateY({shift}px)}}", "7s ease-in-out")
+        dots += f'<circle class="n{i}" cx="{24 + i * 12}" cy="{y}" r="5.6" fill="{kit.VIOLET}"/>'
+    line = "L".join(f"{24 + i * 12} {y}" for i, y in enumerate(heights))
+    return css, f'<path fill="none" stroke="{QUIET}" stroke-width="4" stroke-linejoin="round" d="M{line}"/>{dots}'
+
+
+def checks() -> tuple[str, str]:
+    """Three lines of a list are ticked off."""
+    css = kit.loop("t", "0%,8%{stroke-dashoffset:100}18%,88%{stroke-dashoffset:0;opacity:1}96%,100%{stroke-dashoffset:0;opacity:0}",
+                   "7s ease-out", "stroke-dasharray:100 100;")
+    body = ""
+    for i in range(3):
+        y = 38 + i * 34
+        body += (f'<rect x="24" y="{y - 13}" width="26" height="26" rx="7" fill="{WALL}"/><path stroke="{QUIET}"'
+                 f' stroke-width="7" stroke-linecap="round" d="M64 {y}h{(56, 40, 50)[i]}"/><path {_delayed("t", i * 0.7)}'
+                 f' pathLength="100" fill="none" stroke="{kit.GREEN}" stroke-width="6.5" stroke-linecap="round"'
+                 f' stroke-linejoin="round" d="M30 {y}l6 7l14 -18"/>')
+    return css, body
+
+
+CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
+    "ages": (ages, "Single ages", "Published age classes split into the ages 0 to 100"),
+    "sexes": (sexes, "Men and women", "Male share of each age in the municipality"),
+    "origin": (origin, "Country of birth", "Germany and abroad first, then the groups abroad"),
+    "buildings": (buildings, "Buildings by type", "Hidden buildings estimated from their dwellings"),
+    "owners": (owners, "Owners and renters", "Households divided with the owner-occupancy rate"),
+    "vacancy": (vacancy, "Vacant dwellings", "Vacancy rates compared with the households"),
+    "noise": (noise, "Census noise", "Optional correction of the counts of small cells"),
+    "checks": (checks, "Checks", "Sums, shares and gaps of the finished tables"),
+}
+# width, height, margin, icon, title size, text size, lines of the sentence; a card is shown at half its size
+LAYOUTS = {kit.WIDE: (400, 334, 28, 144, 34, 26, 2), kit.PHONE: (316, 318, 22, 116, 30, 24.5, 3)}
+
+
+def card(name: str, width: int = kit.WIDE) -> str:
+    draw, title, sentence = CARDS[name]
+    wide, high, margin, icon, title_size, size, most = LAYOUTS[width]
+    css, picture = draw()
+    words = kit.wrap(sentence, size, wide - 2 * margin)
+    if len(words) > most or kit.text_width(title, title_size, 500) > wide - 2 * margin:
+        raise ValueError(f"The text of card {name!r} does not fit: {title!r}, {words}")
+    line = margin + icon + title_size + 22
+    body = (f'<rect width="{wide}" height="{high}" fill="{kit.PANEL}"/><g transform="translate({margin} {margin})'
+            f' scale({kit.num(icon / ICON, 3)})"><rect width="{ICON}" height="{ICON}" rx="30" fill="{kit.BACKGROUND}"/>{picture}</g>')
+    body += kit.text(title, margin, line, title_size, kit.TEXT, 500)
+    body += kit.lines(words, margin, line + size * 1.3 + 6, size, kit.MUTED)
+    return kit.document(wide, high, title, sentence, css, [body], radius=26, shown=0.5)

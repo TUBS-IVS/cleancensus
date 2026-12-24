@@ -93,7 +93,7 @@ def _run_both(tmp_path, mutate=None):
                     ("new", lambda c: (new.run_ages_1km(c), new.run_ages_100m(c)))):
         root = tmp_path / tag
         shutil.copytree(src.parent, root)
-        cfg = SimpleNamespace(work_dir=root / "work")
+        cfg = SimpleNamespace(work_dir=root / "work", fine_age_groups=True)
         fn(cfg)
         out[tag] = {lvl: root / "work" / names.work("ages", lvl) for lvl in LEVELS}
     return out
@@ -127,7 +127,7 @@ def test_run_ages_wrapper_equals_reference(tmp_path):
     out = _run_both(tmp_path / "wrapper")
     root = tmp_path / "wrapper_new"
     shutil.copytree(tmp_path / "wrapper" / "src", root)
-    new.run_ages(SimpleNamespace(work_dir=root / "work"))
+    new.run_ages(SimpleNamespace(work_dir=root / "work", fine_age_groups=True))
     for lvl in LEVELS:
         assert _sha(root / "work" / names.work("ages", lvl)) == _sha(out["ref"][lvl])
 
@@ -200,7 +200,7 @@ def _run_copy(tmp_path, outputs, old, replacement):
     mod = _mutated_module(old, replacement)
     root = tmp_path / "mut"
     shutil.copytree(outputs["ref"]["1km"].parent.parent.parent / "src", root)
-    cfg = SimpleNamespace(work_dir=root / "work")
+    cfg = SimpleNamespace(work_dir=root / "work", fine_age_groups=True)
     mod.run_ages_1km(cfg)
     mod.run_ages_100m(cfg)
     return {lvl: _sha(root / "work" / names.work("ages", lvl)) for lvl in LEVELS}

@@ -13,16 +13,33 @@ Dates are the date the run was validated or the version was released.
 
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
+To get all new values at once, fetch the new raw archive (`bash tools/download_raw_data.sh`) and run a config with all
+`[stages]` on, such as `config_mid_controls.toml`, with `--from merge --force`. The sections below name the shorter way
+for single changes.
+
+### Building counts harmonized together with dwellings in the MiD control configuration
+
+- `config_mid_controls.toml` (`version_tag = "v6_midctrl"`) and `config_denoise.toml` now harmonize
+  `Geb_Gebaeudetyp` together with `Whg_Gebaeudetyp`. Before, only the dwellings were matched to the 1 km cells, so a
+  cell could have apartments but no apartment building in the building table.
+- `config.example.toml` names both topics, too. New test: no `config*.toml` may harmonize `Whg_Gebaeudetyp` without
+  `Geb_Gebaeudetyp`.
+- Docs: `config_tier1_2.toml` is a wider scope (9 topics), not the basis of the eqasim-bs file;
+  example "Additional topic for an existing file" in `docs/CONFIG.md`; `docs/DATA.md` explains why zeros in
+  non-harmonized topics stay ambiguous.
+
 ### Corrected values
 
-These fixes change output values. Files of earlier runs still have the errors.
+These fixes change output values. Files of earlier runs still have the errors. The fixes have no switch: the
+switches of the next sections restore the former fit of their own tables, not a whole former file.
 
 - **Age by sex:** where the municipal table lists neither men nor women of an age, that age gets the
   national male share. Before, everybody of that age became female, mostly in small municipalities.
 - **Backfilled cells:** one cell without a municipality no longer sends all other backfilled cells to
   the national age and sex shares. A missing municipal key stays missing instead of the text `<NA>`.
 - **Schwedt/Oder and Pinnow:** their cells carry the municipal keys of the census date and find their
-  rows in the municipal and RegioStaR tables.
+  rows in the municipal and RegioStaR tables. Work files made before have to be made again from `gemeinde`
+  on (`--from gemeinde --force`); a run that would build on them is refused before it starts.
 - **`--fill harmonize`:** published municipal values stay, and only the gaps are filled from what the
   published values leave of the Kreis. Before, the labour force and the vocational qualifications of
   published municipalities were overwritten. `erwerbsstatus` covers persons of all ages, not 15+.
@@ -39,7 +56,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   without the switch) and all raw→prepared stages. Method and changed columns:
   [docs/METHOD.md](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise), keys:
   [docs/CONFIG.md](docs/CONFIG.md#denoise), files: [docs/DATA.md](docs/DATA.md).
-- **`config_denoise.toml`:** national MiD-trio profile with denoising.
+- **`config_denoise.toml`:** national MiD control profile with denoising.
 - **`tools/denoise_check.py`:** acceptance check on the raw tables (exit code 0 if all limits hold).
   It measures the average age and hidden values; persons per household is a consistency check only.
 - **Traceable runs:** a denoised run keeps its model and report next to the output files, and the run
@@ -47,6 +64,124 @@ These fixes change output values. Files of earlier runs still have the errors.
   differ. Without the switch the manifest is unchanged.
 - **Several denoised tags:** `denoise` and the stages behind it are redone when the `[denoise]` values
   differ from those of the shared work files; `--from` refuses to build on foreign values.
+
+### Country of birth values change
+
+- `Geburtsland` (and `Pers_StaatsangGruppen` when requested) are now fitted in two steps:
+  Deutschland/Ausland against the adjusted total, then the four groups inside Ausland
+  (`[harmonize] two_level_topics`, default `true`; method in `docs/METHOD.md`). Before, all six
+  columns were fitted side by side, so persons born abroad counted twice and every value shrank.
+- Share born in Germany, national run of this topic alone from the official table: published
+  81.15 % (10 km); before 69.04 % at 1 km and at 100 m; now 81.15 % at both levels. Deutschland +
+  Ausland equal the adjusted total and the four groups equal Ausland in every cell, and cells with
+  foreign-born persons but no published group get groups.
+- All other columns are unchanged. `two_level_topics = false` restores the former fit of these two tables.
+- Existing files keep the old values until `topics8` runs again (`--from topics8 --force`). Runs that
+  only compute the additional topics on top of a finished file carry the old values over.
+- A run that would build on `topics8`, `aggs` or `regiostar` files of the other fit is refused before it starts,
+  also if the stage that wrote them is switched off.
+- The built-in sanity check tests both levels of `Pers_StaatsangGruppen` when it is requested;
+  `Geburtsland` is covered by the consistency report.
+- The `sanity` stage writes a consistency report, `consistency_<version_tag>.csv`: which accounting rules
+  hold in the finished cell files, computed in blocks of whole 1 km squares. Findings never fail a run
+  (`[run] consistency_report`, default `true`).
+- **New file names:** the national profiles `config_mid_controls.toml` and `config_denoise.toml` now write
+  `v6_midctrl` and `v6_midctrl_dn`. The values change, so the old names stay with the old files.
+
+### Ages change
+
+- `ages` fits the 10 km and 1 km squares again to the published table with eleven fine age groups (under 3, 3–5,
+  6–9, 10–15, 16–18, ...; `[harmonize] fine_age_groups`, default `true`;
+  [docs/METHOD.md](docs/METHOD.md#single-ages-ages-stage)). The table got lost without a message when the raw data
+  came from z22data, which lacks it. Since then the ages 0–2, 3–5 and 6–9, for example, were split as in the area above.
+- Lower Saxony, persons per municipality against the official table by single year: the error falls from 5.3 % to
+  1.7 % for the ages 0–2 and from 5.5 % to 2.4 % for the ages 16–17.
+- All age columns change, and with them age by sex and the age aggregates. The number of persons of every square and
+  cell stays. The 1 km output has eleven more columns ([docs/DATA.md](docs/DATA.md#fine-age-groups-when-fine_age_groups--true)).
+  `fine_age_groups = false` restores the former fit of the ages.
+- **New archive needed:** `Alter_in_infrastrukturellen_Altersgruppen.zip`. `bash tools/download_raw_data.sh` fetches it;
+  without it `merge` stops before it downloads anything.
+- All work and output files from `merge` on have to be made again (`--from merge --force`). A run that would build on
+  work files of the other fit, or combine 100 m ages with other 1 km ages, is refused before it starts.
+
+### Dwellings by building type change
+
+- `Whg_Gebaeudetyp` is now fitted to the published values of the cell itself
+  (`[harmonize] full_weight_dwelling_types`, default `true`; method in `docs/METHOD.md`, section 3).
+  Before, every cell below 50 dwellings was pulled towards the mix of its 1 km square, which put
+  dwellings in multi-family houses into cells that publish none.
+- Eight districts around Braunschweig: of 301,155 dwellings in multi-family houses 19,542 were in cells
+  whose published types show none, now 196. The cells meet the sums of every 1 km square; before, one of
+  2,410 squares missed by 3.7 dwellings.
+- Only the ten dwelling-type columns change, at 1 km and at 100 m. `full_weight_dwelling_types = false`
+  restores the former fit of these columns.
+- Existing files keep the old values until `extend` runs again (`--from extend --force`).
+
+### Buildings by type change
+
+- `Geb_Gebaeudetyp` is now fitted to the published values of the cell itself, and hidden numbers come from the
+  dwellings by type of the same cell (`[harmonize] building_types_from_dwellings`, default `true`; method in
+  `docs/METHOD.md`, section 3). A block of flats is one building, which the census hides, but its dwellings stay visible.
+- Germany at 100 m: 1,171,174 cells publish dwellings of a type but no building of it. 253,405 of them, with 1.74 M
+  dwellings by type, have no published building total either and got no building at all; now they get one or two
+  before the scaling.
+- Test with known buildings around Braunschweig: the share of buildings in the wrong class (one- and two-family,
+  multi-family, other) falls from 13.6 % to 4.7 %.
+- Only the ten type columns and the adjusted total of `Geb_Gebaeudetyp` change, at 1 km and at 100 m. The published
+  total stays. `building_types_from_dwellings = false` restores the former fit of these columns.
+- `sanity` compares the adjusted building totals with those of the other building tables in the cells with a published
+  total only, scaled per square, because the other tables have no estimated totals. New for all tables: `sanity`
+  fails if the cells of a square miss its adjusted total by more than 0.1.
+- `extend` stops if the 1 km or 100 m input lacks the dwellings by type or is the output of an earlier run.
+- Existing files keep the old values until `extend` runs again (`--from extend --force`).
+
+### Owner and renter households change
+
+- A dash in the published owner quote is now read as "no owner" (`[harmonize] owner_quote_dash_as_zero`,
+  default `true`; [docs/METHOD.md](docs/METHOD.md#quote-semantics)). Before, it counted as a missing value and
+  the cell got the quote of its square: rental blocks got owners that the cells around them lost.
+- The quote of a listed cell counts more: with a weight of at least 0.8, and fully (0.999) from 20 households.
+  Before, the weight rose from 0.4 to 1 at 10 households ([docs/METHOD.md](docs/METHOD.md#100-m-downscaling)).
+- Germany: 7.27 M harmonized households (published: 7.16 M) live in cells with a dash. They held 1.33 M owner households, now 0.23 M. In the
+  cells with a published quote the owner share rises from 49.7 % to 52.9 % (published 52.9 %). Cells below
+  10 households are 4.8 points away from their published quote on average. The cells meet the owners of every
+  square within 0.01 households.
+- A 1 km square with a dash no longer gets the quote of its 10 km group. It holds the owners that its cells
+  publish, mostly none. The owner share of Germany falls from 43.9 % to 43.8 %.
+- Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.
+  `owner_quote_dash_as_zero = false` restores the former fit of these columns.
+- `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
+- Existing files keep the old values until `tenure` runs again (`--from extend --force`).
+
+### Vacant dwellings change
+
+- Squares and cells without a published vacancy rate no longer get the rate of the area around them
+  (`[harmonize] vacancy_gaps_from_households`, default `true`;
+  [docs/DATA.md](docs/DATA.md#vacancy-columns-when-derived_vacancy--true)). They have no vacant dwelling where as
+  many households as dwellings are published, a small fixed number where there are more dwellings and a
+  smaller one where there are fewer. A square holds at least what its own cells publish.
+- Germany: cells with a rate keep 94 % of their published vacant dwellings, before 81 %. The
+  total falls from 1.91 M to 1.81 M, as the published 10 km rates say.
+- Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
+  `vacancy_gaps_from_households = false` restores the former fit of these columns.
+- Existing files keep the old values until `vacancy` runs again (`--from extend --force`).
+
+### `tenure` and `vacancy` can run again
+
+- Running one of them again on a finished national file (`--from tenure --force`) stopped with an error,
+  because the 100 m file already had its columns. They are now replaced; the values are those of the first run.
+
+### Output files name the settings they were fitted with
+
+- The 1 km and 100 m output files store `two_level_topics`, `full_weight_dwelling_types`,
+  `building_types_from_dwellings`, `owner_quote_dash_as_zero`, `vacancy_gaps_from_households` and
+  `fine_age_groups` in their parquet metadata
+  ([docs/DATA.md](docs/DATA.md#settings-stored-in-the-output-files)). A run whose config differs from
+  the files it would build on or check is refused before it starts, and so is one that would change the
+  1 km file under a finished 100 m file of the other mode (national or subset). Files from before this
+  change count as the former fit, so they need all these switches `false` or a new `extend` run.
+- Values, columns and row groups are unchanged, but the hash of the output files is not: compare
+  them with older files by content.
 
 ### Run safety
 
@@ -73,6 +208,29 @@ These fixes change output values. Files of earlier runs still have the errors.
 - **Tools:** `download_zensus_grid.py` ends with exit code 1 if a download failed; `verify_raw_data.py`
   accepts GENESIS exports whose flag columns are labelled, too; `verify_root.py` works with Windows paths.
 
+### Documentation
+
+- **README:** revised for the current state of the pipeline, with the effect of the corrections, the limits, the sources of all
+  input files and all configurations that are part of the repository.
+- **Figures:** the README and the method contain animated figures. `python -m tools.readme_figures draw` draws them from small
+  tables of the census data and from the constants of the code ([tools/readme_figures](tools/readme_figures/README.md)). They replace
+  the former flow chart of the stages.
+- **Method:** [docs/METHOD.md](docs/METHOD.md) now contains all equations, the weights of all tables and the fit of the
+  single ages. Three statements are corrected. The exponent of 0.90 applies to seven topics instead of four. The raking ends at a
+  deviation of 1e-12 instead of 1e-11 or after 1,000 iterations. A run stops if the total of a cell is missed by more than
+  0.02 %, or if the totals and categories of a square differ by more than 0.01 % before the fit, whereas the sums of the
+  categories are met approximately without a fixed limit. The section on the denoising is structured by its six steps.
+- **Totals of the units:** 41.8 M dwellings by rooms and floor area (before: 41.2 M) and 43.1 M dwellings by building type and
+  heating (before: 42.5 M), as in the 10 km table. The buildings by type, size and year belong to the buildings, not to
+  the dwellings.
+- **Official owner share:** the comparison now uses 44.3 % of the occupied dwellings in residential buildings without dormitories
+  ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)).
+  No source was found for the former value of 43.6 %.
+- **Municipal tables:** the documentation names the sources of both workbooks and all six files that are written.
+- **Citation file:** `CITATION.cff` names the address of this repository.
+- **Tests:** `tests/test_docs_links.py` checks the links, anchors and figures of the main pages, and `tests/test_readme_figures.py`
+  compares the figures with their tables and with the code.
+
 ### Parallel execution, 100 m OOM fix, and raw-data tools
 
 - **Parallel execution and vectorization (byte-identical outputs):**
@@ -94,7 +252,7 @@ These fixes change output values. Files of earlier runs still have the errors.
   cell codes in two streaming passes (previously > 70 GB peak RAM). The 480 z22data files
   download with 8 parallel requests.
 - **Raw-data download and verification tools:** `tools/download_raw_data.sh` downloads the
-  22 Destatis ZIPs, BKG VG250, and the BBSR RegioStaR workbook. `tools/verify_raw_data.py`
+  23 Destatis ZIPs, BKG VG250, and the BBSR RegioStaR workbook. `tools/verify_raw_data.py`
   validates all raw inputs before a run. The GENESIS 1000A-2027 Gemeinde CSV remains a
   manual browser export.
 - **`config_full.toml`:** full national configuration (all 14 topics, `tenure`, and
@@ -132,11 +290,11 @@ These fixes change output values. Files of earlier runs still have the errors.
   stage. The old formula dropped cells with a suppressed rate and weighted by residents (56 %
   nationally instead of 44 %). The tool reads the harmonized output (`--parquet`) and no longer
   multiplies percentages by 100 when it saves a large file again. The image in the README is
-  not redrawn yet.
+  drawn again from the national file `v6_midctrl`.
 - **National vacancy map:** `tools/make_attribute_gallery.py --macro` now uses the dwelling
   counts of the vacancy stage and stops if the file has none. The old formula counted suppressed
   rates as 0 (3.1 % nationally instead of 4.3 %). `--parquet` selects the output file. The
-  images are not redrawn yet.
+  images are drawn again from the national file `v6_midctrl`.
 - **Equivalence gate:** `tools/equivalence_zgb.py` now fails when values are missing in only one
   file, when a reference column is absent or no longer numeric, when there is nothing to compare,
   and when the 100 m IDs differ by row. Before, these cases ended with PASS. The documented flag

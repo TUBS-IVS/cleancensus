@@ -20,7 +20,7 @@ check fails, or if a Destatis ZIP is missing.
 
 | Source | Files | Saved as |
 |---|---|---|
-| Destatis Zensus 2022 grid ZIPs, `https://www.destatis.de/static/DE/zensus/gitterdaten/<name>.zip` | 22 | `data/raw/destatis/<name>.zip` (keep zipped; do not rename) |
+| Destatis Zensus 2022 grid ZIPs, `https://www.destatis.de/static/DE/zensus/gitterdaten/<name>.zip` | 23 | `data/raw/destatis/<name>.zip` (keep zipped; do not rename) |
 | BKG VG250, Gebietsstand 01.01.2022, UTM32s | 1 | `data/raw/vg250/DE_VG250.gpkg` (extracted from the archive) |
 | BBSR Referenz Gebietsstand 31.12.2022 | 1 | `data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx` |
 
@@ -210,7 +210,7 @@ them: `Zensus2022_<Thema>_<level>-Gitter.csv`, e.g. `Zensus2022_Bevoelkerung_100
 
 They are for inspection and your own analyses: no stage of the pipeline reads this folder. The
 `merge` stage takes the z22data Parquet files in `data/raw/z22/`, which it downloads itself, and the
-22 Destatis ZIPs in `data/raw/destatis/`, which `tools/download_raw_data.sh` fetches. If the ZIPs
+23 Destatis ZIPs in `data/raw/destatis/`, which `tools/download_raw_data.sh` fetches. If the ZIPs
 are somewhere else, name the folder in the config:
 
 ```toml

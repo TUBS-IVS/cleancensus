@@ -66,6 +66,20 @@ class Config:
     gemeinde_age_csv_path: Path | None = field(default=None, compare=False)
     # [denoise] — when enabled, all intermediates live in work_denoise/, never in work/.
     denoise: DenoiseConfig = field(default_factory=DenoiseConfig)
+    # [harmonize] fit country of birth / citizenship groups as domestic-foreign, then groups.
+    two_level_topics: bool = True
+    # [harmonize] dwellings by building type: the own values of a cell count in full.
+    full_weight_dwelling_types: bool = True
+    # [harmonize] buildings by type: the same, and hidden numbers from the dwellings of the row.
+    building_types_from_dwellings: bool = True
+    # [harmonize] a cell listed with a dash in the owner quote has no owner; false: value missing.
+    owner_quote_dash_as_zero: bool = True
+    # [harmonize] vacancy of cells without a rate: from dwellings and households; false: rate of the square.
+    vacancy_gaps_from_households: bool = True
+    # [harmonize] ages: also fit to the eleven fine age groups at 10 km and 1 km; needs their archive.
+    fine_age_groups: bool = True
+    # [run] write the consistency report at the end of sanity.
+    consistency_report: bool = True
 
     # canonical input file names — prefer new clean names, fall back to legacy names.
     @property
@@ -172,7 +186,7 @@ class Config:
 
     @property
     def destatis_raw_dir(self) -> Path:
-        """Directory containing the 6 Destatis CSV ZIPs (copied from Downloads).
+        """Directory containing the 23 Destatis CSV ZIPs (fetched by tools/download_raw_data.sh).
         Set by [data].destatis_raw_dir; defaults to data/raw/destatis (sibling of
         inputs_dir, gitignored).
         Create it and populate it before enabling the merge stage.
@@ -206,15 +220,18 @@ KNOWN_KEYS = {
     "data": ("inputs_dir", "outputs_dir", "version_tag", "destatis_raw_dir",
              "regionaltabellen_xlsx", "regiostar_ref", "regiostar_sheet",
              "vg250_gpkg_path", "gemeinde_age_csv_path"),
-    "harmonize": ("topics", "tiers", "derived_tenure", "derived_vacancy"),
+    "harmonize": ("topics", "tiers", "derived_tenure", "derived_vacancy", "two_level_topics",
+                  "full_weight_dwelling_types", "building_types_from_dwellings", "owner_quote_dash_as_zero",
+                  "vacancy_gaps_from_households", "fine_age_groups"),
     "scope": ("mode", "ars_prefixes"),
-    "run": ("sanity", "write_manifest"),
+    "run": ("sanity", "write_manifest", "consistency_report"),
     "stages": PRODUCER_STAGES,
     "denoise": tuple(DenoiseConfig.__dataclass_fields__),
 }
 # The on/off keys among them. bool("false") is True, so they must be TOML booleans.
-SWITCHES = ("derived_tenure", "derived_vacancy", "write_manifest", "enabled",
-            *PRODUCER_STAGES)
+SWITCHES = ("derived_tenure", "derived_vacancy", "two_level_topics", "full_weight_dwelling_types",
+            "building_types_from_dwellings", "owner_quote_dash_as_zero", "vacancy_gaps_from_households",
+            "fine_age_groups", "write_manifest", "consistency_report", "enabled", *PRODUCER_STAGES)
 
 
 def _check_keys(raw: dict) -> None:
@@ -380,4 +397,11 @@ def load_config(path: str | Path) -> Config:
         vg250_gpkg_path=vg250_gpkg_path,
         gemeinde_age_csv_path=gemeinde_age_csv_path,
         denoise=denoise,
+        two_level_topics=bool(harmonize.get("two_level_topics", True)),
+        full_weight_dwelling_types=bool(harmonize.get("full_weight_dwelling_types", True)),
+        building_types_from_dwellings=bool(harmonize.get("building_types_from_dwellings", True)),
+        owner_quote_dash_as_zero=bool(harmonize.get("owner_quote_dash_as_zero", True)),
+        vacancy_gaps_from_households=bool(harmonize.get("vacancy_gaps_from_households", True)),
+        fine_age_groups=bool(harmonize.get("fine_age_groups", True)),
+        consistency_report=bool(run.get("consistency_report", True)),
     )

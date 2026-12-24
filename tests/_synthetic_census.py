@@ -15,6 +15,7 @@ from statistics import NormalDist
 import numpy as np
 import pandas as pd
 
+from cleancensus.ages_stage import make_infr_bins
 from cleancensus.denoise import (
     AVERAGE_FIELDS,
     COUNT_FIELDS,
@@ -32,6 +33,8 @@ TEN_YEAR_COLUMNS = [column(f.base, "100m") for f in TEN_YEAR]
 FIVE_CLASS_COLUMNS = [column(f.base, "100m") for f in FIVE_CLASS]
 SIZE_COLUMNS = [column(f.base, "100m") for f in SIZES]
 U10, U18 = TEN_YEAR_COLUMNS[0], FIVE_CLASS_COLUMNS[0]
+FINE_AGES = {c.removesuffix("_1km-Gitter"): ages for c, ages in make_infr_bins("1km", 120).cols_to_ranges.items()}
+FINE_AGE_COLUMNS_1KM = [column(b, "1km") for b in FINE_AGES]
 
 # Household types: share, age range of each member (adults first), married, family.
 _TYPES = (
@@ -90,6 +93,8 @@ def _groups(size, age, adults, married, family, origin, birth, unit_of_person):
         persons[f.base] = np.minimum(age // 10, 8) == i
     for f, (low, high) in zip(FIVE_CLASS, ((0, 17), (18, 29), (30, 49), (50, 64), (65, 120))):
         persons[f.base] = (age >= low) & (age <= high)
+    for base, (low, high) in FINE_AGES.items():  # published for the km squares only, see make_census
+        persons[base] = (age >= low) & (age <= high)
     grown, wed = age >= 18, married[unit_of_person] & adults
     status = np.where(wed, 0, np.where((age >= 66) & grown, 1, np.where((age >= 45) & grown, 2, 3)))
     for i, name in enumerate(("Verheiratet", "Verwitwet", "Geschieden", "Ledig")):
@@ -272,7 +277,8 @@ def make_census(seed, n_squares=300, cells_per_square=12):
         **frame(published, "100m", np.nan, AVERAGE_FIELDS + YARDSTICK_BASES),
     })
     parents = pd.DataFrame({
-        "GITTER_ID_1km": ids_1km, **frame(published_1km, "1km", np.nan, AVERAGE_FIELDS + YARDSTICK_BASES),
+        "GITTER_ID_1km": ids_1km,
+        **frame(published_1km, "1km", np.nan, AVERAGE_FIELDS + YARDSTICK_BASES + tuple(FINE_AGES)),
     })
     truth = pd.DataFrame(frame(true, "100m", 0))
     teens = np.bincount(cell[household][(age >= 10) & (age <= 17)], minlength=n)

@@ -53,7 +53,9 @@ import json
 import logging
 import os
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Callable
 
@@ -455,6 +457,366 @@ def _check_denoised_input(cfg: Config, actions: dict[str, str]) -> None:
                          f"Start without --from, or with --from denoise")
 
 
+@contextmanager
+def _naming(path: Path):
+    """pyarrow's errors for a damaged file do not say which one it is."""
+    try:
+        yield
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from exc
+
+
+def _birth_fit_mismatch(path: Path, level: str, two_level: bool) -> bool:
+    """Whether the Geburtsland values in ``path`` come from the other fit than ``two_level``.
+
+    Two steps: Deutschland + Ausland give the adjusted total. The former fit: all six
+    categories together do. Without foreign-born persons both hold.
+    """
+    import pandas as pd
+    import pyarrow.parquet as pq
+
+    from cleancensus.harmonization import build_topic_specs_for_level
+    from cleancensus.hierarchy import split_hierarchy
+
+    spec = next(s for s in build_topic_specs_for_level(level) if s.name == "Geburtsland")
+    total = spec.child_row_total_col + "_adj"
+    columns = [*spec.child_cat_cols, total]
+    with _naming(path):
+        if not set(columns) <= set(pq.read_schema(path).names):
+            log.warning("%s has no complete Geburtsland columns, its fit is not checked", path)
+            return False
+        sums = pd.read_parquet(path, columns=columns).astype(float).sum()
+    if two_level:
+        return sums[split_hierarchy(spec)[0].child_cat_cols].sum() < 0.999 * sums[total]
+    return sums[spec.child_cat_cols].sum() > 1.001 * sums[total]
+
+
+def _switch_on(stages, actions: dict[str, str]) -> str:
+    """The part of a hint that names the switched-off stages among those to run, or nothing."""
+    off = dict.fromkeys(n.split("_")[0] for n in stages if actions.get(n) == "skip-disabled")
+    return f"with {', '.join(f'{key} = true' for key in off)} in [stages] and " if off else "with "
+
+
+def _first_old_table(cfg: Config, actions: dict[str, str], source: dict[str, str | None],
+                     is_old: Callable[[str], object], skip: tuple[str, ...] = ()) -> tuple[str, str] | None:
+    """The first stage whose cached work file is of the other fit and in use, and how to repeat it.
+
+    ``source``: the stages whose work files carry the values, in registry order, and the stage each
+    one takes them from, also when that stage is switched off. The files of the stages in ``skip`` do
+    not matter in this run; they only count for where to start again.
+    """
+    # These read the output files. Only a subset run takes tenure and vacancy from the 100 m table.
+    no_reader = ("sanity", "tenure", "vacancy") if cfg.mode == "national" else ("sanity",)
+    for stage in source:
+        if stage in skip:
+            continue
+        action = actions.get(stage)
+        if action == "skip-cached":
+            used = any(a == "run" and name not in no_reader and stage in _ANCESTORS.get(name, ())
+                       for name, a in actions.items())
+        elif action == "skip-disabled" or (
+                # A subset run of topics8_100m writes a file of its own; aggs reads the national one.
+                stage == "topics8_100m" and action == "run" and cfg.mode == "subset"):
+            used = any(actions.get(reader) == "run" for reader, read in source.items() if read == stage)
+        else:
+            used = False
+        if not used or not is_old(stage):
+            continue
+        # Repeating this stage helps only if the file it reads is there and of the right fit.
+        repeat = [stage]
+        while (before := source[repeat[0]]) and (
+                not all(f.exists() for f in _outputs(before, cfg)) or is_old(before)):
+            repeat.insert(0, before)
+        # Start there, or before it at the first stage whose own file is still to be written.
+        start = next(n for n in STAGE_NAMES if n == repeat[0] or actions.get(n) == "run")
+        national = cfg.mode == "subset" and STAGE_NAMES.index(start) <= STAGE_NAMES.index("topics8_100m")
+        return stage, (f"{_switch_on(repeat, actions)}--from {start.split('_')[0]} --force"
+                       f"{' and a config with mode = "national"' if national else ''}")
+    return None
+
+
+# The stages whose work files carry Geburtsland into the output, and whose file each one reads.
+_BIRTH_SOURCE = {"topics8_1km": None, "topics8_100m": "topics8_1km", "aggs": "topics8_100m", "regiostar": "aggs"}
+
+
+def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on country-of-birth values of the other fit."""
+    def is_old(stage: str) -> bool:
+        path, = _outputs(stage, cfg)
+        level = "1km" if stage == "topics8_1km" else "100m"
+        return path.exists() and _birth_fit_mismatch(path, level, cfg.two_level_topics)
+
+    found = _first_old_table(cfg, actions, _BIRTH_SOURCE, is_old)
+    if found:
+        stage, repeat = found
+        two_level = cfg.two_level_topics
+        fits = {True: "fitted in two steps (Deutschland/Ausland first, then the foreign groups)",
+                False: "of the former fit (all six columns side by side)"}
+        raise ValueError(
+            f"{_outputs(stage, cfg)[0]} holds country-of-birth values {fits[not two_level]}, but the config asks for "
+            f"values {fits[two_level]}. Compute them again {repeat}, or, if all cached tables are of that "
+            f"fit, keep them with [harmonize] two_level_topics = {str(not two_level).lower()}")
+
+
+# The same for the ages. The merged and total tables carry the published classes of the fit.
+_AGE_SOURCE = {"merge": None, "totals": "merge", "ages_1km": "totals", "ages_100m": "ages_1km",
+               "gemeinde": "ages_100m", "gender": "gemeinde", "topics8_1km": "ages_1km",
+               "topics8_100m": "gender", "aggs": "topics8_100m", "regiostar": "aggs"}
+_TEENS = ["GITTER_ID_1km", "AGE_16", "AGE_17"]  # what the check of the 100 m tables reads
+_MAX_MOVED = 0.01  # rounding moves nobody, the other fit about 9 % of the 16- and 17-year-olds
+
+
+def _columns_of(path: Path) -> list[str]:
+    import pyarrow.parquet as pq
+
+    from cleancensus.stages import load_frame
+
+    with _naming(path):
+        # the 10 km and 1 km ages can be notebook-era pickles
+        return list(pq.read_schema(path).names if path.suffix == ".parquet" else load_frame(path).columns)
+
+
+def _teens_per_square(path: Path):
+    """Persons of 16 and 17 years per 1 km square."""
+    import pandas as pd
+
+    from cleancensus.stages import load_frame
+
+    with _naming(path):
+        table = pd.read_parquet(path, columns=_TEENS) if path.suffix == ".parquet" else load_frame(path)
+    persons = table.groupby("GITTER_ID_1km")[["AGE_16", "AGE_17"]].sum().sum(axis=1)
+    return persons.groupby(persons.index.astype(str).str.strip()).sum()
+
+
+def _moved_teens(cells, squares) -> float:
+    """Share of the 16- and 17-year-olds who live in another 1 km square in ``cells`` than in ``squares``."""
+    import pandas as pd
+
+    both = pd.concat([cells, squares], axis=1, join="inner").to_numpy()
+    if not len(both):
+        return 1.0  # tables of different areas
+    moved, persons = abs(both[:, 0] - both[:, 1]).sum() / 2, both[:, 1].sum()
+    return moved / persons if persons else float(moved > 0)
+
+
+def _check_age_fit(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on ages of the other fit: with or without the fine age groups.
+
+    The 10 km and 1 km tables show their fit by their columns. The 100 m tables have no such columns.
+    They belong to the 1 km age table if the persons of each square have the same ages in both.
+    """
+    from cleancensus.ages_stage import fine_age_mismatch
+
+    @cache
+    def teens(path: Path):
+        return _teens_per_square(path)
+
+    def without_ages(path: Path) -> tuple[Path, str, bool] | None:
+        missing = [c for c in _TEENS if c not in _columns_of(path)]
+        return (path, f"has no column {', '.join(missing)}, so nobody can tell how its ages were fitted",
+                False) if missing else None
+
+    @cache
+    def mismatch(stage: str) -> tuple[Path, str, bool] | None:
+        """The table that is not of the wanted fit, the reason, and whether the other value of the switch fits it."""
+        levels = _LEVELS_WRITTEN.get(stage, ("100m",))
+        if levels != ("100m",):
+            for level, path in zip(levels, _outputs(stage, cfg)):
+                if level == "100m" or not path.exists():
+                    continue
+                found = fine_age_mismatch(_columns_of(path), level, cfg.fine_age_groups)
+                if found:
+                    return path, *found
+                if (stage, level) == ("ages_1km", "1km") and (unclear := without_ages(path)):
+                    return unclear
+            return None
+
+        path, = _outputs(stage, cfg)
+        squares = names.resolve(cfg.work_dir, names.work("ages", "1km"))
+        if not path.exists():
+            return None
+        if unclear := without_ages(path):
+            return unclear
+        if actions.get("ages_1km") == "run":
+            return path, f"is cached, but the 1 km ages it belongs to ({squares}) are to be computed in this run", False
+        if not squares.exists():
+            return path, f"cannot be checked, because the 1 km ages it belongs to are missing ({squares})", False
+        coarse = mismatch("ages_1km")
+        if coarse:
+            return path, f"belongs to {coarse[0]}, which {coarse[1]}", coarse[2]
+        moved = _moved_teens(teens(path), teens(squares))
+        if moved > _MAX_MOVED:
+            return path, (f"holds other ages than {squares}: {100 * moved:.1f} % of the 16- and 17-year-olds "
+                          f"live in another square"), True
+        return None
+
+    # Without the stage ages nothing is fitted to the published classes of these tables.
+    skip = ("merge", "totals") if actions.get("ages_1km") == "skip-disabled" else ()
+    found = _first_old_table(cfg, actions, _AGE_SOURCE, mismatch, skip)
+    if found:
+        stage, repeat = found
+        path, reason, other_fit = mismatch(stage)
+        fits = {True: "with the fine age groups", False: "without the fine age groups"}
+        keep = (f", or, if all cached tables are of the fit {fits[not cfg.fine_age_groups]}, keep them with "
+                f"[harmonize] fine_age_groups = {str(not cfg.fine_age_groups).lower()}") if other_fit else ""
+        raise ValueError(f"{path} {reason}. The config asks for ages fitted {fits[cfg.fine_age_groups]}. "
+                         f"Compute them again {repeat}{keep}")
+
+
+# The same for the municipal keys, which gemeinde writes and all 100 m stages behind it copy.
+_KEY_SOURCE = {"gemeinde": None, "gender": "gemeinde", "topics8_100m": "gender", "aggs": "topics8_100m",
+               "regiostar": "aggs"}
+
+
+def _check_municipal_keys(cfg: Config, actions: dict[str, str]) -> None:
+    """Refuse a run that would build on municipal keys from before they were brought to the census date.
+
+    That goes for the work files and for a finished national output. A subset output has no such column.
+    """
+    def is_old(path: Path) -> bool:
+        import pandas as pd
+
+        from cleancensus.gemeinde_stage import ARS_NEW_COLS, ARS_SINCE_VG250
+
+        key = ARS_NEW_COLS[0]
+        if not path.exists():
+            return False
+        if key not in _columns_of(path):
+            log.warning("%s has no column %s, its municipal keys are not checked", path, key)
+            return False
+        with _naming(path):
+            keys = pd.read_parquet(path, columns=[key])[key]
+        return bool(keys.astype(str).isin(ARS_SINCE_VG250).any())
+
+    found = _first_old_table(cfg, actions, _KEY_SOURCE, lambda stage: is_old(*_outputs(stage, cfg)))
+    if found:
+        path, repeat = _outputs(found[0], cfg)[0], found[1]
+    elif (actions.get("extend_100m", "run") != "run" and cfg.mode == "national"
+          and any(actions.get(s) == "run" for s in ("tenure", "vacancy", "sanity")) and is_old(cfg.out_100)):
+        path = cfg.out_100
+        repeat = f"{_switch_on(['ages_100m', *_KEY_SOURCE, 'extend_100m'], actions)}--from gemeinde --force"
+    else:
+        return
+    reason = (f"{path} holds municipal keys of 1 January 2022 (Schwedt/Oder, Pinnow), which the municipal and "
+              f"RegioStaR tables of the census date do not know")
+    if not found and actions["regiostar"] == "skip-disabled":
+        log.warning(f"{reason}. They come from {cfg.resolved_path_100}, which no stage of this config writes")
+        return
+    raise ValueError(f"{reason}. Compute them again {repeat}")
+
+
+def _extend_fit(cfg: Config, level: str) -> dict:
+    from cleancensus.stages import extend_fit
+    return extend_fit(cfg, level)
+
+
+def _tenure_fit(cfg: Config) -> dict:
+    from cleancensus.tenure import tenure_fit
+    return tenure_fit(cfg)
+
+
+def _vacancy_fit(cfg: Config) -> dict:
+    from cleancensus.vacancy import vacancy_fit
+    return vacancy_fit(cfg)
+
+
+# stage -> the output files that carry its settings, and these settings as the config asks for them
+_FITTED_OUTPUTS: dict[str, tuple[Callable[[Config], list[Path]], Callable[[Config], dict]]] = {
+    "extend_1km": (lambda cfg: [cfg.out_1], lambda cfg: _extend_fit(cfg, "1km")),
+    "extend_100m": (lambda cfg: [_final_100m_path(cfg)], lambda cfg: _extend_fit(cfg, "100m")),
+    "tenure": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_tenure else [], _tenure_fit),
+    "vacancy": (lambda cfg: [cfg.out_1, _final_100m_path(cfg)] if cfg.derived_vacancy else [], _vacancy_fit),
+}
+
+
+# The stages that write the 1 km file, which the national and the subset run of a tag share, and
+# whether the 100 m file of a config already holds the values of the stage.
+_WRITE_SHARED_1KM: dict[str, Callable[[Config], bool]] = {
+    "extend_1km": lambda cfg: _final_100m_path(cfg).exists(),
+    "tenure": _tenure_complete,
+    "vacancy": _vacancy_complete,
+}
+
+
+def _without_columns(stage: str, path: Path, cfg: Config) -> bool:
+    """Whether tenure or vacancy still has to add its columns to this output file."""
+    if stage not in ("tenure", "vacancy"):
+        return False
+    from cleancensus import tenure, vacancy
+    spec = {"tenure": tenure.SPEC, "vacancy": vacancy.SPEC}[stage]
+    own = spec.parent_cat_cols if path == cfg.out_1 else spec.child_cat_cols
+    return not set(own) & set(_columns_of(path))
+
+
+def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
+                      unfinished: frozenset[tuple[str, str]] = frozenset()) -> None:
+    """Refuse to build on, check or describe output files that were fitted with other settings.
+
+    Also if only sanity runs: the manifest names the settings of the config. A run does not refit the
+    1 km file under the 100 m file of the other mode either; with ``force`` it does, with a warning.
+    ``unfinished``: (stage, file) that ``_check_forced_left`` has warned about. Without the columns of
+    the stage such a file has no settings to compare.
+    """
+    from cleancensus.stages import read_fit
+
+    def differing(path: Path, wanted: dict) -> dict[str, str]:
+        """The stored settings that the config does not ask for. It asks for nothing where it has None."""
+        with _naming(path):
+            stored = read_fit(path)
+        return {k: json.dumps(stored.get(k, False)) for k, v in wanted.items()
+                if v is not None and stored.get(k, False) != v}
+
+    def both_sides(differ: dict[str, str], wanted: dict) -> str:
+        return ", ".join(f"{k} is {v} in the file and {json.dumps(wanted[k])} in the config"
+                         for k, v in differ.items())
+
+    def keep(differ: dict[str, str], text: str) -> str:
+        """The way out by the config, or nothing if the file does not say what to set (null)."""
+        settings = ", ".join(f"{k} = {v}" for k, v in differ.items())
+        return "" if "null" in differ.values() else f"{text} [harmonize] {settings}"
+
+    for stage, (files, settings) in _FITTED_OUTPUTS.items():
+        if stage not in actions:
+            continue
+        wanted = settings(cfg)
+        if actions[stage] != "run":
+            for path in files(cfg):
+                differ = differing(path, wanted) if path.exists() else {}
+                if not differ:
+                    continue
+                if _without_columns(stage, path, cfg):
+                    if (stage, str(path)) in unfinished:
+                        continue
+                    # With columns in the 100 m file the stage counts as finished and only runs if forced.
+                    force_it = " --force" if _WRITE_SHARED_1KM[stage](cfg) else ""
+                    raise ValueError(
+                        f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
+                        f"or do without them with [harmonize] derived_{stage} = false")
+                raise ValueError(
+                    f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
+                    f"{_switch_on(['extend_1km'], actions)}--from extend --force{keep(differ, ', or keep it with')}")
+        elif stage in _WRITE_SHARED_1KM:
+            other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
+            path = _final_100m_path(other)
+            with _naming(path):
+                holds_values = _WRITE_SHARED_1KM[stage](other)
+            if stage == "extend_1km":
+                # The other file knows the settings of its own level. One that does not reach the 1 km file
+                # (None) does not matter here.
+                wanted = {k: None if wanted[k] is None else v for k, v in _extend_fit(other, "100m").items()}
+            differ = differing(path, wanted) if holds_values else {}
+            if not differ:
+                continue
+            reason = (f"{path} shares the 1 km file {cfg.out_1.name} with this run, but was fitted with other "
+                      f"settings: {both_sides(differ, wanted)}")
+            if not force:
+                raise ValueError(
+                    f"{reason}. This run would change the 1 km file under it. Use another version_tag"
+                    f"{keep(differ, ', keep the settings with')}, or start with --force and compute {path.name} "
+                    f"again afterwards")
+            log.warning(f"{reason}. This run changes the 1 km file: compute {path.name} again afterwards")
+
+
 def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
     """Refuse a subset run that would have to rebuild the shared 100 m tables.
 
@@ -463,7 +825,8 @@ def _check_subset(cfg: Config, actions: dict[str, str]) -> None:
     """
     if (actions.get("topics8_100m") == "run" and cfg.mode == "subset"
             and (_denoising(cfg) or actions.get("aggs") == "run")):
-        raise ValueError(f'the 100 m tables in {cfg.work_dir} are missing or outdated (or --force '
+        first, = _outputs("topics8_100m", cfg)
+        raise ValueError(f'the 100 m tables from {first} on are missing or outdated (or --force '
                          f'covers them), and a subset run cannot rebuild them. Run the config with '
                          f'mode = "national" first')
 
@@ -508,11 +871,14 @@ def _forced_entries(name: str, cfg: Config) -> set[tuple[str, str]]:
     return {(name, str(f)) for f in files}
 
 
-def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | None) -> None:
-    """Refuse a run on files that an interrupted --force run was to replace, unless it replaces them."""
+def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | None) -> frozenset[tuple[str, str]]:
+    """Refuse a run on files that an interrupted --force run was to replace, unless it replaces them.
+
+    ``--from sanity`` only gets a warning; the result is what it warns about, as (stage, file).
+    """
     left = _forced_left(cfg)
     if not left:
-        return
+        return frozenset()
     enabled = [name for name, a in actions.items() if a != "skip-disabled"]
     used = set().union(*(_forced_entries(name, cfg) for name in enabled))
     # The enabled raw stages also rest on the work files of all stages before them, switched off
@@ -522,7 +888,7 @@ def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | N
     left &= used.union(*(_forced_entries(name, national) for name in behind))
     replaced = set().union(*(_forced_entries(name, cfg) for name, a in actions.items() if a == "run"))
     if left <= replaced:
-        return
+        return frozenset()
 
     old = [name for name in STAGE_NAMES if any(name == stage for stage, _ in left)]
     # tenure and vacancy add columns to the files of extend, so they start from new ones
@@ -534,10 +900,10 @@ def _check_forced_left(cfg: Config, actions: dict[str, str], from_stage: str | N
     message = (f"a --force run was interrupted, and the files of these stages are still from before it: "
                f"{', '.join(old)}. Compute them again with --from {start} --force{config}, or keep the old "
                f"files by deleting {_forced_run_path(cfg)}")
-    if from_stage == "sanity":
-        log.warning(message)
-    else:
+    if from_stage != "sanity":
         raise ValueError(message)
+    log.warning(message)
+    return frozenset(left)
 
 
 def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
@@ -571,9 +937,30 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
         out.append({"name": s.name, "desc": s.desc, "action": action, "deps": s.deps})
     _check_denoised_input(cfg, actions)
     _check_subset(cfg, actions)
-    if registry is REGISTRY:
-        _check_forced_left(cfg, actions, from_stage)
+    # Before the checks of the fit: after an interruption the tables can be of two fits, and this
+    # message starts at the first table that is old, without a hint to change the config.
+    unfinished = _check_forced_left(cfg, actions, from_stage) if registry is REGISTRY else frozenset()
+    _check_age_fit(cfg, actions)
+    _check_municipal_keys(cfg, actions)  # before the births: its command covers theirs
+    _check_birth_fit(cfg, actions)
+    _check_output_fit(cfg, actions, force, unfinished)
     return out
+
+
+def command_from(cfg: Config, *starts: str) -> str:
+    """The way to compute output columns again: the first start that ``plan`` accepts, else what ``plan`` says.
+
+    From extend on, extend itself has to run, so the command names the switch if it is off."""
+    for start in starts:
+        switched = replace(cfg, stages={**cfg.stages, "extend": True}) if start == "extend" else cfg
+        try:
+            plan(switched, force=True, from_stage=start)
+        except ValueError as exc:
+            refusal = str(exc)
+        else:
+            off = {"extend_1km": "skip-disabled"} if switched.stages != cfg.stages else {}
+            return f"Compute them {_switch_on(['extend_1km'], off)}--from {start} --force"
+    return refusal
 
 
 # --- scheduler seams (small functions, so tests can verify each guarantee) ---------

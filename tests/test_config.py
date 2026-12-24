@@ -3,7 +3,9 @@ from pathlib import Path
 
 import pytest
 
+from cleancensus import config
 from cleancensus.config import load_config
+from cleancensus.pipeline import plan
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -69,6 +71,22 @@ def test_unknown_topic_raises(tmp_path):
             [harmonize]
             topics = ["Nope"]
         """))
+
+
+@pytest.mark.parametrize("path", sorted(REPO.glob("config*.toml")), ids=lambda p: p.name)
+def test_dwellings_and_buildings_by_type_are_harmonized_together(path):
+    """Harmonizing only the dwellings leaves cells with apartments but no apartment building."""
+    topics = load_config(path).topics
+    assert "Whg_Gebaeudetyp" not in topics or "Geb_Gebaeudetyp" in topics
+
+
+def test_the_example_plans_on_prepared_inputs(tmp_path):
+    """A copy, so that no file of this checkout has a say."""
+    example = tmp_path / "config.toml"
+    example.write_text((REPO / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    actions = {stage["name"]: stage["action"] for stage in plan(load_config(example))}
+    assert [name for name, action in actions.items() if action == "run"] == [
+        "extend_1km", "extend_100m", "tenure", "sanity"]
 
 
 def test_subset_requires_prefixes(tmp_path):
@@ -436,14 +454,41 @@ def test_section_must_be_a_table(tmp_path):
 
 
 @pytest.mark.parametrize("section,key", [
-    ("harmonize", "derived_tenure"), ("harmonize", "derived_vacancy"),
-    ("run", "write_manifest"), ("stages", "merge"), ("stages", "extend"),
+    ("harmonize", "derived_tenure"), ("harmonize", "derived_vacancy"), ("harmonize", "fine_age_groups"),
+    ("harmonize", "building_types_from_dwellings"),
+    ("run", "write_manifest"), ("run", "consistency_report"), ("stages", "merge"), ("stages", "extend"),
     ("denoise", "enabled"),
 ])
 @pytest.mark.parametrize("value", ['"false"', "0"])
 def test_switches_must_be_real_booleans(tmp_path, section, key, value):
     with pytest.raises(ValueError, match=rf"\[{section}\] {key} must be true or false"):
         load_config(_write(tmp_path, f"[{section}]\n{key} = {value}\n"))
+
+
+class _Section(dict):
+    """An empty section that notes which keys are asked for, and with which default."""
+    def __init__(self):
+        super().__init__()
+        self.asked = {}
+
+    def get(self, key, default=None):
+        self.asked[key] = default
+        return default
+
+    def __contains__(self, key):
+        self.asked.setdefault(key, None)
+        return False
+
+
+def test_the_keys_that_load_config_reads_are_the_known_ones(tmp_path, monkeypatch):
+    """A key that is read but not listed could not be set; one that is listed but not read would have no effect."""
+    sections = {name: _Section() for name in ("data", "harmonize", "scope", "run")}
+    monkeypatch.setattr(config.tomllib, "load", lambda f: dict(sections))
+    load_config(_write(tmp_path, ""))
+    for name, section in sections.items():
+        assert set(section.asked) == set(config.KNOWN_KEYS[name]), name
+        switches = {key for key, default in section.asked.items() if isinstance(default, bool)}
+        assert switches == set(section.asked) & set(config.SWITCHES), name
 
 
 RAW_TO_PREPARED = ("merge", "totals", "ages", "gemeinde", "gender", "topics8", "aggs", "regiostar")
@@ -519,3 +564,54 @@ def test_denoise_accepts_noise_with_a_table(tmp_path, body):
 def test_denoise_model_path_is_relative_to_config(tmp_path):
     cfg = load_config(_write(tmp_path, '[denoise]\nmodel_path = "m/model.json"\n'))
     assert cfg.denoise.model_path == (tmp_path / "m" / "model.json").resolve()
+
+
+def test_two_level_topics_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).two_level_topics is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        two_level_topics = false
+    """))
+    assert cfg.two_level_topics is False
+
+
+@pytest.mark.parametrize("switch", ["full_weight_dwelling_types", "building_types_from_dwellings"])
+def test_type_switches_default_on_and_switch(tmp_path, switch):
+    assert getattr(load_config(_write(tmp_path, "")), switch) is True
+    assert getattr(load_config(_write(tmp_path, f"[harmonize]\n{switch} = false\n")), switch) is False
+
+
+def test_owner_quote_dash_as_zero_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).owner_quote_dash_as_zero is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        owner_quote_dash_as_zero = false
+    """))
+    assert cfg.owner_quote_dash_as_zero is False
+
+
+def test_vacancy_gaps_from_households_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).vacancy_gaps_from_households is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        vacancy_gaps_from_households = false
+    """))
+    assert cfg.vacancy_gaps_from_households is False
+
+
+def test_fine_age_groups_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).fine_age_groups is True
+    cfg = load_config(_write(tmp_path, """
+        [harmonize]
+        fine_age_groups = false
+    """))
+    assert cfg.fine_age_groups is False
+
+
+def test_consistency_report_default_on_and_switch(tmp_path):
+    assert load_config(_write(tmp_path, "")).consistency_report is True
+    cfg = load_config(_write(tmp_path, """
+        [run]
+        consistency_report = false
+    """))
+    assert cfg.consistency_report is False

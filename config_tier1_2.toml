@@ -1,6 +1,6 @@
-# National production harmonization scope = Tier 1+2 (9 topics). The full _adj catalog for
-# the eqasim-bs control workflows (building/dwelling + household composition + citizenship).
-# Sanity auto-validates sum(cats)==adj for all 9.
+# National harmonization scope = Tier 1+2 (9 topics): building/dwelling + household composition
+# + citizenship. A wider scope than the eqasim-bs cell file, which is built with
+# config_mid_controls.toml. Sanity auto-validates sum(cats)==adj for all 9.
 
 [data]
 version_tag = "v3_tier1_2"

@@ -1,0 +1,163 @@
+{
+ "hero": {
+  "squares": 3819,
+  "dwellings_10km_table": 41806885,
+  "dwellings_published_in_100m_cells": 33885219,
+  "dwellings_restored": 7921666
+ },
+ "numbers": {
+  "cells of 100 m": 3148482,
+  "squares of 1 km": 212758,
+  "squares of 10 km": 3824,
+  "census topics": 22
+ },
+ "visible": {
+  "Wohnflaeche": 81.05,
+  "Fam_TypNachKindern": 81.38,
+  "Geb_Baujahr": 84.66,
+  "Geb_Gebaeudetyp": 87.81,
+  "Geb_Energietraeger": 88.76,
+  "Fam_Groesse": 90.24,
+  "Geb_AnzahlWohnungen": 92.32,
+  "Raeume": 93.32,
+  "Haushaltsgroesse": 93.33,
+  "Heizungsart": 93.42,
+  "HH_Familientyp": 94.33,
+  "Lebensform": 94.91,
+  "HH_Seniorenstatus": 96.42,
+  "Energietraeger": 96.82,
+  "Whg_Gebaeudetyp": 98.01,
+  "Whg_Heizungsart": 98.02,
+  "Familienstand": 99.16,
+  "Pers_Religion": 99.51,
+  "Geburtsland": 99.69,
+  "Pers_StaatsangGruppen": 99.77,
+  "Pers_Staatsangehoerigkeit": 99.8,
+  "Pers_ZahlStaatsang": 99.81
+ },
+ "square": {
+  "sum_published_cells": 133.0,
+  "square_published": 165.0,
+  "sum_harmonized_cells": 166.106,
+  "square_harmonized": 166.107
+ },
+ "pipeline": {
+  "stages": 16,
+  "links": 18
+ },
+ "corrections": {
+  "Residents born in Germany": {
+   "before": 69.04,
+   "now": 81.15,
+   "published": 81.15
+  },
+  "Owner share of the cells with a published rate": {
+   "before": 49.7,
+   "now": 52.9,
+   "published": 52.9
+  },
+  "Vacant dwellings in Germany": {
+   "before": 1.909,
+   "now": 1.814,
+   "published": 1.813
+  },
+  "Buildings in a wrong class, simulated test": {
+   "before": 13.58,
+   "now": 4.65
+  },
+  "Dwellings in a wrong class, simulated test": {
+   "before": 10.2,
+   "now": 3.3
+  },
+  "Children under 3 per municipality, error": {
+   "before": 5.28,
+   "now": 1.67
+  }
+ },
+ "trust": {
+  "standard": [
+   0.4,
+   5.0,
+   1.0
+  ],
+  "own": [
+   0.999
+  ],
+  "owners_and_renters": [
+   0.8,
+   10.0,
+   0.999
+  ]
+ },
+ "noise": {
+  "true_0": {
+   "0": 1.0
+  },
+  "true_1": {
+   "0": 0.6667,
+   "3": 0.3333
+  },
+  "true_2": {
+   "0": 0.3333,
+   "3": 0.6667
+  },
+  "true_3": {
+   "0": 0.1474,
+   "3": 0.511,
+   "4": 0.2552,
+   "5": 0.0732,
+   "6": 0.0121,
+   "7": 0.0011
+  },
+  "true_4": {
+   "0": 0.0455,
+   "3": 0.3215,
+   "4": 0.3031,
+   "5": 0.2003,
+   "6": 0.0928,
+   "7": 0.0301,
+   "8": 0.0069
+  },
+  "true_5": {
+   "3": 0.1593,
+   "4": 0.2397,
+   "5": 0.2555,
+   "6": 0.1929,
+   "7": 0.1031,
+   "8": 0.0391,
+   "9": 0.0105
+  },
+  "true_6": {
+   "3": 0.0348,
+   "4": 0.1108,
+   "5": 0.2206,
+   "6": 0.2752,
+   "7": 0.215,
+   "8": 0.1052,
+   "9": 0.0322,
+   "10": 0.0062
+  },
+  "true_7": {
+   "3": 0.0058,
+   "4": 0.0298,
+   "5": 0.1039,
+   "6": 0.2196,
+   "7": 0.2819,
+   "8": 0.2196,
+   "9": 0.1039,
+   "10": 0.0298,
+   "11": 0.0058
+  },
+  "true_8": {
+   "4": 0.0058,
+   "5": 0.0298,
+   "6": 0.1039,
+   "7": 0.2196,
+   "8": 0.2819,
+   "9": 0.2196,
+   "10": 0.1039,
+   "11": 0.0298,
+   "12": 0.0058
+  }
+ }
+}

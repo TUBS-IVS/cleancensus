@@ -5,26 +5,82 @@ Numerics are IDENTICAL to the legacy script.
 """
 from __future__ import annotations
 
+import json
 import sys
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from cleancensus.atomic import replacing
+from cleancensus.building_types import check_dwellings, dwelling_columns, fill_from_dwellings, total_column
 from cleancensus.config import DenoiseConfig
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
     apply_adj_for_all_topics,
-    downscale_topics_parallel,
     impute_orphan_rows_100m,
 )
+from cleancensus.hierarchy import downscale_topics, fitting_specs
 from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import HH_RAW, POP, UNPUBLISHED, household_count_unpublished
 from cleancensus.progress import progress_iter
 from cleancensus.topics import build_new_topic_specs
 
 log = get_logger("extend")
+
+# Metadata key of the output files: the settings their values were fitted with, as JSON.
+FIT_KEY = b"cleancensus_fit"
+
+
+def extend_fit(cfg, level: str) -> dict:
+    """The settings that change the values of an extend stage, as stored in its output file ("1km" or "100m").
+
+    ``fine_age_groups`` is the switch if the ages come from a work file, also from a cached one:
+    ``plan`` lets no file of the other fit through. In a prepared input nobody knows how they were
+    fitted. Then it is None, because a missing entry stands for the former fit.
+    """
+    from_work_files = cfg.stages.get("topics8" if level == "1km" else "regiostar", False)
+    return {"two_level_topics": cfg.two_level_topics,
+            "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
+            "building_types_from_dwellings": cfg.building_types_from_dwellings,
+            "fine_age_groups": cfg.fine_age_groups if from_work_files else None}
+
+
+def read_fit(path) -> dict:
+    """The settings stored in an output file. A setting that is missing stands for the former fit
+    (``false``): the file was written before the setting existed. None: the fit is not known."""
+    return json.loads((pq.read_schema(path).metadata or {}).get(FIT_KEY, b"{}"))
+
+
+def missing_columns(cfg, needed: dict, starts: tuple[str, ...], adds: set[str]) -> list[str]:
+    """What the checks of tenure or vacancy lack: one text per output file, with the command that adds it.
+
+    ``needed``: {file: columns}. ``adds``: the columns that the stage itself writes. If nothing else is
+    missing, the command starts at the first of ``starts`` that ``plan`` accepts, otherwise at extend."""
+    gaps = {path: [c for c in columns if c not in pq.read_schema(path).names] for path, columns in needed.items()}
+    gaps = {path: columns for path, columns in gaps.items() if columns}
+    if not gaps:
+        return []
+    from cleancensus.pipeline import command_from
+    own = set().union(*gaps.values()) <= adds
+    command = command_from(cfg, *(starts if own else ()), "extend")
+    return [f"{path} lacks {', '.join(columns)}. {command}" for path, columns in gaps.items()]
+
+
+def fit_metadata(fit: dict) -> dict:
+    """Schema metadata that stores ``fit``. A stage that rewrites a file passes on what
+    ``read_fit`` gives, with its own settings added."""
+    return {FIT_KEY: json.dumps(fit).encode()}
+
+
+def write_frame(df: pd.DataFrame, path, fit: dict) -> None:
+    """``df.to_parquet(path, index=False)`` with the settings of the fit in the metadata, complete or not at all."""
+    table = pa.Table.from_pandas(df, preserve_index=False)
+    table = table.replace_schema_metadata({**(table.schema.metadata or {}), **fit_metadata(fit)})
+    with replacing(path) as tmp:
+        pq.write_table(table, tmp, compression="snappy")
 
 DOWNSCALE_KW = dict(
     inner_passes=10,
@@ -118,9 +174,18 @@ def build_subset_parents(cfg) -> "set[str] | None":
     return parents
 
 
+def _topic_specs(cfg, level: str):
+    return build_new_topic_specs(level, names=cfg.topics, full_weight_dwelling_types=cfg.full_weight_dwelling_types,
+                                 building_types_from_dwellings=cfg.building_types_from_dwellings)
+
+
+def _fills_building_types(cfg) -> bool:
+    return cfg.building_types_from_dwellings and "Geb_Gebaeudetyp" in cfg.topics
+
+
 def run_stage_a(cfg) -> None:
     """Port of stage_a: downscale 10km -> 1km, writes cfg.out_1."""
-    specs = build_new_topic_specs("1km", names=cfg.topics)
+    specs = _topic_specs(cfg, "1km")
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_a] no specs matched topics; aborting")
@@ -134,8 +199,15 @@ def run_stage_a(cfg) -> None:
     df1["GITTER_ID_10km"] = df1["GITTER_ID_10km"].astype(str).str.strip()
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
 
+    if _fills_building_types(cfg):
+        check_dwellings(df1.columns, "1km", cfg.resolved_path_1)
+        published_total = df1[total_column("1km")].copy()
+        filled = fill_from_dwellings(df1, "1km")
+        df1[filled.columns] = filled
+
     normalize_parent_categories_for_specs(
-        parent_df=df10, specs=specs, child_level="1km", verbose=True
+        parent_df=df10, specs=fitting_specs(specs, two_level=cfg.two_level_topics),
+        child_level="1km", verbose=True,
     )
     specs = apply_adj_for_all_topics(
         parent_df=df10,
@@ -149,12 +221,13 @@ def run_stage_a(cfg) -> None:
     # Topics are independent (downscale_topics_parallel asserts that no topic reads a
     # column another one writes), so running them together and applying the results in
     # spec order equals the former one-topic-at-a-time loop.
-    results = downscale_topics_parallel(
+    results = downscale_topics(
         parent_df=df10,
         child_df=df1,
         parent_id_col="GITTER_ID_10km",
         child_parent_id_col="GITTER_ID_10km",
         specs=specs,
+        two_level=cfg.two_level_topics,
         label="stage_a/topics-1km",
         **DOWNSCALE_KW,
     )
@@ -162,10 +235,11 @@ def run_stage_a(cfg) -> None:
         res = results[spec.name]
         for c in spec.child_cat_cols:
             df1[c] = res[c].values.astype(np.float32)
+    if _fills_building_types(cfg):
+        df1[total_column("1km")] = published_total  # only the _adj total is an estimate
 
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
-    with replacing(cfg.out_1) as tmp:
-        df1.to_parquet(tmp, index=False)
+    write_frame(df1, cfg.out_1, extend_fit(cfg, "1km"))
     log.info(f"wrote {cfg.out_1} cols={len(df1.columns)}")
 
 
@@ -179,11 +253,9 @@ def run_stage_b(cfg) -> None:
     With [denoise] enabled the IPF uses the denoised household total for every household
     table. The raw totals of the output stay raw.
     """
-    import pyarrow as pa
     import pyarrow.dataset as ds
-    import pyarrow.parquet as pq
 
-    specs = build_new_topic_specs("100m", names=cfg.topics)
+    specs = _topic_specs(cfg, "100m")
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_b] no specs matched topics; aborting")
@@ -198,6 +270,11 @@ def run_stage_b(cfg) -> None:
     denoised = getattr(cfg, "denoise", DenoiseConfig()).enabled
     if denoised:
         needed.add("GITTER_ID_100m")
+    only_for_fill = []
+    if _fills_building_types(cfg):
+        check_dwellings(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
+        only_for_fill = [c for c in dwelling_columns("100m") if c not in needed]
+        needed.update(only_for_fill)
     df100_min = (
         pd.read_parquet(cfg.resolved_path_100, columns=sorted(needed))
         .reset_index(drop=True)
@@ -238,6 +315,11 @@ def run_stage_b(cfg) -> None:
         # denoising.
         df100_ok = apply_denoised(df100_ok, cfg, household_total_columns(df100_ok))
         df100_min = df100_min.drop(columns="GITTER_ID_100m")
+    if _fills_building_types(cfg):
+        # Also only df100_ok: rows without a square and the published total of the output stay.
+        filled = fill_from_dwellings(df100_ok, "100m")
+        df100_ok[filled.columns] = filled
+        df100_min = df100_min.drop(columns=only_for_fill)
 
     specs = apply_adj_for_all_topics(
         parent_df=df1_ok,
@@ -258,12 +340,13 @@ def run_stage_b(cfg) -> None:
     df100_min = pd.concat([df100_min, adj_batch], axis=1)
 
     log.info(f"downscaling {len(specs)} topics (parallel workers) ...")
-    results = downscale_topics_parallel(
+    results = downscale_topics(
         parent_df=df1_ok,
         child_df=df100_ok,
         parent_id_col="GITTER_ID_1km",
         child_parent_id_col="GITTER_ID_1km",
         specs=specs,
+        two_level=cfg.two_level_topics,
         **DOWNSCALE_KW,
     )
     for spec in specs:
@@ -278,7 +361,7 @@ def run_stage_b(cfg) -> None:
         df100_min.loc[mask, spec.child_row_total_col] = df100_min.loc[mask, raw_tot].values
     impute_orphan_rows_100m(
         df=df100_min,
-        specs=specs,
+        specs=fitting_specs(specs, two_level=cfg.two_level_topics),
         orphan_flag_col="is_orphan",
         dtype_out=np.float32,
         verbose=True,
@@ -289,8 +372,7 @@ def run_stage_b(cfg) -> None:
     if parents is not None:
         # Subset mode: write the SUBSET frame directly (no streaming)
         out = cfg.out_100.with_name(cfg.out_100.stem + "_SUBSET.parquet")
-        with replacing(out) as tmp:
-            df100_min.to_parquet(tmp, index=False)
+        write_frame(df100_min, out, extend_fit(cfg, "100m"))
         log.info(f"subset frame written to {out} (no streaming on subset runs)")
         return
 
@@ -309,7 +391,7 @@ def run_stage_b(cfg) -> None:
         pa.field(c, pa.bool_() if c == UNPUBLISHED else pa.float32())
         for c in new_cols if c not in keep_cols
     ]
-    full_schema = pa.schema(base_fields + extra_fields)
+    full_schema = pa.schema(base_fields + extra_fields, metadata=fit_metadata(extend_fit(cfg, "100m")))
 
     pos, batch_size = 0, 1_000_000
     scanner = dataset.scanner(columns=keep_cols, batch_size=batch_size)

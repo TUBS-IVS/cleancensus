@@ -14,15 +14,20 @@ import pandas as pd
 import pytest
 
 from cleancensus import ages_stage, names, stages, topics8
-from cleancensus.config import DenoiseConfig
+from cleancensus.config import PRODUCER_STAGES, DenoiseConfig, load_config
 from cleancensus.denoise import LinearModel
 from cleancensus.denoise_stage import apply_denoised, run_denoise
-from cleancensus.harmonization import BLEND_STD, TrustBlend, build_topic_specs_for_level
+from cleancensus.harmonization import BLEND_OWN, BLEND_STD, TrustBlend, build_topic_specs_for_level
+from cleancensus.hierarchy import HIERARCHICAL_TOPICS
+from cleancensus.stages import read_fit
 from cleancensus.tenure import (COUNT_COLS, DWG_100, DWG_ADJ_100, OWN_1, OWN_100, QUOTE_1, QUOTE_100, RENT_1,
                                 RENT_100, run_tenure)
 from cleancensus.topics import build_new_topic_specs
+from cleancensus.vacancy import (DWG_1, DWG_ADJ_1, HH_1, OCC_1, OCC_100, QUOTE_1 as VACANCY_1,
+                                 QUOTE_100 as VACANCY_100, VAC_1, VAC_100, run_vacancy)
 from tests._bitwise import assert_bitwise_equal
-from tests._synthetic_census import FIVE_CLASS_COLUMNS, SIZE_COLUMNS, TEN_YEAR_COLUMNS, make_census
+from tests._synthetic_census import (FIVE_CLASS_COLUMNS, FINE_AGE_COLUMNS_1KM, SIZE_COLUMNS, TEN_YEAR_COLUMNS,
+                                     make_census)
 
 ON = DenoiseConfig(enabled=True)
 LEARN_FROM_ALL = DenoiseConfig(enabled=True, learn_share=1.0)
@@ -32,7 +37,7 @@ HH_TOTAL_ADJ = f"{HH_TOTAL}_adj"
 AGE_COLS = ages_stage.age_cols()
 AGE_TABLE_COLUMNS = TEN_YEAR_COLUMNS + FIVE_CLASS_COLUMNS
 SIZE_COLUMNS_1KM = [c.replace("_100m-", "_1km-") for c in SIZE_COLUMNS]
-NEW_TOPICS = ["HH_Seniorenstatus", "HH_Familientyp"]
+NEW_TOPICS = ["HH_Seniorenstatus", "HH_Familientyp", "Whg_Gebaeudetyp"]
 SPECS = build_topic_specs_for_level("100m") + build_new_topic_specs("100m", names=NEW_TOPICS)
 HOUSEHOLD_TOTALS = [s.child_row_total_col for s in SPECS
                     if s.child_row_total_col.startswith("Insgesamt_Haushalte_")]
@@ -69,7 +74,7 @@ class SmallPipeline:
         population = km["Einwohner_Bevoelkerungszahl_1km-Gitter"]
         ages = km[[c.replace("_100m-", "_1km-") for c in TEN_YEAR_COLUMNS]].fillna(0).to_numpy() + 1
         ages = ages[:, np.minimum(np.arange(101) // 10, 8)]
-        table = {"POP_TOTAL_1km_adj": population, "has_no_children": False}
+        table = {"POP_TOTAL_1km_adj": population, "has_no_children": False, **km[FINE_AGE_COLUMNS_1KM].fillna(0)}
         table |= dict(zip(AGE_COLS, (ages / ages.sum(axis=1, keepdims=True) * population.to_numpy()[:, None]).T))
 
         for spec in SPECS:
@@ -92,8 +97,12 @@ class SmallPipeline:
             counts = 1 + np.column_stack([extra.get(c, cells.get(c)).groupby(square).sum()
                                           for c in spec.child_cat_cols])
             table[total.replace("_100m-", "_1km-") + "_adj"] = total_1km
-            shares = counts / counts.sum(axis=1, keepdims=True)
-            table |= dict(zip(spec.parent_cat_cols, (shares * total_1km.to_numpy()[:, None]).T))
+            # As the 1 km stage leaves them: the foreign groups add up to the foreign count.
+            parts, amount = [], total_1km.to_numpy()
+            for part in np.split(counts, [2], axis=1) if spec.name in HIERARCHICAL_TOPICS else [counts]:
+                parts.append(part / part.sum(axis=1, keepdims=True) * amount[:, None])
+                amount = parts[0][:, 1]
+            table |= dict(zip(spec.parent_cat_cols, np.hstack(parts).T))
         region = {"Land": 3, "Regierungsbezirk": 1, "Kreis": (pd.factorize(square)[0] >= 10) + 1}
         self._cells = pd.concat([cells, pd.DataFrame(extra | region, index=cells.index)], axis=1)
         self.parents = pd.DataFrame(table, index=km.index)
@@ -112,11 +121,13 @@ class SmallPipeline:
         """
         self._runs += 1
         work, outputs = self._directory / f"{self._runs}/work", self._directory / f"{self._runs}/outputs"
-        work.mkdir(parents=True), outputs.mkdir()
+        work.mkdir(parents=True)
         cfg = SimpleNamespace(
             work_dir=work, outputs_dir=outputs, out_1=outputs / "1km.parquet", out_100=outputs / "100m.parquet",
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
-            topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [])
+            topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
+            two_level_topics=True, full_weight_dwelling_types=True, building_types_from_dwellings=True,
+            fine_age_groups=True, stages={"ages": True})
         if denoise is not None:
             cfg.denoise = denoise
 
@@ -149,6 +160,7 @@ class SmallPipeline:
         shutil.copy(work / names.work("ages", "100m"), work / names.work("gender", "100m"))
         write(parents, "topics8", "1km")
         topics8.run_topics8_100m_stage(cfg)
+        outputs.mkdir()  # only now: programs that tidy up the temp folder remove empty folders
         parents.to_parquet(cfg.out_1, index=False)
         stages.run_stage_b(cfg)
         suffix = "_SUBSET" if subset else ""
@@ -176,6 +188,12 @@ def learned_pipeline(tmp_path_factory):
 
 def test_switched_off_is_bitwise_identical(small_pipeline):        # ages, topics8, extend on a small fixture
     assert_bitwise_equal(small_pipeline(denoise=None), small_pipeline(denoise=DenoiseConfig()))
+
+
+def test_only_the_1km_table_carries_the_fine_age_groups(small_pipeline):
+    out, parents = small_pipeline(denoise=None)
+    assert ages_stage.fine_age_mismatch(parents.columns, "1km", True) is None
+    assert ages_stage.fine_age_mismatch(out.columns, "100m", False) is None
 
 
 def test_margins_still_hold(small_pipeline):
@@ -225,7 +243,7 @@ def test_number_of_processes_does_not_matter(learned_pipeline, monkeypatch):
     monkeypatch.setattr(futures, "ProcessPoolExecutor", Recorded)  # the steps import it when they run
     monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "2")
     two = learned_pipeline.run(LEARN_FROM_ALL)
-    assert pools == [2, 2, 2]  # ages, topics8, extend
+    assert pools == [2, 2, 2, 2]  # ages, topics8 in two steps, extend
     for name in ("denoised", "ages", "topics8", "extend"):
         assert_bitwise_equal(two[name], one[name])
 
@@ -243,8 +261,8 @@ def test_ipf_gets_the_denoised_values_of_its_own_cells(pipeline, config, monkeyp
         monkeypatch.setattr(module, name, record)
 
     spy(ages_stage, "downscale_single_years")
-    spy(topics8, "downscale_topics_parallel")
-    spy(stages, "downscale_topics_parallel")
+    spy(topics8, "downscale_topics")
+    spy(stages, "downscale_topics")
     tables = request.getfixturevalue(pipeline).run(config, shuffle=True, orphans=True)
     assert tables["model"].coefficients.any() == (pipeline == "learned_pipeline")
     denoised = tables["denoised"].set_index("GITTER_ID_100m")
@@ -264,8 +282,9 @@ def test_ipf_gets_the_denoised_values_of_its_own_cells(pipeline, config, monkeyp
 
     # Weight 1 for the denoised tables, the weight of today for all others.
     assert calls["ages_stage"]["cfg"].trust_threshold == 0.0
+    own = {"Haushaltsgroesse": TrustBlend(w_min=1.0), "Whg_Gebaeudetyp": BLEND_OWN}
     for spec in calls["topics8"]["specs"] + calls["stages"]["specs"]:
-        assert spec.blend == (TrustBlend(w_min=1.0) if spec.name == "Haushaltsgroesse" else BLEND_STD)
+        assert spec.blend == own.get(spec.name, BLEND_STD)
     assert BLEND_STD == TrustBlend(w_min=0.40, t_pc=5.0)
     assert all(spec.blend is BLEND_STD for spec in build_topic_specs_for_level("100m"))
 
@@ -311,7 +330,7 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
         if dormitory:
             cells.loc[cell, [DWG_100, DWG_ADJ_100]] = 0.0
         cfg = SimpleNamespace(mode="national", out_1=tmp_path / f"{name}_1km.parquet",
-                              out_100=tmp_path / f"{name}_100m.parquet")
+                              out_100=tmp_path / f"{name}_100m.parquet", owner_quote_dash_as_zero=False)
         squares.to_parquet(cfg.out_1, index=False)
         cells.to_parquet(cfg.out_100, index=False)
         run_tenure(cfg)
@@ -322,6 +341,54 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
         different = squares_off.index[squares_off[c] != squares_on[c]]
         assert set(different) == (changed if c in (OWN_1, RENT_1) else set()), c
     assert {c for c in cells_off if not cells_on[c].equals(cells_off[c])} == {HH_TOTAL_ADJ, OWN_100, RENT_100}
+
+
+def test_tenure_and_vacancy_at_their_defaults_on_denoised_tables(small_pipeline, tmp_path, monkeypatch):
+    """Tenure divides the denoised households, vacancy compares the published numbers. Both meet their squares."""
+    monkeypatch.setenv("CLEANCENSUS_MAX_WORKERS", "1")
+    (tmp_path / "c.toml").write_text(
+        '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t_dn"\n[denoise]\nenabled = true\n'
+        '[harmonize]\nderived_tenure = true\nderived_vacancy = true\n[stages]\n'
+        + "".join(f"{s} = true\n" for s in PRODUCER_STAGES), encoding="utf-8")
+    cfg = load_config(tmp_path / "c.toml")
+    assert cfg.owner_quote_dash_as_zero and cfg.vacancy_gaps_from_households
+    cfg.outputs_dir.mkdir()
+    off, on = (small_pipeline.tables(d)["extend"] for d in (None, ON))
+    number = np.arange(len(on))
+    cells = on[["GITTER_ID_100m", "GITTER_ID_1km", "is_orphan", *COUNT_COLS]].copy()
+    # Published: in every second cell as many dwellings as households, in the others three more.
+    cells[DWG_100] = cells[HH_TOTAL] + 3 * (number % 2)
+    # The owner quote is a number, a dash or not listed, a vacancy rate stands in every fourth cell.
+    cells[QUOTE_100] = np.where(number % 3 == 0, 50.0, 0.0)
+    cells[VACANCY_100] = np.where(number % 4 == 3, 5.0, 0.0)
+    squares = small_pipeline.parents[[DWG_ADJ_1, HH_TOTAL_ADJ.replace("_100m-", "_1km-")]].reset_index()
+    published = cells.groupby("GITTER_ID_1km")[[DWG_100, HH_TOTAL]].sum().loc[squares["GITTER_ID_1km"]]
+    squares[[DWG_1, HH_1]] = published.to_numpy()
+    with_rate = np.arange(len(squares)) % 2 == 0
+    squares = squares.assign(GITTER_ID_10km="T", **{
+        QUOTE_1: np.where(np.arange(len(squares)) == 1, 0.0, 30.0), VACANCY_1: np.where(with_rate, 4.0, 0.0)})
+    dashes = {"100m": cells["GITTER_ID_100m"][number % 3 == 1], "1km": squares["GITTER_ID_1km"][1:2]}
+    monkeypatch.setattr("cleancensus.tenure.dash_cells", lambda cfg, level, feature: pd.Index(dashes[level]))
+    squares.to_parquet(cfg.out_1, index=False)
+    cells.to_parquet(cfg.out_100, index=False)
+    run_tenure(cfg)
+    run_vacancy(cfg)
+    out, out_1 = pd.read_parquet(cfg.out_100), pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km")
+    assert read_fit(cfg.out_100) == {"owner_quote_dash_as_zero": True, "vacancy_gaps_from_households": True}
+
+    assert_close(out[OWN_100] + out[RENT_100], on[HH_TOTAL_ADJ], abs=1e-3)
+    assert (on[HH_TOTAL_ADJ] - off[HH_TOTAL_ADJ]).abs().max() > 1
+    assert_close(out[OCC_100] + out[VAC_100], on[DWG_ADJ_100], abs=1e-3)
+    sums = out.groupby("GITTER_ID_1km")[[OWN_100, RENT_100, OCC_100, VAC_100]].sum()
+    assert_close(sums.to_numpy(), out_1.loc[sums.index, [OWN_1, RENT_1, OCC_1, VAC_1]].to_numpy(), abs=1e-2)
+
+    # A cell without a rate and with equal published numbers holds next to nothing, although its adjusted numbers
+    # differ. Small cells follow their square in part, so they are left out.
+    large = (out[DWG_ADJ_100] >= 10) & (out[VACANCY_100] == 0)
+    equal, more = (large & (number % 2 == rest) for rest in (0, 1))
+    assert (out[HH_TOTAL_ADJ] - out[DWG_ADJ_100])[equal].abs().min() > 1e-3
+    assert equal.sum() >= 5 and more.sum() >= 5
+    assert out.loc[equal, VAC_100].max() < 0.1 < out.loc[more, VAC_100].min()
 
 
 def test_raw_household_totals_stay_raw(small_pipeline):

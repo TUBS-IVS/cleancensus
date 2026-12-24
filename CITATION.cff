@@ -4,7 +4,7 @@ type: software
 title: "cleancensus"
 version: 1.0.0
 license: GPL-3.0-or-later
-repository-code: "https://github.com/lassebienzeisler/cleancensus"
+repository-code: "https://github.com/TUBS-IVS/cleancensus"
 abstract: >
   cleancensus harmonizes the German Zensus 2022 multi-scale grid data
   (100 m / 1 km / 10 km) into consistent, analysis-ready cell tables.

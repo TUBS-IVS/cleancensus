@@ -44,6 +44,13 @@ def _parents():
         QUOTE_1: [70.0, 60.0, 50.0], HH_ADJ_1: [570.0, 40.0, 100.0]})
 
 
+@pytest.fixture(autouse=True)
+def _dashes_that_do_not_matter(monkeypatch):
+    """The raw quote table lists only places without a dwelling with a dash; for others see test_owner_quote_dash."""
+    monkeypatch.setattr("cleancensus.tenure.dash_cells",
+                        lambda cfg, level, feature: pd.Index(["empty" if level == "1km" else "dorm"]))
+
+
 @pytest.fixture(params=["national", "subset"])
 def result(request, tmp_path, monkeypatch):
     """Tenure columns of a full run_tenure, by cell and by square."""
@@ -56,7 +63,8 @@ def result(request, tmp_path, monkeypatch):
     cfg.inputs_dir.mkdir()
     cfg.outputs_dir.mkdir()
     cells = _cells()
-    _parents().to_parquet(cfg.out_1, index=False)
+    empty = {"GITTER_ID_1km": "empty", "GITTER_ID_10km": "T", QUOTE_1: 0.0, HH_ADJ_1: 0.0}
+    pd.concat([_parents(), pd.DataFrame([empty])]).to_parquet(cfg.out_1, index=False)
     path = cfg.out_100
     if request.param == "subset":
         cells.to_parquet(cfg.path_100, index=False)

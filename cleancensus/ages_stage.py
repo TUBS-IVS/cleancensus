@@ -134,6 +134,20 @@ def make_fiveclass_bins(level: str, top_age: int = 100) -> BinSpec:
     })
 
 
+def fine_age_mismatch(columns, level: str, wanted: bool) -> Optional[Tuple[str, bool]]:
+    """Why a 10 km or 1 km table does not belong to the age fit with (``wanted``) or without the
+    fine age groups, and whether it belongs to the other one. None if it does belong to it.
+
+    The columns are in these tables if and only if the ages are fitted with them. A table with
+    only some of them belongs to neither fit.
+    """
+    fine = make_infr_bins(level).cols_to_ranges
+    found = len(fine.keys() & set(columns))
+    if found == (len(fine) if wanted else 0):
+        return None
+    return f"holds {found} of the {len(fine)} columns of the fine age groups", found in (0, len(fine))
+
+
 # ---------------------------------------------------------------------------
 # Utilities shared by both cells [6] and [7]
 # ---------------------------------------------------------------------------
@@ -814,6 +828,9 @@ def run_ages_1km(cfg) -> None:  # cfg: Config
 
     Writes 03_ages_10km and 03_ages_1km. Of the 100m totals only the parent-id column is
     read (to flag 1km cells without 100m children), cleaned exactly as the full frame was.
+
+    The bins are taken from the columns that are there, so the fine age groups must be
+    complete with ``cfg.fine_age_groups`` and absent without it.
     """
     work = cfg.work_dir
 
@@ -823,6 +840,15 @@ def run_ages_1km(cfg) -> None:  # cfg: Config
     log.info("loading totals parquets")
     df10_raw = pd.read_parquet(names.resolve(work, names.work("totals", "10km")))
     df1_raw  = pd.read_parquet(names.resolve(work, names.work("totals", "1km")))
+    for level, table in (("10km", df10_raw), ("1km", df1_raw)):
+        mismatch = fine_age_mismatch(table.columns, level, cfg.fine_age_groups)
+        if mismatch:
+            reason, other_fit = mismatch
+            on, off = str(cfg.fine_age_groups).lower(), str(not cfg.fine_age_groups).lower()
+            raise ValueError(
+                f"{names.resolve(work, names.work('totals', level))} {reason}, but [harmonize] fine_age_groups "
+                f"is {on}. Build the tables again with --from merge --force"
+                + (f", or keep them with fine_age_groups = {off}" if other_fit else ""))
     ids100_raw = pd.read_parquet(names.resolve(work, names.work("totals", "100m")),
                                  columns=["GITTER_ID_1km"])
 

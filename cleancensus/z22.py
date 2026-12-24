@@ -29,13 +29,16 @@ FEATURE_MAP: (feature_name, category_code) -> canonical German column BASE name.
   Category code == 0 means the parquet holds a total / average / share (no category).
   Category code == None is used only for "total" row descriptors (not downloaded).
 
-Notes on unmapped T: features (z22data does not provide them):
-  - Alter_INFR: INFR-specific age classes (z11 only; z22 uses age_short/age_long)
-  - Baujahr_JZ: detailed JZ construction year (z11; z22 uses MZ classes = building_constr_year)
-  - Seniorenstatus_eines_privaten_Haushalts: z11 only (household_senior)
-  - Typ_priv_HH_Familie / Typ_priv_HH_Lebensform: z11 only
-  - Grosse_Kernfamilie_bis6undmehrPers: family_size categories – z11 only
-  - Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen: auxiliary count – not published in z22data
+Notes on unmapped T: features. z22data lacks these tables, the census of 2022 does not: Destatis publishes
+them as grid tables. Unless noted, ``merge`` reads the official archive (destatis_csv.DESTATIS_TABLES):
+  - Alter_INFR: eleven fine age groups; read from the Destatis archive (destatis_csv.DESTATIS_FINE_AGES)
+  - Baujahr_JZ: detailed JZ construction year; not used, the MZ classes are (building_constr_year)
+  - Seniorenstatus_eines_privaten_Haushalts: senior status of the household
+  - Typ_priv_HH_Familie / Typ_priv_HH_Lebensform: households by family type and by way of living
+  - Grosse_Kernfamilie_bis6undmehrPers: size of the family
+  - Religion, Zahl_der_Staatsangehoerigkeiten: religion and number of citizenships
+  - Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen: rented dwellings behind the average rent; not missing,
+    z22data publishes them as 'dwellings' (see the note in FEATURE_MAP)
 
 Note on building_size vs dwelling_building_size (upstream swap, FIXED 2026-06-12):
   z22data issue #4 (reported by us) confirmed the two feature names were swapped
@@ -251,9 +254,10 @@ FEATURE_MAP: dict[tuple[str, int], str] = {
     ("building_heat_src", 9): "kein_Energietraeger_Gebaeude_nach_Energietraeger_der_Heizung",
 
     # ---- Dwellings (Wohnungen) ---------------------------------------------
-    # NOTE: dwellings_0 in z22data = 21.3M (residential dwellings subset, NOT the 41.8M total
-    # in T:'s Insgesamt_Wohnungen columns which is the sum of floor_space/rooms categories).
-    # We use a distinct column name so it does NOT shadow the T: totals.
+    # NOTE: dwellings_0 is the number of RENTED dwellings that stands next to the average rent in
+    # the Destatis table (Durchschn_Nettokaltmiete_Anzahl_der_Wohnungen): 20.8M at 100m, equal in
+    # every cell. It is not the 41.8M total of the Insgesamt_Wohnungen columns. The column name
+    # does not say so; it stays because files and readers depend on it.
     ("dwellings",        0): "Wohngebaeude_Anzahl_Wohnungen",
     ("dwelling_space",   0): "durchschnFlaechejeWohn_Durchschn_Flaeche_je_Wohnung",
     ("inhabitant_space", 0): "durchschnFlaechejeBew_Durchschn_Flaeche_je_Bewohner",
@@ -593,6 +597,27 @@ def _download_file(url: str, dest: Path, retries: int = 3) -> None:
 # Table builder
 # ---------------------------------------------------------------------------
 
+def raw_dir(cfg, level: str) -> Path:
+    """Where the z22data files of a level lie."""
+    return cfg.inputs_dir.parent / "raw" / "z22" / level
+
+
+def dash_cells(cfg, level: str, feature: tuple[str, int]) -> "pd.Index":
+    """GITTER_IDs of the cells that the raw table of a feature lists with a dash or 0, not a positive number.
+
+    In the official tables a dash means "exactly zero or changed to zero"; a cell without a
+    published value is not listed at all. The merged table holds NaN for both. The raw file is
+    downloaded if it is not there.
+    """
+    import pandas as pd
+    import pyarrow.parquet as pq
+
+    path, = download_z22(level, [feature], raw_dir(cfg, level))
+    table = pq.read_table(path)
+    dash = ~(pd.to_numeric(table["value"].to_pandas(), errors="coerce") > 0).to_numpy()
+    return pd.Index(make_gitter_ids(table["x"].to_numpy()[dash], table["y"].to_numpy()[dash], level))
+
+
 def build_merged_table(level: str, src_dir: str | Path) -> "pd.DataFrame":
     """Read all needed feature parquets and assemble the wide merged table.
 
@@ -738,7 +763,9 @@ def run_merge_z22(cfg) -> None:
     """Merge stage: download z22data parquets and build per-level wide tables.
 
     Additionally ingests the Destatis-CSV ZIP supplements (if present in
-    cfg.destatis_raw_dir) and left-joins them onto the z22 table.
+    cfg.destatis_raw_dir) and left-joins them onto the z22 table. With
+    ``cfg.fine_age_groups`` the archive of the fine age groups must be there, and the groups
+    must hold about the population.
 
     Writes ``work_dir/merged_{level}_gitter.parquet`` for each level.
     Downloads go to ``inputs_dir.parent / "raw" / "z22" / {level}`` (gitignored).
@@ -752,7 +779,9 @@ def run_merge_z22(cfg) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from cleancensus.destatis_csv import DESTATIS_TABLES, DESTATIS_TOTALS_ONLY, merge_destatis_tables
+    from cleancensus.destatis_csv import (
+        DESTATIS_TABLES, DESTATIS_TOTALS_ONLY, check_fine_ages_total, merge_destatis_tables, require_fine_ages,
+    )
 
     zips = [*DESTATIS_TABLES, *DESTATIS_TOTALS_ONLY]
     if cfg.destatis_dir is not None and not any((cfg.destatis_dir / z).exists() for z in zips):
@@ -760,13 +789,15 @@ def run_merge_z22(cfg) -> None:
         raise FileNotFoundError(f"[data] destatis_raw_dir in the config holds none of the {len(zips)} "
                                 f"Destatis ZIPs: {cfg.destatis_dir}")
 
+    if cfg.fine_age_groups:
+        require_fine_ages(cfg.destatis_raw_dir)
     features = list(FEATURE_MAP.keys())
 
     levels = ["10km", "1km", "100m"]
     for level in levels:
-        raw_dir = cfg.inputs_dir.parent / "raw" / "z22" / level
-        log.info(f"level={level}: downloading to {raw_dir} ...")
-        download_z22(level, features, raw_dir)
+        src_dir = raw_dir(cfg, level)
+        log.info(f"level={level}: downloading to {src_dir} ...")
+        download_z22(level, features, src_dir)
 
         # The Destatis supplement does not depend on the z22 table until the join
         # below, so it is read (in its own worker processes) while the z22 table is
@@ -777,10 +808,11 @@ def run_merge_z22(cfg) -> None:
             destatis_future = None
             if have_destatis:
                 log.info(f"level={level}: ingesting Destatis-CSV supplement from {destatis_dir} ...")
-                destatis_future = side.submit(merge_destatis_tables, level, destatis_dir)
+                destatis_future = side.submit(merge_destatis_tables, level, destatis_dir,
+                                              fine_ages=cfg.fine_age_groups)
 
             log.info(f"level={level}: building z22 merged table ...")
-            df = build_merged_table(level, raw_dir)
+            df = build_merged_table(level, src_dir)
             destatis_df = destatis_future.result() if destatis_future is not None else None
 
         # ---- Destatis-CSV supplement ----------------------------------------
@@ -818,6 +850,8 @@ def run_merge_z22(cfg) -> None:
                 "Destatis supplement skipped (z22-only mode). "
                 f"Copy the {len(zips)} ZIPs there to include their topics."
             )
+        if cfg.fine_age_groups:
+            check_fine_ages_total(df, level, f"{FEATURE_MAP['population', 0]}_{level}-Gitter")
         # ----------------------------------------------------------------------
 
         # fail fast on non-numeric data columns (a stray object column would

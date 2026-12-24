@@ -1,0 +1,134 @@
+{
+ "Familienstand": {
+  "categories": 8,
+  "10km": 82711377.0,
+  "1km": 82687515.0,
+  "100m": 82019415.0
+ },
+ "Energietraeger": {
+  "categories": 9,
+  "10km": 43106427.0,
+  "1km": 43054412.0,
+  "100m": 41736669.0
+ },
+ "Heizungsart": {
+  "categories": 6,
+  "10km": 19957330.0,
+  "1km": 19904558.0,
+  "100m": 18643817.0
+ },
+ "Haushaltsgroesse": {
+  "categories": 6,
+  "10km": 40235928.0,
+  "1km": 40138344.0,
+  "100m": 37550847.0
+ },
+ "Lebensform": {
+  "categories": 7,
+  "10km": 40236075.0,
+  "1km": 40166854.0,
+  "100m": 38189050.0
+ },
+ "Raeume": {
+  "categories": 7,
+  "10km": 41806688.0,
+  "1km": 41708189.0,
+  "100m": 39015276.0
+ },
+ "Wohnflaeche": {
+  "categories": 17,
+  "10km": 41806885.0,
+  "1km": 41504771.0,
+  "100m": 33885237.0
+ },
+ "Geburtsland": {
+  "categories": 2,
+  "10km": 82711261.0,
+  "1km": 82704699.0,
+  "100m": 82454531.0
+ },
+ "Geb_Gebaeudetyp": {
+  "categories": 10,
+  "10km": 19957238.0,
+  "1km": 19884668.0,
+  "100m": 17524331.0
+ },
+ "Geb_AnzahlWohnungen": {
+  "categories": 5,
+  "10km": 19957398.0,
+  "1km": 19916153.0,
+  "100m": 18425343.0
+ },
+ "Geb_Baujahr": {
+  "categories": 8,
+  "10km": 19957581.0,
+  "1km": 19834148.0,
+  "100m": 16896078.0
+ },
+ "Geb_Energietraeger": {
+  "categories": 9,
+  "10km": 19957149.0,
+  "1km": 19870076.0,
+  "100m": 17713308.0
+ },
+ "Whg_Gebaeudetyp": {
+  "categories": 10,
+  "10km": 43107077.0,
+  "1km": 43082916.0,
+  "100m": 42248060.0
+ },
+ "Whg_Heizungsart": {
+  "categories": 6,
+  "10km": 43106589.0,
+  "1km": 43073606.0,
+  "100m": 42254604.0
+ },
+ "HH_Seniorenstatus": {
+  "categories": 3,
+  "10km": 40236104.0,
+  "1km": 40189392.0,
+  "100m": 38794220.0
+ },
+ "HH_Familientyp": {
+  "categories": 5,
+  "10km": 40235942.0,
+  "1km": 40158868.0,
+  "100m": 37954651.0
+ },
+ "Pers_Staatsangehoerigkeit": {
+  "categories": 2,
+  "10km": 82711089.0,
+  "1km": 82706006.0,
+  "100m": 82545491.0
+ },
+ "Pers_StaatsangGruppen": {
+  "categories": 2,
+  "10km": 82711089.0,
+  "1km": 82705382.0,
+  "100m": 82520507.0
+ },
+ "Pers_ZahlStaatsang": {
+  "categories": 4,
+  "10km": 82711023.0,
+  "1km": 82707776.0,
+  "100m": 82552148.0
+ },
+ "Pers_Religion": {
+  "categories": 3,
+  "10km": 82711444.0,
+  "1km": 82700999.0,
+  "100m": 82309203.0
+ },
+ "Fam_Groesse": {
+  "categories": 5,
+  "10km": 21680064.0,
+  "1km": 21607496.0,
+  "100m": 19563108.0
+ },
+ "Fam_TypNachKindern": {
+  "categories": 13,
+  "10km": 21679496.0,
+  "1km": 21528867.0,
+  "100m": 17643241.0
+ }
+}
