@@ -16,8 +16,8 @@ def _cfg(tmp_path, body=""):
 
 
 def test_downscale_kw_matches_reference(tmp_path):
-    assert stages.DOWNSCALE_KW == dict(inner_passes=10, outer_iters=2, rake_tol=1e-11,
-                                       rake_max_iter=1000, validate_row_tol=2e-4, verbose=False)
+    assert stages.DOWNSCALE_KW == dict(inner_passes=10, outer_iters=2, rake_max_iter=1000,
+                                       validate_row_tol=2e-4, verbose=False)
 
 
 def test_build_subset_parents_national_is_none(tmp_path):

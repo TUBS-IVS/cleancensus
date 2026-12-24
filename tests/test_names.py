@@ -11,7 +11,7 @@ def test_output_schema_unchanged():
 
 
 def test_subset_output():
-    assert names.output(100, "e2e", subset=True) == "zensus2022_grid_100m_de_e2e_subset.parquet"
+    assert names.output(100, "e2e", subset=True) == "zensus2022_grid_100m_de_e2e_SUBSET.parquet"
 
 
 def test_canonical_input_unchanged():

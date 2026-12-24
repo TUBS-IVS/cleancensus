@@ -151,7 +151,8 @@ switches of the next sections restore the former fit of their own tables, not a 
 - Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.
   `owner_quote_dash_as_zero = false` restores the former fit of these columns.
 - `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
-- Existing files keep the old values until `tenure` runs again (`--from extend --force`).
+- Existing files keep the old values until `tenure` runs again (`--from tenure --force`, or from `extend` on if its
+  settings change, too).
 
 ### Vacant dwellings change
 
@@ -164,7 +165,8 @@ switches of the next sections restore the former fit of their own tables, not a 
   total falls from 1.91 M to 1.81 M, as the published 10 km rates say.
 - Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
   `vacancy_gaps_from_households = false` restores the former fit of these columns.
-- Existing files keep the old values until `vacancy` runs again (`--from extend --force`).
+- Existing files keep the old values until `vacancy` runs again (`--from vacancy --force`, or from `tenure` or `extend`
+  on if their settings change, too).
 
 ### `tenure` and `vacancy` can run again
 
@@ -192,6 +194,9 @@ switches of the next sections restore the former fit of their own tables, not a 
   only when they are complete. An interrupted run can be resumed without deleting files.
 - **Interrupted `--force` runs:** a run on files that the interrupted run was still to replace stops and
   names the command that computes them again. Before, it took the old files as finished.
+- **Other rule for owners or vacancy:** if only `owner_quote_dash_as_zero` or `vacancy_gaps_from_households` differs from
+  the finished files, the message names `--from tenure --force` or `--from vacancy --force`. Before, it named `extend`,
+  which computes all additional topics again.
 - **Subset runs with `--force`:** a subset run cannot write the national 100 m tables of `topics8`. It is
   now refused without denoising, too, instead of building the next stages on the old tables.
 - **Strict config:** unknown sections and keys and on/off values in quotes are errors. Before, they were
@@ -203,6 +208,8 @@ switches of the next sections restore the former fit of their own tables, not a 
   the column. With `sanity = "skip"` the run summary says that the checks were skipped.
 - **IPF at its iteration limit:** a warning per topic and level names the number of parents and the largest
   margin error left. Results are unchanged.
+- **Tolerance of the topic fit:** the parameter `rake_tol` of `downscale_topic` is removed, since it had no effect
+  ([when the raking ends](docs/METHOD.md#raking-rake_to_margins)). Results are unchanged.
 - **More than 61 cores on Windows** no longer stop the ages and topic stages.
 - **Run manifest:** records `derived_vacancy`, and the commit of cleancensus instead of that of the
   folder the run was started from.
@@ -217,7 +224,8 @@ switches of the next sections restore the former fit of their own tables, not a 
   input files and all configurations that are part of the repository.
 - **Figures:** the README and the method contain animated figures. `python -m tools.readme_figures draw` draws them from small
   tables of the census data and from the constants of the code ([tools/readme_figures](tools/readme_figures/README.md)). They replace
-  the former flow chart of the stages.
+  the former flow chart of the stages. Among others, they show the sums of the cells before and after the harmonization and the
+  single steps of the fit.
 - **Method:** [docs/METHOD.md](docs/METHOD.md) now contains all equations, the weights of all tables and the fit of the
   single ages. Three statements are corrected. The exponent of 0.90 applies to seven topics instead of four. The raking ends at a
   deviation of 1e-12 instead of 1e-11 or after 1,000 iterations. A run stops if the total of a cell is missed by more than

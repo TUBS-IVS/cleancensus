@@ -785,6 +785,11 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
         settings = " and ".join(f"{name} {', '.join(lines)}" for name, lines in sections.items() if lines)
         return "" if "null" in differ.values() else f"{text} {settings}"
 
+    def only_if_forced(stage: str) -> bool:
+        """Whether tenure or vacancy has to run again, but counts as finished: its columns are in the 100 m file."""
+        files, settings = _FITTED_OUTPUTS[stage]
+        return _WRITE_SHARED_1KM[stage](cfg) and any(differing(p, settings(cfg)) for p in files(cfg) if p.exists())
+
     for stage, (files, settings) in _FITTED_OUTPUTS.items():
         if stage not in actions:
             continue
@@ -797,20 +802,23 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 differ = differing(path, wanted)
                 if not differ:
                     continue
+                if stage in ("tenure", "vacancy"):
+                    # They put their columns into the finished files. Tenure comes first if it has to run too.
+                    start = "tenure" if actions.get("tenure") == "run" else stage
+                else:
+                    # The region only concerns the 100 m file, which is fitted to the 1 km file
+                    start = "extend_100m" if set(differ) == {"ars_prefixes"} and cfg.out_1.exists() else "extend"
                 if _without_columns(stage, path, cfg):
                     if (stage, str(path)) in unfinished:
                         continue
-                    # With columns in the 100 m file the stage counts as finished and only runs if forced.
-                    force_it = " --force" if _WRITE_SHARED_1KM[stage](cfg) else ""
+                    # Vacancy comes after tenure, so a start there computes both.
+                    force_it = " --force" if only_if_forced(stage) or only_if_forced("vacancy") else ""
                     raise ValueError(
-                        f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
+                        f"{path} has no columns of the stage {stage} yet. Add them with --from {start}{force_it}, "
                         f"or do without them with [harmonize] derived_{stage} = false")
-                # The region only concerns the 100 m file, which is fitted to the 1 km file
-                only_100m = set(differ) == {"ars_prefixes"} and cfg.out_1.exists()
-                start = "extend_100m" if only_100m else "extend"
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
-                    f"{_switch_on(['extend_1km'], actions)}--from {start} --force{keep(differ, ', or keep it with')}")
+                    f"{_switch_on([stage], actions)}--from {start} --force{keep(differ, ', or keep it with')}")
         elif stage in _WRITE_SHARED_1KM:
             other = replace(cfg, mode="national" if cfg.mode == "subset" else "subset")
             path = _final_100m_path(other)

@@ -106,7 +106,7 @@ Files with the names of the former notebooks are still found (`cleancensus/names
 | `05_gender_100m.parquet` | Men and women by age `M_AGE_0` to `M_AGE_100` and `F_AGE_0` to `F_AGE_100`, `M_TOTAL`, `F_TOTAL` |
 | `06_topics8_{1km,100m}.parquet` | The eight base topics with their adjusted totals |
 | `07_aggs_100m.parquet` | Ten-year groups `AGE_0_9_agg` to `AGE_80_plus_agg`, also for men (`M_…`) and women (`F_…`) |
-| `08_regiostar_100m.parquet` | `RegioStaR2`, `RegioStaR4`, `RegioStaR7`, `RegioStaR17` and `RegioStaRGem5`. The columns `RegioStaR5` and `RegioStaRGem7` are empty, since the reference file of 2022 does not contain these classes |
+| `08_regiostar_100m.parquet` | `RegioStaR2`, `RegioStaR4`, `RegioStaR7`, `RegioStaR17` and `RegioStaRGem5`. The columns `RegioStaR5` and `RegioStaRGem7` are empty, since the reference file of 2022 does not contain these classes. 258 cells have no class, since they cannot be assigned to a municipality of this file |
 
 With `[denoise] enabled`, all files are written into `data/work_denoise/`, and the stage `denoise` adds three files
 ([CONFIG.md](CONFIG.md#denoise)):
@@ -287,9 +287,12 @@ topics that the file does not contain are left out and counted in the log. For a
 
 The report is read by the column `guaranteed`:
 
-- **`true`:** A value of `at_least_one` above 0 or the status `error` indicates a defect and causes a warning in the log, one per topic
-  and level. A `fail` with smaller deviations only is no defect, since it results from 32-bit numbers and from the fit, which meets
-  the sums of the categories approximately.
+- **`true`:** A value of `at_least_one` above 0 or the status `error` causes a warning in the log, one per topic and level. It
+  indicates a defect, unless the log also reports that the [raking](METHOD.md#raking-rake_to_margins) of this topic stopped at its
+  limit with a deviation of the same size. In the national files `v6_midctrl` and `v6_midctrl_dn`, this only applies to the heating
+  fuel of the dwellings (`Energietraeger`). Four of its categories differ from their square by one dwelling or more in two to six
+  squares each, and by 3.1 dwellings at most. A `fail` with smaller deviations only is no defect, since it results from 32-bit
+  numbers and from the fit, which meets the sums of the categories approximately.
 - **`false`:** A `fail` is expected, since the published tables contradict each other, for example with dwellings in cells without
   buildings. The fit does not resolve such contradictions.
 
@@ -339,10 +342,10 @@ existed, they are missing. Such files are still accepted, with a warning in the 
 
 Before a run starts, the settings of all output files that it does not write again are compared with the configuration. If they
 differ, the run is refused, even if only `sanity` would be computed. The message names the stage to start from, which is `tenure` or
-`vacancy` if a file only lacks the columns of this stage. A national run and a subset run with the same `version_tag` share
-the 1 km file, and every run of `extend`, `tenure` or `vacancy` writes it again. If the 100 m file of the other mode contains values of
-this stage with other settings, the run is refused as well. With `--force`, it starts, and the other mode has to be computed again
-afterwards.
+`vacancy` if only the columns of this stage are missing or were computed with another setting. A national run and a subset run with
+the same `version_tag` share the 1 km file, and every run of `extend`, `tenure` or `vacancy` writes it again. If the 100 m file of the
+other mode contains values of this stage with other settings, the run is refused as well. With `--force`, it starts, and the other
+mode has to be computed again afterwards.
 
 ---
 
