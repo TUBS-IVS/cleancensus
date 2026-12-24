@@ -51,7 +51,8 @@ CELLS = {("k1", "three"): (8, (0, 3, 0, 0), 3, 3, 3), ("k1", "large"): (130, (20
          ("gone", "small"): (3, (0, 0, 0, 0), 0, 0, 0)}
 # Groups that a table does not publish although another one does.
 UNLISTED = {("T",): {"Lebensform": (4, 5)}, ("T", "k2"): {"Haushaltsgroesse": (0,), "Lebensform": (0,)},
-            ("k1", "large"): {"HH_Familientyp": (0,)}, ("gone", "seven"): {"Haushaltsgroesse": (0,), "Lebensform": (0,)},
+            ("k1", "large"): {"HH_Familientyp": (0,)},
+            ("gone", "seven"): {"Haushaltsgroesse": (0,), "Lebensform": (0,)},
             ("gone", "singles"): {"Haushaltsgroesse": (1, 2, 3, 4, 5)}}
 
 
@@ -379,32 +380,57 @@ def test_person_tables_need_none_of_the_columns(runs, tmp_path):
 
 
 FILL, SHARED = "fill_hidden_cells", "shared_household_groups"
-NEEDED = [("ages", "1km", residents("1km"), FILL, 0), ("gender", "100m", residents("100m"), FILL, 0),
-          *(("gender" if level == "100m" else "ages", level, family_columns(level)[1], SHARED, 0)
-            for level in ("10km", "1km", "100m")),
-          ("topics8", "1km", residents("1km"), FILL, 1), ("regiostar", "100m", residents("100m"), FILL, 1),
-          ("topics8", "1km", living_columns("1km")[-1], SHARED, 1),
-          ("regiostar", "100m", living_columns("100m")[-1], SHARED, 1)]
+READS = {(0, "10km"): "ages", (0, "1km"): "ages", (0, "100m"): "gender",         # input of topics8 and of extend
+         (1, "1km"): "topics8", (1, "100m"): "regiostar"}
+STAGES = [(0, "1km"), (0, "100m"), (1, "1km"), (1, "100m")]
+START = {(0, "1km"): topics8.run_topics8_1km_stage, (0, "100m"): topics8.run_topics8_100m_stage,
+         (1, "1km"): stages.run_stage_a, (1, "100m"): stages.run_stage_b}
+CLASS = ("3Raeume_Wohnungen_nach_Zahl_der_Raeume_{}-Gitter", "a3Personen_Grosse_Kernfamilie_bis6undmehrPers_{}-Gitter")
+NEEDED = [*((reader, level, column, FILL) for reader, level in STAGES
+            for column in (residents(level), CLASS[reader].format(level))),
+          *((0, level, column, SHARED) for level in ("10km", "1km", "100m") for column in (
+              family_columns(level)[1], f"1_Person_Groesse_des_privaten_Haushalts_{level}-Gitter",
+              f"AlleinerzVaeter_Typ_priv_HH_Lebensform_{level}-Gitter")),
+          *((1, level, living_columns(level)[-1], SHARED) for level in LEVELS)]
 
 
-@pytest.mark.parametrize("stage, level, column, switch, reader", NEEDED,
-                         ids=[f"{'extend' if n[4] else 'topics8'}-{n[1]}-{n[3]}" for n in NEEDED])
-def test_a_missing_column_stops_the_stage_before_it_computes(runs, tmp_path, monkeypatch, stage, level, column, switch,
-                                                             reader):
-    finished, _ = runs(denoise=False)
-    shutil.copytree(finished.work_dir, tmp_path / "data/work")
-    cfg = config(tmp_path, fill=True, shared=True)
-    path = cfg.work_dir / names.work(stage, level)
-    assert column in pq.read_schema(path).names
-    pd.read_parquet(path).drop(columns=column).to_parquet(path, index=False)
-    start = ((topics8.run_topics8_1km_stage, topics8.run_topics8_100m_stage), (stages.run_stage_a, stages.run_stage_b))
-    if reader and level == "100m":
-        stages.run_stage_a(cfg)                     # the 100 m stage starts from its output
+def _refused(cfg, monkeypatch, reader, level):
+    """The message with which the stage stops before it computes. The 10 km table is read by the 1 km stage."""
     for step in ("normalize_parent_categories_for_specs", "apply_adj_for_all_topics"):
         monkeypatch.setattr(NOW[reader], step, lambda *args, **kwargs: pytest.fail("the stage already computes"))
     with pytest.raises(ValueError) as error:
-        start[reader][level == "100m"](cfg)
-    assert all(text in str(error.value) for text in (str(path), repr(column), switch))
+        START[reader, "1km" if level == "10km" else level](cfg)
+    return str(error.value)
+
+
+@pytest.mark.parametrize("reader, level, column, switch", NEEDED,
+                         ids=[f"{('topics8', 'extend')[n[0]]}-{n[2].removesuffix('-Gitter')}" for n in NEEDED])
+def test_a_missing_column_stops_the_stage_before_it_computes(runs, tmp_path, monkeypatch, reader, level, column,
+                                                             switch):
+    """Each rule names what it lacks, also without the other one."""
+    finished, _ = runs(denoise=False)
+    shutil.copytree(finished.work_dir, tmp_path / "data/work")
+    shutil.copytree(finished.outputs_dir, tmp_path / "data/out")
+    cfg = config(tmp_path, fill=switch == FILL, shared=switch == SHARED)
+    path = cfg.work_dir / names.work(READS[reader, level], level)
+    assert column in pq.read_schema(path).names
+    pd.read_parquet(path).drop(columns=column).to_parquet(path, index=False)
+    message = _refused(cfg, monkeypatch, reader, level)
+    assert all(text in message for text in (str(path), repr(column), f"{switch} = false"))
+
+
+@pytest.mark.parametrize("reader, level", STAGES, ids=["topics8-1km", "topics8-100m", "extend-1km", "extend-100m"])
+def test_the_output_of_an_earlier_run_is_no_input(runs, tmp_path, monkeypatch, reader, level):
+    """Without the rule its hidden cells got an adjusted total of 0, which would stay although the rule is on."""
+    finished, files = runs(fill=False, shared=False, denoise=False)
+    shutil.copytree(finished.work_dir, tmp_path / "data/work")
+    shutil.copytree(finished.outputs_dir, tmp_path / "data/out")
+    # The rule for the buildings by type refuses such a file too, but only with its own topic.
+    cfg = config(tmp_path, fill=True, shared=False, more="building_types_from_dwellings = false\n")
+    path = cfg.work_dir / names.work(READS[reader, level], level)
+    files[f"{('topics8', 'extend')[reader]}/{level}"].to_parquet(path, index=False)
+    message = _refused(cfg, monkeypatch, reader, level)
+    assert all(text in message for text in (str(path), "output of an earlier run (it has ", f"{FILL} = false"))
 
 
 # --- with the denoise stage ----------------------------------------------------------------

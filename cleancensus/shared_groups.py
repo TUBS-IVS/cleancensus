@@ -20,6 +20,7 @@ from cleancensus.harmonization import (
     downscale_topics_parallel,
     impute_orphan_rows_100m,
     levelize,
+    number_matrix,
 )
 from cleancensus.logsetup import get_logger
 from cleancensus.topics import build_new_topic_specs
@@ -52,8 +53,9 @@ def _level(spec: TopicSpec) -> str:
     return spec.child_cat_cols[0].rsplit("_", 1)[1].removesuffix("-Gitter")
 
 
-def _counts(df: pd.DataFrame, columns: list[str]) -> np.ndarray:
-    return df[columns].apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(float)
+def _completed_columns(level: str) -> list[str]:
+    """What ``complete`` changes: the one-person households by size and the seven living arrangements."""
+    return [_classes(SIZE, level)[0], *_classes(LIVING, level)]
 
 
 def family_columns(level: str) -> list[str]:
@@ -76,8 +78,8 @@ def _check(needed: list[str], columns: Iterable[str], path, why: str) -> None:
 
 
 def check_family_columns(columns: Iterable[str], level: str, path) -> None:
-    """Refuse a table without the family type, which completes the living arrangement."""
-    _check(family_columns(level), columns, path,
+    """Refuse a table without a column that ``complete`` reads."""
+    _check([*_completed_columns(level), *family_columns(level)], columns, path,
            "The published family types complete the household sizes and living arrangements")
 
 
@@ -93,9 +95,9 @@ def complete(df: pd.DataFrame, level: str) -> pd.DataFrame:
     A group that one table does not publish comes from the others. Only the changed columns are
     returned; missing values count as 0 and ``df`` stays unchanged.
     """
-    columns = [_classes(SIZE, level)[0], *_classes(LIVING, level)]
-    before = _counts(df, columns)
-    living, family = before[:, 1:], _counts(df, family_columns(level))
+    columns = _completed_columns(level)
+    before = number_matrix(df, columns)
+    living, family = before[:, 1:], number_matrix(df, family_columns(level))
 
     singles = np.maximum(before[:, :2].max(axis=1), family[:, 0])
     filled = living.copy()
@@ -122,10 +124,10 @@ def _take_over(spec: TopicSpec, rows: pd.DataFrame, fitted: pd.DataFrame) -> tup
     ``rows`` has the total of ``spec``, ``fitted`` the table fitted before: the household size for the
     living arrangement, the living arrangement for the family type.
     """
-    total = _counts(rows, [spec.child_row_total_col])[:, 0]
+    total = number_matrix(rows, [spec.child_row_total_col])[:, 0]
     values = np.zeros((len(rows), len(spec.child_cat_cols)))
     if spec.name == LIVING:
-        values[:, 0] = _counts(fitted, _classes(SIZE, _level(spec))[:1])[:, 0]
+        values[:, 0] = number_matrix(fitted, _classes(SIZE, _level(spec))[:1])[:, 0]
         excess = values[:, 0] - total
         over = excess > np.maximum(_ATOL, _RTOL * total)
         if over.any():
@@ -133,7 +135,7 @@ def _take_over(spec: TopicSpec, rows: pd.DataFrame, fitted: pd.DataFrame) -> tup
                         f"households ({excess[over].sum():,.1f} too many), their other classes are 0")
         return values, np.maximum(-excess, 0.0)
 
-    living = _counts(fitted, _classes(LIVING, _level(spec)))
+    living = number_matrix(fitted, _classes(LIVING, _level(spec)))
     off = np.abs(living.sum(axis=1) - total)
     wrong = off > np.maximum(_ATOL, _RTOL * total)
     if wrong.any():
@@ -156,7 +158,7 @@ def _fit_open_classes(parent_df, child_df, spec, rest, *, parent_id_col, child_p
     part = _OPEN[spec.name]
     spec = replace(spec, parent_cat_cols=spec.parent_cat_cols[part], child_cat_cols=spec.child_cat_cols[part])
     codes, squares = pd.factorize(child_df[child_parent_id_col].astype(str).str.strip())
-    published = pd.DataFrame(_counts(parent_df, spec.parent_cat_cols), columns=spec.parent_cat_cols)
+    published = pd.DataFrame(number_matrix(parent_df, spec.parent_cat_cols), columns=spec.parent_cat_cols)
     published = published.groupby(parent_df[parent_id_col].astype(str).str.strip().to_numpy()).sum()
     published = published.reindex(squares).fillna(0.0).to_numpy()
 
@@ -256,5 +258,5 @@ def is_shared(path, level: str) -> bool | None:
     columns = [_classes(topic, level)[0] for topic in (SIZE, LIVING)]
     if set(columns) - set(pq.read_schema(path).names):
         return None
-    size, living = _counts(pd.read_parquet(path, columns=columns), columns).T
+    size, living = number_matrix(pd.read_parquet(path, columns=columns), columns).T
     return bool((np.abs(size - living) <= _ATOL).all())

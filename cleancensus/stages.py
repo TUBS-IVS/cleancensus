@@ -225,7 +225,7 @@ def run_stage_a(cfg) -> None:
 
     fills, shares = _fills_hidden_cells(cfg, specs), _shares_groups(cfg)
     if fills:
-        hidden_cells.check_columns(df1.columns, "1km", cfg.resolved_path_1)
+        hidden_cells.check_columns(df1.columns, "1km", cfg.resolved_path_1, specs)
     if shares:
         check_living_columns(df1.columns, "1km", cfg.resolved_path_1)
     if _fills_building_types(cfg):
@@ -235,7 +235,8 @@ def run_stage_a(cfg) -> None:
         df1[filled.columns] = filled
     if fills:
         # After the building types: published dwellings say more about the buildings than the residents do.
-        specs, published = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
+        published = hidden_cells.published_totals(df1, specs)
+        specs = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
 
     normalize_parent_categories_for_specs(
         parent_df=df10, specs=fitting_specs(specs, two_level=cfg.two_level_topics),
@@ -312,7 +313,7 @@ def run_stage_b(cfg) -> None:
         check_dwellings(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
         only_for_fill = [c for c in dwelling_columns("100m") if c not in needed]
     if fills:
-        hidden_cells.check_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
+        hidden_cells.check_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100, specs)
         only_for_fill.append(hidden_cells.residents_column("100m"))
     needed.update(only_for_fill)
     if shares:
@@ -365,7 +366,7 @@ def run_stage_b(cfg) -> None:
         filled = fill_from_dwellings(df100_ok, "100m")
         df100_ok[filled.columns] = filled
     if fills:
-        specs, _ = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
+        specs = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
     for c in only_for_fill:
         del df100_min[c]        # drop would copy the frame
 

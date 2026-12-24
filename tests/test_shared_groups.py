@@ -107,12 +107,15 @@ def test_columns_and_their_checks():
     assert family_columns("100m") == FAMILY.child_cat_cols
     assert family_columns("10km") == _spec("HH_Familientyp", "1km").parent_cat_cols
     assert living_columns("100m") == [*LIVING.child_cat_cols, LIVING.child_row_total_col]
-    for check, columns in ((check_family_columns, family_columns("1km")),
-                           (check_living_columns, living_columns("1km"))):
-        check([*columns, "other"], "1km", "cells.parquet")
+    read = {level: [*complete(_raw(level, (NO_SIZE, NO_LIVING, NO_FAMILY)), level).columns, *family_columns(level)]
+            for level in ("10km", "1km", "100m")}
+    assert all(len(columns) == 13 for columns in read.values())
+    for check, columns, level in (*((check_family_columns, columns, level) for level, columns in read.items()),
+                                  (check_living_columns, living_columns("1km"), "1km")):
+        check([*columns, "other"], level, "cells.parquet")
         for gone in columns:
             with pytest.raises(ValueError) as error:
-                check([c for c in columns if c != gone], "1km", "cells.parquet")
+                check([c for c in columns if c != gone], level, "cells.parquet")
             assert all(text in str(error.value) for text in
                        ("cells.parquet", repr(gone), "[harmonize] shared_household_groups = false"))
 

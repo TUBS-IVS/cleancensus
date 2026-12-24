@@ -665,6 +665,18 @@ def levelize(cols_10km: List[str], level: str) -> List[str]:
     to_str   = f"_{level}-Gitter"
     return [c.replace(from_str, to_str) for c in cols_10km]
 
+
+def number_matrix(df: pd.DataFrame, columns: List[str]) -> np.ndarray:
+    """
+    A new float64 array with one column per name; missing values and text without a number count as 0.
+    Column by column, so that 3 million rows are copied once. The array is column-major, as from pandas:
+    the memory layout decides the last digit of row sums.
+    """
+    values = np.empty((len(df), len(columns)), order="F")
+    for position, column in enumerate(columns):
+        values[:, position] = pd.to_numeric(df[column], errors="coerce").fillna(0.0).to_numpy(float)
+    return values
+
 # ---------------------------------------------------------------------
 # 4.5) Normalize parent category vectors to their parent totals
 # ---------------------------------------------------------------------

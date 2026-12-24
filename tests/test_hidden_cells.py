@@ -71,9 +71,33 @@ def test_the_published_constants_are_kept_digit_by_digit():
     assert hc.TOTALS["dwellings_a"] == (1.108, 1.208, 1.350, 1.495, 1.735, 2.078, 2.353, 2.259, 1.504)
     assert hc.TOTALS["dwellings_b"] == (1.211, 1.312, 1.456, 1.640, 1.876, 2.204, 2.557, 2.462, 1.836)
     assert hc.TOTALS["buildings"] == (1.160, 1.211, 1.277, 1.441, 1.606, 1.894, 2.194, 1.997, 1.424)
-    assert hc.SIZES[0] == (0.165, 0.567, 0.289, 0.096, 0.034, 0.009)
-    assert hc.SIZES[8] == (0.049, 0.065, 0.093, 0.197, 0.280, 0.909)
-    assert hc.PROFILES["Lebensform"] == (61.2, 0.1, 7.8, 6.3, 2.2, 2.7)
+    assert hc.SIZES == (
+        (0.165, 0.567, 0.289, 0.096, 0.034, 0.009),
+        (0.203, 0.241, 0.303, 0.427, 0.082, 0.045),
+        (0.256, 0.281, 0.248, 0.278, 0.307, 0.083),
+        (0.260, 0.347, 0.214, 0.385, 0.146, 0.272),
+        (0.271, 0.432, 0.290, 0.406, 0.241, 0.276),
+        (0.304, 0.506, 0.392, 0.450, 0.294, 0.358),
+        (0.236, 0.526, 0.474, 0.621, 0.402, 0.418),
+        (0.159, 0.388, 0.385, 0.743, 0.394, 0.589),
+        (0.049, 0.065, 0.093, 0.197, 0.280, 0.909),
+    )
+    assert hc.PROFILES == {
+        "Lebensform": (61.2, 0.1, 7.8, 6.3, 2.2, 2.7),
+        "HH_Seniorenstatus": (19.8, 21.3, 58.9),
+        "Raeume": (0.2, 1.4, 6.3, 14.5, 20.2, 19.6, 37.7),
+        "Wohnflaeche": (0, 0, 0, 0, 1.2, 2.1, 4.0, 4.4, 6.9, 4.9, 12.0, 6.7, 7.6, 8.9, 7.0, 3.6, 30.7),
+        "Energietraeger": (31.4, 36.4, 18.8, 0.2, 5.3, 2.8, 0.7, 3.3, 1.1),
+        "Whg_Gebaeudetyp": (72.3, 2.7, 0.7, 11.5, 0.4, 0.1, 0.8, 0, 0, 11.5),
+        "Whg_Heizungsart": (3.4, 1.7, 1.0, 85.7, 7.0, 1.2),
+        "Heizungsart": (2.7, 1.4, 1.0, 85.1, 8.2, 1.5),
+        "Geb_Gebaeudetyp": (78.3, 2.9, 0.8, 6.2, 0.2, 0.1, 0.2, 0, 0, 11.3),
+        "Geb_AnzahlWohnungen": (87.9, 12.1, 0, 0, 0),
+        "Geb_Baujahr": (19.9, 13.2, 29.4, 10.0, 11.6, 8.3, 6.0, 1.6),
+        "Geb_Energietraeger": (30.4, 35.7, 18.7, 0.3, 6.3, 3.5, 1.0, 2.6, 1.6),
+        "Fam_Groesse": (41.9, 25.9, 22.6, 7.8, 1.9),
+        "Fam_TypNachKindern": (28.6, 31.0, 24.0, 0.1, 0, 0, 5.3, 2.9, 0.5, 0.4, 1.9, 1.1, 4.3),
+    }
 
 
 @pytest.mark.parametrize("level", LEVELS)
@@ -236,22 +260,39 @@ def test_fill_log_counts_rows_and_published_totals(caplog):
     text = "\n".join(caplog.messages)
     assert "1km" in text and "2 rows" in text
     assert "Raeume" in text and "keep" in text
+    # The households of these rows, whether or not a household table is filled.
+    assert "2 households are expected in them" in text
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="cleancensus"):
+        hc.fill_hidden_cells(df, level, [spec["Whg_Gebaeudetyp"]], hc.hidden_rows(df, level))
+    assert "2 households are expected in them" in caplog.text and "households)" not in caplog.text
 
 
-def test_a_missing_column_stops_the_run_with_file_column_and_switch(tmp_path):
-    level = "100m"
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_missing_column_stops_the_run_with_file_column_and_switch(level, tmp_path):
+    """Residents, households, and total and classes of every table that is filled."""
     path = tmp_path / "x.parquet"
-    columns = [residents(level), households(level)]
-    hc.check_columns(columns, level, path)
+    specs = [by_name(all_specs(level))[name] for name in ("Raeume", "Pers_Religion")]
+    columns = [residents(level), households(level), specs[0].child_row_total_col, *specs[0].child_cat_cols]
+    hc.check_columns(columns, level, path, specs)
     for missing in columns:
         with pytest.raises(ValueError) as error:
-            hc.check_columns([c for c in columns if c != missing], level, path)
-        message = str(error.value)
-        assert str(path) in message and missing in message and "fill_hidden_cells" in message
-    specs = all_specs(level)
-    df = frame(level, [(3, 0.0)]).drop(columns=[by_name(specs)["Raeume"].child_cat_cols[2]])
-    with pytest.raises(ValueError, match="fill_hidden_cells"):
-        hc.fill_hidden_cells(df, level, specs, np.array([True]))
+            hc.check_columns([c for c in columns if c != missing], level, path, specs)
+        assert all(text in str(error.value) for text in (str(path), repr(missing), "fill_hidden_cells = false"))
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_table_that_is_already_fitted_is_refused(level, tmp_path):
+    """Its adjusted total would stay, and the filled numbers would never be used."""
+    path = tmp_path / "x.parquet"
+    rooms, religion = (by_name(all_specs(level))[name] for name in ("Raeume", "Pers_Religion"))
+    columns = [residents(level), households(level), rooms.child_row_total_col, *rooms.child_cat_cols]
+    others = [f"{households(level)}_adj", f"{religion.child_row_total_col}_adj"]     # not filled in this run
+    hc.check_columns([*columns, *others], level, path, [rooms, religion])
+    with pytest.raises(ValueError) as error:
+        hc.check_columns([*columns, f"{rooms.child_row_total_col}_adj"], level, path, [rooms, religion])
+    assert all(text in str(error.value) for text in (
+        str(path), f"output of an earlier run (it has {rooms.child_row_total_col}_adj)", "fill_hidden_cells = false"))
 
 
 @pytest.mark.parametrize("level", LEVELS)
