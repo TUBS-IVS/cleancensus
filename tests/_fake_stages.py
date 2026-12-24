@@ -21,6 +21,7 @@ from pathlib import Path
 class FakeCfg:
     dir: str
     behaviour: dict = field(default_factory=dict)
+    mode: str = "national"
 
     @property
     def outputs_dir(self) -> Path:
