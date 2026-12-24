@@ -1,4 +1,5 @@
 import dataclasses
+import importlib
 import itertools
 import json
 import os
@@ -850,6 +851,148 @@ def test_damaged_birth_table_is_named(tmp_path):
         plan(cfg)
 
 
+# --- cached or prepared household tables of the other rules --------------------------------------
+
+HOUSEHOLD_STAGES = ("topics8_1km", "topics8_100m", "aggs", "regiostar")
+HOUSEHOLD_SWITCHES = ("fill_hidden_cells", "shared_household_groups")
+
+
+def _household_config(tmp_path, *, off=(), extra="", **switches):
+    cfg = _birth_config(tmp_path, True, extra=f"regiostar = true\n{extra}")
+    return dataclasses.replace(cfg, stages={**cfg.stages, **dict.fromkeys(off, False)}, **switches)
+
+
+def _household_columns(level):
+    """What the two rules show in: residents, published and adjusted households, both one-person columns."""
+    size, living = (next(s for s in build_topic_specs_for_level(level) if s.name == name)
+                    for name in ("Haushaltsgroesse", "Lebensform"))
+    total = size.child_row_total_col
+    return [f"Einwohner_Bevoelkerungszahl_{level}-Gitter", total, f"{total}_adj",
+            size.child_cat_cols[0], living.child_cat_cols[0]]
+
+
+def _put_households(cfg, stage, *, fill_hidden_cells=True, shared_household_groups=True, prepared=False,
+                    residents=4.0, without=()):
+    """A table as the stage leaves it with these switches. ``prepared``: the input file of extend at this level."""
+    level = "1km" if stage == "topics8_1km" else "100m"
+    path = _put_births(cfg, level, two_level=True, name=names.work(stage.split("_")[0], level))
+    households = pd.DataFrame(dict(zip(_household_columns(level), (
+        [residents, 9.0, 9.0], [None, 4.0, 5.0], [1.3 * fill_hidden_cells, 4.0, 5.0],
+        [0.2, 1.0, 1.0], [0.2, 1.0, 1.0 if shared_household_groups else 2.0]))))
+    frame = pd.read_parquet(path).assign(M_AGE_0_9_agg=1, RegioStaR2=1).join(households.drop(columns=list(without)))
+    if prepared:
+        path = cfg.path_1 if level == "1km" else cfg.path_100
+        path.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_parquet(path)
+    return path
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+@pytest.mark.parametrize("switch", HOUSEHOLD_SWITCHES)
+@pytest.mark.parametrize("first", HOUSEHOLD_STAGES)
+def test_cached_household_tables_of_the_other_rule_are_refused(tmp_path, first, switch, wanted):
+    cfg = _household_config(tmp_path, **{switch: wanted})
+    other = {switch: not wanted}
+    old = HOUSEHOLD_STAGES[HOUSEHOLD_STAGES.index(first):]
+    path = {s: _put_households(cfg, s, **(other if s in old else {switch: wanted})) for s in HOUSEHOLD_STAGES}
+    start = first.split("_")[0]
+    for options in ({}, {"from_stage": "extend"}):
+        message = _refusal(cfg, **options)
+        assert str(path[first]) in message and f"--from {start} --force" in message
+        assert f"with {switch} = {str(not wanted).lower()}, but" in message
+        assert f"[harmonize] {switch} = {str(not wanted).lower()}" in message
+        assert not any(s in message for s in HOUSEHOLD_SWITCHES if s != switch)
+    # both ways out
+    plan(cfg, force=True, from_stage=start)
+    for stage in HOUSEHOLD_STAGES:
+        _put_households(cfg, stage, **other)
+    plan(dataclasses.replace(cfg, **other))
+
+
+def test_one_message_names_both_household_rules(tmp_path):
+    cfg = _household_config(tmp_path)
+    for stage in HOUSEHOLD_STAGES:
+        _put_households(cfg, stage, **dict.fromkeys(HOUSEHOLD_SWITCHES, False))
+    message = _refusal(cfg)
+    assert "with fill_hidden_cells = false, shared_household_groups = false, but" in message
+    assert "[harmonize] fill_hidden_cells = false, shared_household_groups = false" in message
+
+
+def test_household_tables_that_show_no_other_rule_are_accepted(tmp_path, caplog):
+    for switches in (dict.fromkeys(HOUSEHOLD_SWITCHES, False), {}):
+        cfg = _household_config(tmp_path, **switches)
+        for stage in HOUSEHOLD_STAGES:
+            _put_households(cfg, stage, **switches)
+        plan(cfg)
+    # a table without any row that the first rule could fill
+    _put_households(cfg, "topics8_100m", residents=0.0, fill_hidden_cells=False)
+    plan(cfg)
+    assert "household tables are not checked" not in caplog.text
+
+
+@pytest.mark.parametrize("column, switch", zip(range(5), ["fill_hidden_cells"] * 3 + ["shared_household_groups"] * 2))
+def test_household_tables_that_lack_a_column_only_get_a_warning(tmp_path, caplog, column, switch):
+    cfg = _household_config(tmp_path)
+    for stage in HOUSEHOLD_STAGES:
+        _put_households(cfg, stage)
+    missing = _household_columns("100m")[column]
+    path = _put_households(cfg, "aggs", without=[missing], **{switch: False})
+    plan(cfg)
+    warning, = [r.getMessage() for r in caplog.records if "household tables are not checked" in r.getMessage()]
+    assert str(path) in warning and missing in warning and switch in warning
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+@pytest.mark.parametrize("switch", HOUSEHOLD_SWITCHES)
+@pytest.mark.parametrize("old", ["topics8_1km", "regiostar"])
+def test_prepared_household_tables_of_the_other_rule_are_refused(tmp_path, old, switch, wanted):
+    """No stage of the config writes them, so the message names no stage to start from."""
+    cfg = _household_config(tmp_path, off=RAW_STAGES, **{switch: wanted})
+    other = {switch: not wanted}
+    path = {s: _put_households(cfg, s, prepared=True, **(other if s == old else {switch: wanted}))
+            for s in ("topics8_1km", "regiostar")}
+    for options in ({}, {"force": True, "from_stage": "extend"}):
+        message = _refusal(cfg, **options)
+        assert str(path[old]) in message and "current version" in message and "--from" not in message
+        assert f"[harmonize] {switch} = {str(not wanted).lower()}" in message
+    # nothing reads them
+    plan(cfg, from_stage="sanity")
+    plan(dataclasses.replace(cfg, stages={**cfg.stages, "extend": False}))
+    # both ways out
+    _put_households(cfg, old, prepared=True, **{switch: wanted})
+    plan(cfg)
+    for stage in path:
+        _put_households(cfg, stage, prepared=True, **other)
+    plan(dataclasses.replace(cfg, **other))
+
+
+def test_a_finished_1km_file_leaves_only_the_prepared_100m_table_to_check(tmp_path):
+    cfg = _household_config(tmp_path, off=RAW_STAGES)
+    _put_households(cfg, "topics8_1km", prepared=True, fill_hidden_cells=False)
+    path = _put_households(cfg, "regiostar", prepared=True)
+    _put_output(cfg, "1km", extend_fit(cfg, "1km"))
+    plan(cfg)
+    _put_households(cfg, "regiostar", prepared=True, fill_hidden_cells=False)
+    assert str(path) in _refusal(cfg)
+
+
+def test_household_tables_are_read_once_and_only_if_the_run_uses_them(tmp_path, monkeypatch):
+    read = []
+    for module, name in (("hidden_cells", "is_filled"), ("shared_groups", "is_shared")):
+        real = getattr(importlib.import_module(f"cleancensus.{module}"), name)
+        monkeypatch.setattr(f"cleancensus.{module}.{name}",
+                            lambda path, level, real=real, name=name: read.append((name, path)) or real(path, level))
+    cfg = _household_config(tmp_path)
+    for stage in HOUSEHOLD_STAGES:
+        for prepared in (True, False):
+            _put_households(cfg, stage, prepared=prepared, fill_hidden_cells=False)
+    plan(cfg, force=True, from_stage="topics8")
+    plan(cfg, from_stage="sanity")
+    assert not read
+    _refusal(cfg)
+    assert read and len(read) == len(set(read)) and not any(path.parent == cfg.inputs_dir for _, path in read)
+
+
 # --- cached files with municipal keys from before the correction --------------------------------
 
 KEY_STAGES = ("gemeinde", "gender", "topics8", "aggs", "regiostar")
@@ -1272,3 +1415,45 @@ def test_residents_outside_households_is_a_setting_of_the_100m_file_only(tmp_pat
     assert "residents_outside_households is false in the file and true in the config" in message
     _put_output(cfg, "100m", NEW)
     plan(cfg)
+
+
+@pytest.mark.parametrize("switch", HOUSEHOLD_SWITCHES)
+def test_an_output_of_other_household_rules_is_computed_again_from_topics8(tmp_path, switch):
+    """topics8 holds these values, too. The other settings only reach the extend stages."""
+    cfg = _household_config(tmp_path)
+    cfg = dataclasses.replace(cfg, stages=dict.fromkeys(PRODUCER_STAGES, True))
+    path = _put_output(cfg, "1km", {**extend_fit(cfg, "1km"), switch: False})
+    assert f"{path} was fitted" in (message := _refusal(cfg)) and "with --from topics8 --force" in message
+    plan(cfg, force=True, from_stage="topics8")
+    off = dataclasses.replace(cfg, stages={**cfg.stages, "ages": False, "aggs": False, "extend": False})
+    assert "with ages = true, aggs = true, extend = true in [stages] and --from topics8 --force" in _refusal(off)
+    _put_output(cfg, "1km", {**extend_fit(cfg, "1km"), "full_weight_dwelling_types": False})
+    assert "with --from extend --force" in _refusal(cfg)
+    # prepared inputs: no stage writes them, and extend checks them itself
+    prepared = _household_config(tmp_path, off=RAW_STAGES)
+    _put_output(cfg, "1km", {**extend_fit(cfg, "1km"), switch: False})
+    assert "with --from extend --force" in _refusal(prepared)
+
+
+@pytest.mark.parametrize("switch", HOUSEHOLD_SWITCHES)
+def test_a_subset_output_of_other_household_rules_leads_to_the_national_tables(tmp_path, switch):
+    """A subset run cannot rebuild them, and the national run does not replace the subset file."""
+    cfg = _household_config(tmp_path, extra='[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n')
+    for stage in HOUSEHOLD_STAGES:
+        _put_households(cfg, stage, **{switch: False})
+    _put_output(cfg, "1km", extend_fit(cfg, "1km"))
+    path = _put_output(cfg, "100m", {**extend_fit(cfg, "100m"), switch: False})
+    message = _refusal(cfg)
+    assert str(path) in message and "with --from extend --force" in message
+    message = _refusal(cfg, force=True, from_stage="extend")
+    assert '--from topics8 --force and a config with mode = "national"' in message
+    for stage in HOUSEHOLD_STAGES:
+        _put_households(cfg, stage)
+    plan(cfg, force=True, from_stage="extend")
+
+
+def test_the_message_on_old_household_tables_comes_before_that_on_the_output(tmp_path):
+    cfg = _household_config(tmp_path)
+    path = [_put_households(cfg, stage, fill_hidden_cells=False) for stage in HOUSEHOLD_STAGES][0]
+    _put_output(cfg, "1km", FORMER)
+    assert str(path) in _refusal(cfg)
