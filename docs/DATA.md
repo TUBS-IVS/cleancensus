@@ -7,8 +7,8 @@ raw data are listed in the [README](../README.md#getting-the-data).
 |---|---|
 | [Grid tables of the census](#grid-tables-of-the-census) | Grid, source, license, supplementary tables |
 | [Input and intermediate files](#input-and-intermediate-files) | Prepared input files, files of the stages |
-| [Produced columns](#produced-columns) | Topics, owners and renters, vacant dwellings, municipal tables |
-| [Reports](#reports) | Contradictions, accounting rules, run manifest, stored settings |
+| [Produced columns](#produced-columns) | Topics, owners and renters, residents outside private households, vacant dwellings, municipal tables |
+| [Reports](#reports) | Contradictions, accounting rules, run manifest, stored settings, tools |
 | [Limits](#limits) | Zeros, cells without a square, rounding, groups of dwellings |
 | [File names](#file-names) | Names of the output files and former names |
 
@@ -175,8 +175,16 @@ The following topics differ from the published tables:
 
 - **Buildings by type:** Types and totals that the census hides are estimated from the dwellings of the same cell
   (`building_types_from_dwellings`, [METHOD.md](METHOD.md#buildings-by-type)). Only the `_adj` total and the ten types contain
-  estimates, whereas `Insgesamt_Gebaeude_Geb_Gebaeudetyp_Groesse_*` keeps the published number. Since the other building tables have no
-  estimated totals, their `_adj` totals differ. The [consistency report](#consistency-report) lists this under the rule `buildings`.
+  estimates, whereas `Insgesamt_Gebaeude_Geb_Gebaeudetyp_Groesse_*` keeps the published number. Where this estimate applies, the
+  other building tables keep their own `_adj` total, so that their totals differ. The [consistency report](#consistency-report)
+  lists this under the rule `buildings`.
+- **Cells without published households:** In inhabited cells with up to 20 residents and without a published household count, the
+  `_adj` totals and the categories of the household, family, dwelling and building tables hold the numbers that are expected for
+  the residents (`fill_hidden_cells`, [METHOD.md](METHOD.md#inhabited-cells-without-published-households)). The published totals
+  (`Insgesamt_*` without `_adj`) stay as published.
+- **Household groups:** The tables of household size, living arrangement and family type show the same one-person households,
+  couples, single parents and other households in every row (`shared_household_groups`,
+  [METHOD.md](METHOD.md#shared-household-groups)).
 - **Country of birth and groups of citizenship:** In `Geburtsland` and `Pers_StaatsangGruppen`, `Ausland_Sonstige_*` is the sum of
   the four groups (`EU27_Land_*`, `Sonstiges_Europa_*`, `Sonstige_Welt_*`, `Sonstige_*`). Together with `Deutschland_*`, it adds up to
   the adjusted total (`two_level_topics`, [METHOD.md](METHOD.md#two-level-topics)).
@@ -195,8 +203,20 @@ The total of the table (`Insgesamt_Bevoelkerung`) is not taken over.
 | `EigentuemerHH_Tenure_*` | Estimated number of owner households |
 | `MieterHH_Tenure_*` | Estimated number of renter households |
 
-Both columns add up to the harmonized households of the cell. Households beyond the dwellings of the rooms table count as renters
-([METHOD.md](METHOD.md#households-beyond-the-rooms-table)).
+Both columns add up to the harmonized households of the cell. Every cell and square holds the owners that are expected for its
+kind of row (`expected_owners`, [METHOD.md](METHOD.md#expected-owners)). Households beyond the dwellings of the rooms table count as
+renters ([METHOD.md](METHOD.md#households-beyond-the-rooms-table)).
+
+### Residents outside private households (when `residents_outside_households = true`)
+
+| Column at 100 m | Content |
+|---|---|
+| `Pers_ausserhalb_HH_100m-Gitter` | Estimated number of residents who live outside private households, for example in homes and dormitories |
+
+The column exists at 100 m only. For a 1 km square, the number is the sum of its cells. It is an estimate from published numbers of
+the same cell and never exceeds the adjusted residents of the cell. A 0 means that no such residents were detected, and not that
+there are none: homes with fewer than 6 persons beyond the households of their cell stay invisible
+([METHOD.md](METHOD.md#residents-outside-private-households)). The harmonized residents (`POP_TOTAL_100m_adj`) include these persons.
 
 ### Vacancy columns (when `derived_vacancy = true`)
 
@@ -234,8 +254,8 @@ home. With `false`, these cells receive the rate of their square, as in earlier 
 ### Unpublished household counts
 
 The stage `extend` adds the column `hh_count_unpublished_100m-Gitter` to the 100 m file. It is `true` if the cell has residents
-(`POP_TOTAL_100m_adj` above 0), but no published number of households. The meaning of the mark is explained
-[below](#fillna0-and-disclosure-suppression).
+(`POP_TOTAL_100m_adj` above 0), but no published number of households. The mark always refers to the published number. The
+meaning of the mark and the harmonized values of these cells are explained [below](#fillna0-and-disclosure-suppression).
 
 ### Municipal tables (`--gemeinde-controls`)
 
@@ -268,7 +288,7 @@ run, since the published counts are altered and many small contradictions are ex
 | `households_published` | Published number of households |
 | `persons_needed` | Persons that the household sizes require, with 6 for a household of six or more |
 | `missing_persons` | Persons by which `persons_needed` exceeds `persons` |
-| `surplus_persons` | Persons by which `persons` exceeds `persons_needed`, only in cells with less than half a household of six or more. Residents outside private households are included |
+| `surplus_persons` | Persons by which `persons` exceeds `persons_needed`, only in cells with less than half a household of six or more. Residents outside private households are included (their [estimate](#residents-outside-private-households-when-residents_outside_households--true) is a column of its own) |
 
 ### Consistency report
 
@@ -289,12 +309,15 @@ The report is read by the column `guaranteed`:
 
 - **`true`:** A value of `at_least_one` above 0 or the status `error` causes a warning in the log, one per topic and level. It
   indicates a defect, unless the log also reports that the [raking](METHOD.md#raking-rake_to_margins) of this topic stopped at its
-  limit with a deviation of the same size. In the national files `v6_midctrl` and `v6_midctrl_dn`, this only applies to the heating
-  fuel of the dwellings (`Energietraeger`). Four of its categories differ from their square by one dwelling or more in two to six
-  squares each, and by 3.1 dwellings at most. A `fail` with smaller deviations only is no defect, since it results from 32-bit
-  numbers and from the fit, which meets the sums of the categories approximately.
+  limit with a deviation of the same size. `TODO(build)`: name the rules that fail in the finished national files
+  (`v6_midctrl` and `v6_midctrl_dn` failed only for the heating fuel of the dwellings, `Energietraeger`, in a few squares).
+  A `fail` with smaller deviations only is no defect, since it results from 32-bit numbers and from the fit, which meets the sums
+  of the categories approximately. The rules `singles`, `couples`, `single_parents` and `multi_person_without_nuclear_family` are
+  guaranteed with `shared_household_groups`: the household tables of the run then agree in these groups
+  ([METHOD.md](METHOD.md#shared-household-groups)). They only exist if the tables concerned are part of the run.
 - **`false`:** A `fail` is expected, since the published tables contradict each other, for example with dwellings in cells without
-  buildings. The fit does not resolve such contradictions.
+  buildings. The fit does not resolve such contradictions. With `shared_household_groups = false`, the four rules above belong
+  here as well, since every household table is fitted on its own.
 
 With `two_level_topics = false`, the rules `foreign_subgroups` and `row_total` of `Geburtsland` fail by design.
 
@@ -313,7 +336,7 @@ At the end of a run, `run_manifest_<version_tag>.json` is written if `write_mani
 | `sanity_failures` | Number of violated rules of the final check |
 | `outputs` | Name and size in bytes of each output file. The consistency report is only listed if this run wrote it |
 
-`config_resolved` contains `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, the six switches of
+`config_resolved` contains `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, the ten switches of
 [`[harmonize]`](CONFIG.md#harmonize), `consistency_report`, `mode`, `ars_prefixes`, `sanity` and `stages`. With `[denoise] enabled`,
 the block `denoise` is added. It contains the values with which the output was computed (`noise_sd`, `noise_max_shift`, `learn_share`,
 `seed`, `model_path`) and is read from `denoise_report_<version_tag>.json`, or from `09_denoise_report.json` if this file is missing.
@@ -327,8 +350,8 @@ object under the key `cleancensus_fit` in the metadata of the Parquet file and a
 
 | Written by | Settings |
 |---|---|
-| `extend` | `two_level_topics`, `full_weight_dwelling_types`, `building_types_from_dwellings`, `fine_age_groups`, `topics`, and at 100 m `ars_prefixes` |
-| `tenure` | `owner_quote_dash_as_zero` |
+| `extend` | `two_level_topics`, `full_weight_dwelling_types`, `building_types_from_dwellings`, `fill_hidden_cells`, `shared_household_groups`, `fine_age_groups`, `topics`, and at 100 m `ars_prefixes` and `residents_outside_households` |
+| `tenure` | `owner_quote_dash_as_zero`, `expected_owners` |
 | `vacancy` | `vacancy_gaps_from_households` |
 
 The settings describe the topics that were fitted in this run. Columns that a run copies from a prepared input file keep the fit of
@@ -341,11 +364,25 @@ Germany. The 1 km file always covers Germany and therefore stores no districts. 
 existed, they are missing. Such files are still accepted, with a warning in the log that topics and districts were not compared.
 
 Before a run starts, the settings of all output files that it does not write again are compared with the configuration. If they
-differ, the run is refused, even if only `sanity` would be computed. The message names the stage to start from, which is `tenure` or
-`vacancy` if only the columns of this stage are missing or were computed with another setting. A national run and a subset run with
-the same `version_tag` share the 1 km file, and every run of `extend`, `tenure` or `vacancy` writes it again. If the 100 m file of the
-other mode contains values of this stage with other settings, the run is refused as well. With `--force`, it starts, and the other
-mode has to be computed again afterwards.
+differ, the run is refused, even if only `sanity` would be computed. The message names the stage to start from. This is `tenure`
+or `vacancy` if only the setting of this stage differs, and `topics8` for `fill_hidden_cells` and `shared_household_groups` in a
+national run in which `topics8`, `aggs` or `regiostar` is switched on, since these stages hold the values of both rules as well.
+Otherwise, the message names `extend`. A national run and a subset run with the same `version_tag` share the 1 km file, and every
+run of `extend`, `tenure` or `vacancy` writes it again. If the 100 m file of the other mode contains values of this stage with
+other settings, the run is refused as well. With `--force`, it starts, and the other mode has to be computed again afterwards.
+
+The same two rules are checked in the intermediate files and in the prepared input files of `extend`, which store no settings. A
+file is recognized by its content ([CONFIG.md](CONFIG.md#harmonize)).
+
+### Tools that check the output
+
+Two tools in `tools/` work on finished files. They change nothing in the output files
+([METHOD.md](METHOD.md#9-checks-from-outside-and-constants)):
+
+| Tool | Command | Result |
+|---|---|---|
+| Comparison of a 100 m file with the municipal tables of the census | `uv run python -m tools.check_municipalities <100 m file> --tables <folder> --out check.csv` | Log and CSV with one row per file and table: the share in the wrong class for all municipalities and for four size classes. With `--persons`, also the persons outside private households |
+| Measurement of the constants of the small-cell rules | `uv run python -m tools.small_cell_constants --merged <folder> --quotes <folder> --out constants.json` | Log and JSON with the totals, sizes, profiles and owner supplements, measured again on the merged tables |
 
 ---
 
@@ -362,12 +399,17 @@ For the number of households, the cases can be distinguished as far as the censu
 below 3 and leaves out the cells concerned, i.e. 554,938 cells with 3.0 million residents at 100 m. The column
 `hh_count_unpublished_100m-Gitter` marks these cells:
 
-- **Marked cell:** The mark refers to the published number. The harmonized number (`_adj`) is mostly 0. It is above 0 if no cell of the
-  square has a published number, since the total of the square is then divided equally among its cells. If a marked cell has many
-  residents, it is more likely that nobody lives in a private household, for example in institutions. The census does not state this.
-- **Unmarked cell with 0 households:** The cell has no residents. The only exception are 734 cells with 2,236 households whose square
-  has no published number, so that the scaling sets the cells to 0. If they have residents, they are part of the
-  [report on contradictions](#contradictions-between-persons-and-household-sizes), with `households_published` above 0 and
+- **Marked cell:** The mark refers to the published number. With `fill_hidden_cells`, the harmonized number (`_adj`) is the number of
+  households that is expected for the residents of the cell, up to 20 residents
+  ([METHOD.md](METHOD.md#inhabited-cells-without-published-households)). Above 20 residents, the cell is probably a home, and the
+  number is 0, or an equal share of the square if no cell of the square has a published number. With `fill_hidden_cells = false`,
+  the number is mostly 0 and above 0 only in the second case. If a marked cell has many residents, it is more likely that nobody
+  lives in a private household, for example in institutions. The census does not state this. The column
+  [`Pers_ausserhalb_HH_100m-Gitter`](#residents-outside-private-households-when-residents_outside_households--true) estimates these
+  persons.
+- **Unmarked cell with 0 households:** The cell has no residents. The only exception are cells whose square has no published number,
+  so that the scaling sets them to 0: `TODO(build)` cells with `TODO(build)` households. If they have residents, they are part of
+  the [report on contradictions](#contradictions-between-persons-and-household-sizes), with `households_published` above 0 and
   `households` equal to 0.
 
 A 0 in the column `Eigentuemerquote` has two meanings as well. Either the published table lists the cell with a dash, i.e. without an

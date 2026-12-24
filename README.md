@@ -171,8 +171,8 @@ totals.
 | Dwellings by building type and heating | 43.11 | heating fuel | building type, heating system |
 
 The column names and categories of all topics are listed in [`docs/DATA.md`](docs/DATA.md#produced-columns). Further columns
-contain the single ages by sex, ten-year age groups, the municipality and the RegioStaR classes of each cell, and, if switched
-on, the owners and renters and the vacant dwellings.
+contain the single ages by sex, ten-year age groups, the municipality and the RegioStaR classes of each cell, the residents
+outside private households, and, if switched on, the owners and renters and the vacant dwellings.
 
 <details>
 <summary><b>Stages in detail</b></summary>
@@ -217,12 +217,21 @@ it. The number of children was compared with the official table of the municipal
 - **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
   their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
 - **Owners and renters:** A dash in the published owner-occupancy rate means that no owner was counted. Since it was read as a
-  missing value, rental blocks received owners whom the surrounding cells lost.
+  missing value, rental blocks received owners whom the surrounding cells lost. In small cells, the owners are now the number
+  expected for the kind of cell ([method](docs/METHOD.md#expected-owners)).
 - **Vacant dwellings:** Cells without a published vacancy rate received the rate of their square. However, most of the small
   cells of this kind have exactly as many households as dwellings, i.e. no vacant dwelling.
 - **Dwellings and buildings by type:** Small cells were pulled toward the average of their square, which placed apartments in
   cells with one-family houses only. In addition, buildings that the census hides are now estimated from the dwellings of the
   same cell.
+- **Cells without a household count:** The census publishes no household count below 3. Inhabited cells of this kind held no
+  households, and their neighbors took them. Cells with up to 20 residents now receive the households, dwellings, buildings and
+  families that are expected for their residents ([method](docs/METHOD.md#inhabited-cells-without-published-households)).
+- **Household groups:** The tables of household size, living arrangement and family type were fitted on their own and
+  contradicted each other in the one-person households, couples, single parents and other households. They now agree in every
+  row ([method](docs/METHOD.md#shared-household-groups)).
+- **Homes:** The file did not show where residents live outside private households. The new column
+  `Pers_ausserhalb_HH_100m-Gitter` estimates them per cell ([method](docs/METHOD.md#residents-outside-private-households)).
 - **Ages:** The published table with eleven fine age groups had been lost when the data source was changed. It is used again for
   the squares of 10 km and 1 km.
 - **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
@@ -236,9 +245,11 @@ All corrections except the last one can be switched off individually ([`[harmoni
 
 - **Single cells:** The true numbers of a cell are unknown. The estimates are therefore suited for models and for areas of
   several cells, but not for statements on a single small cell.
-- **Owners in cells with a dash:** These cells receive 0.23 million owner households, whereas 0.42 to 0.46 million are expected.
-  The owners who are missing there are assigned to other cells of the same square
-  ([design note](docs/superpowers/specs/2026-12-23-owner-quote-dash-design.md)).
+- **Cells without a household count:** Every cell of a group of such cells receives the same expected value, which is no estimate
+  of its true households. Above 20 residents, the cells are probably homes and receive no households
+  ([method](docs/METHOD.md#inhabited-cells-without-published-households)).
+- **Homes:** The column `Pers_ausserhalb_HH_100m-Gitter` is an estimate. Homes with fewer than 6 persons in cells that also have
+  households stay invisible ([method](docs/METHOD.md#residents-outside-private-households)).
 - **Households beyond the dwelling table:** Some cells contain clearly more households than dwellings. The additional households
   count as renters, since no table contains their tenure
   ([method](docs/METHOD.md#households-beyond-the-rooms-table)).
