@@ -60,9 +60,12 @@ def test_both_extend_stages_store_their_settings(tmp_path, switch, types):
     cfg = load_config(tmp_path / "x/c.toml")
     # null: the fit of prepared ages is not known
     expected = {"two_level_topics": True, "full_weight_dwelling_types": switch == "true",
-                "building_types_from_dwellings": types == "true", "fine_age_groups": None}
+                "building_types_from_dwellings": types == "true", "fine_age_groups": None,
+                "fill_hidden_cells": True, "shared_household_groups": True}
     for level, path in (("1km", cfg.out_1), ("100m", cfg.out_100)):
-        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == expected
+        # residents_outside_households exists at 100 m only; null at 1 km: the config asks nothing there
+        level_expected = {**expected, "residents_outside_households": True if level == "100m" else None}
+        assert stages.extend_fit(cfg, level) == stages.read_fit(path) == level_expected
 
 
 @pytest.mark.parametrize("fine", [True, False])

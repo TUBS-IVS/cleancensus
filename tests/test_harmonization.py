@@ -135,3 +135,82 @@ def test_impute_orphan_rows_scales_signal_to_total():
     np.testing.assert_allclose(df.loc[2, ["cat_a_100m", "cat_b_100m"]].values.astype(float), [5.0, 5.0])
     # orphan without signal: prior from non-orphans (90:30 = 3:1) -> 4.5/1.5
     np.testing.assert_allclose(df.loc[3, ["cat_a_100m", "cat_b_100m"]].values.astype(float), [4.5, 1.5], rtol=1e-5)
+
+
+# --- own_weight_col: a weight per row that replaces the blend weight --------------------
+
+def _own_weight_frames(weights):
+    """One square with margins 50/50; row 0 holds its own values (10, 0), row 1 has none."""
+    parent = pd.DataFrame({"PID": ["P"], "a_p": [50.0], "b_p": [50.0]})
+    child = pd.DataFrame({"PID": ["P", "P"], "a": [10.0, 0.0], "b": [0.0, 0.0],
+                          "t": [10.0, 90.0]})
+    spec = TopicSpec(name="own", parent_cat_cols=["a_p", "b_p"], child_cat_cols=["a", "b"],
+                     child_row_total_col="t", alpha=0.85, blend=TrustBlend(w_min=0.4, t_pc=5.0))
+    if weights is not None:
+        child["w"] = weights
+        spec = dataclasses.replace(spec, own_weight_col="w")
+    return parent, child, spec
+
+
+def _own_run(weights, **kw):
+    parent, child, spec = _own_weight_frames(weights)
+    kw = {"max_workers": 1, "n_chunks": 1, **kw}
+    return downscale_topics_parallel(parent, child, parent_id_col="PID", child_parent_id_col="PID",
+                                     specs=[spec], **kw)["own"]
+
+
+def test_own_weight_of_zero_or_missing_column_gives_the_same_bits():
+    plain = _own_run(None)
+    zeros = _own_run([0.0, 0.0])
+    assert plain.to_numpy().tobytes() == zeros.to_numpy().tobytes()
+
+
+def test_own_weight_keeps_the_own_values_of_the_row():
+    plain = _own_run(None)
+    weighted = _own_run([0.999, 0.0])
+    assert weighted["a"].iloc[0] >= 9.9
+    assert weighted.to_numpy().tobytes() != plain.to_numpy().tobytes()
+    np.testing.assert_allclose(weighted.sum(axis=0).to_numpy(), [50.0, 50.0], atol=1e-6)
+    np.testing.assert_allclose(weighted.sum(axis=1).to_numpy(), [10.0, 90.0], atol=1e-6)
+
+
+def test_own_weight_only_changes_rows_that_have_one():
+    # the second row keeps its blend weight: its weight cell is irrelevant when it is 0 in both runs
+    a = _own_run([0.999, 0.0])
+    b = _own_run([0.999, np.nan])
+    assert a.to_numpy().tobytes() == b.to_numpy().tobytes()
+
+
+def test_own_weight_nan_counts_as_zero():
+    assert _own_run(None).to_numpy().tobytes() == _own_run([np.nan, np.nan]).to_numpy().tobytes()
+
+
+def test_own_weight_gives_the_same_result_with_one_and_with_many_chunks():
+    parent = pd.DataFrame({"PID": [f"P{i}" for i in range(6)], "a_p": [50.0] * 6, "b_p": [50.0] * 6})
+    child = pd.DataFrame({"PID": [f"P{i}" for i in range(6) for _ in range(2)],
+                          "a": [10.0, 0.0] * 6, "b": [0.0, 0.0] * 6, "t": [10.0, 90.0] * 6,
+                          "w": [0.999, 0.0] * 6})
+    spec = TopicSpec(name="own", parent_cat_cols=["a_p", "b_p"], child_cat_cols=["a", "b"],
+                     child_row_total_col="t", own_weight_col="w")
+    common = dict(parent_id_col="PID", child_parent_id_col="PID", specs=[spec], max_workers=1)
+    one = downscale_topics_parallel(parent, child, n_chunks=1, **common)["own"]
+    many = downscale_topics_parallel(parent, child, n_chunks=4, **common)["own"]
+    assert one.to_numpy().tobytes() == many.to_numpy().tobytes()
+    assert (one["a"].iloc[::2] >= 9.9).all()
+
+
+def test_missing_own_weight_column_names_topic_and_column():
+    parent, child, spec = _own_weight_frames(None)
+    spec = dataclasses.replace(spec, own_weight_col="nope")
+    with pytest.raises(KeyError, match=r"\[own\].*nope"):
+        downscale_topics_parallel(parent, child, parent_id_col="PID", child_parent_id_col="PID",
+                                  specs=[spec], max_workers=1)
+
+
+def test_a_topic_may_not_read_the_weight_column_another_topic_writes():
+    from cleancensus.harmonization import _assert_parallel_safe
+    first = TopicSpec(name="x", parent_cat_cols=["p1"], child_cat_cols=["w"], child_row_total_col="t")
+    second = TopicSpec(name="y", parent_cat_cols=["p2"], child_cat_cols=["c"], child_row_total_col="t",
+                       own_weight_col="w")
+    with pytest.raises(ValueError, match="cannot run in one parallel batch"):
+        _assert_parallel_safe([first, second], "PID")

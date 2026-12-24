@@ -40,11 +40,15 @@ def extend_fit(cfg, level: str) -> dict:
     ``fine_age_groups`` is the switch if the ages come from a work file, also from a cached one:
     ``plan`` lets no file of the other fit through. In a prepared input nobody knows how they were
     fitted. Then it is None, because a missing entry stands for the former fit.
+    ``residents_outside_households`` only exists at 100 m: None at 1 km.
     """
     from_work_files = cfg.stages.get("topics8" if level == "1km" else "regiostar", False)
     return {"two_level_topics": cfg.two_level_topics,
             "full_weight_dwelling_types": cfg.full_weight_dwelling_types,
             "building_types_from_dwellings": cfg.building_types_from_dwellings,
+            "fill_hidden_cells": cfg.fill_hidden_cells,
+            "shared_household_groups": cfg.shared_household_groups,
+            "residents_outside_households": cfg.residents_outside_households if level == "100m" else None,
             "fine_age_groups": cfg.fine_age_groups if from_work_files else None}
 
 

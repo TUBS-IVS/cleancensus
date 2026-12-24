@@ -958,8 +958,15 @@ def test_a_finished_output_whose_municipal_keys_no_stage_can_correct(tmp_path, c
 
 # --- output files of another fit ---------------------------------------------------------------
 
-FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False, "building_types_from_dwellings": False}
+FORMER = {"two_level_topics": False, "full_weight_dwelling_types": False, "building_types_from_dwellings": False,
+          "fill_hidden_cells": False, "residents_outside_households": False, "shared_household_groups": False,
+          "expected_owners": False}
 NEW = {name: True for name in FORMER}
+
+
+def _linked(setting, value):
+    """expected_owners follows the reading of the dash: a test that sets one sets both."""
+    return {"expected_owners": value} if setting == "owner_quote_dash_as_zero" else {}
 
 
 def _output_config(tmp_path, settings, *, subset=False, extend=True):
@@ -992,6 +999,9 @@ def test_100m_fit_on_a_1km_output_of_the_other_fit_is_refused(tmp_path, in_file,
     message = _refusal(cfg)
     assert str(path) in message and "--from extend --force" in message
     for name, value in wanted.items():
+        if name in ("residents_outside_households", "expected_owners"):  # not stored in the extend 1 km file
+            assert name not in message
+            continue
         assert f"{name} is {str(not value).lower()} in the file and {str(value).lower()} in the config" in message
         assert f"{name} = {str(not value).lower()}" in message.split("[harmonize]")[1]
     # both ways out
@@ -1039,12 +1049,12 @@ def test_outputs_with_the_settings_of_the_config_are_accepted(tmp_path, wanted, 
                                             ("vacancy", "vacancy_gaps_from_households")])
 def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, in_file, wanted, old_level, subset):
     """One of the two files comes from a run in which the stage used its other rule for cells without a quote."""
-    settings = {**NEW, f"derived_{stage}": True, setting: wanted}
+    settings = {**NEW, f"derived_{stage}": True, setting: wanted, **_linked(setting, wanted)}
     cfg = _output_config(tmp_path, settings, subset=subset)
     path = {}
     for level in ("1km", "100m"):
         value = in_file if level == old_level else wanted
-        fit = NEW if value is None else {**NEW, setting: value}
+        fit = NEW if value is None else {**NEW, setting: value, **_linked(setting, value)}
         path[level] = _put_output(cfg, level, fit, _added(stage, level))
     for options in ({}, {"from_stage": "sanity"}):
         message = _refusal(cfg, **options)
@@ -1062,18 +1072,18 @@ def test_added_columns_of_the_other_rule_are_refused(tmp_path, stage, setting, i
 def test_a_run_keeps_the_1km_file_that_the_other_mode_shares(tmp_path, stage, setting, subset, caplog):
     """A national and a subset run of a tag have one 1 km file. The second one may not refit it unasked."""
     on = {f"derived_{stage}": True} if stage in ADDS else {}
-    cfg = _output_config(tmp_path, {**NEW, **on, setting: False}, subset=subset)
+    cfg = _output_config(tmp_path, {**NEW, **on, setting: False, **_linked(setting, False)}, subset=subset)
     other = dataclasses.replace(cfg, mode="national" if subset else "subset")
     if stage in ADDS:
-        _put_output(cfg, "1km", {**NEW, setting: True})
-    path = _put_output(other, "100m", {**NEW, setting: True}, ADDS.get(stage, "x"))
+        _put_output(cfg, "1km", {**NEW, setting: True, **_linked(setting, True)})
+    path = _put_output(other, "100m", {**NEW, setting: True, **_linked(setting, True)}, ADDS.get(stage, "x"))
     message = _refusal(cfg)
     assert str(path) in message and "shares the 1 km file" in message and "version_tag" in message
     assert f"{setting} is true in the file and false in the config" in message
     assert not caplog.records
     plan(cfg, force=True)  # asked for: the next run of the other mode is refused
     assert f"compute {path.name} again afterwards" in caplog.text
-    plan(dataclasses.replace(cfg, **{setting: True}))
+    plan(dataclasses.replace(cfg, **{setting: True}, **_linked(setting, True)))
     if stage in ADDS:  # the other file has no such columns yet, so nothing is lost
         _put_output(cfg, "1km", {**NEW})
         _put_output(other, "100m", {**NEW})
@@ -1179,3 +1189,15 @@ def test_the_message_on_old_birth_tables_comes_first(tmp_path):
     _put_births(cfg, "1km", two_level=False)
     _put_output(cfg, "1km", FORMER)
     assert "--from topics8 --force" in _refusal(cfg)
+
+
+def test_residents_outside_households_is_a_setting_of_the_100m_file_only(tmp_path):
+    cfg = _output_config(tmp_path, NEW)
+    # a 1 km file carries no such setting, so whatever it holds does not matter
+    _put_output(cfg, "1km", {**NEW, "residents_outside_households": False})
+    path = _put_output(cfg, "100m", {**NEW, "residents_outside_households": False})
+    message = _refusal(cfg)
+    assert str(path) in message
+    assert "residents_outside_households is false in the file and true in the config" in message
+    _put_output(cfg, "100m", NEW)
+    plan(cfg)

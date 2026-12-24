@@ -309,7 +309,7 @@ def test_tenure_and_vacancy_keep_the_settings_of_the_fit(tmp_path, monkeypatch, 
             else:
                 frame.to_parquet(files[level], index=False)
         own = {}
-        for run, setting in ((run_tenure, {"owner_quote_dash_as_zero": False}),
+        for run, setting in ((run_tenure, {"owner_quote_dash_as_zero": False, "expected_owners": False}),
                              (run_vacancy, {"vacancy_gaps_from_households": True})):
             run(cfg)
             own.update(setting)

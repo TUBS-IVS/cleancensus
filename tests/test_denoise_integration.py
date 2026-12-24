@@ -127,6 +127,7 @@ class SmallPipeline:
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
             two_level_topics=True, full_weight_dwelling_types=True, building_types_from_dwellings=True,
+            fill_hidden_cells=True, residents_outside_households=True, shared_household_groups=True,
             fine_age_groups=True, stages={"ages": True})
         if denoise is not None:
             cfg.denoise = denoise
@@ -330,7 +331,8 @@ def test_tenure_columns_that_change_with_the_switch(small_pipeline, tmp_path, mo
         if dormitory:
             cells.loc[cell, [DWG_100, DWG_ADJ_100]] = 0.0
         cfg = SimpleNamespace(mode="national", out_1=tmp_path / f"{name}_1km.parquet",
-                              out_100=tmp_path / f"{name}_100m.parquet", owner_quote_dash_as_zero=False)
+                              out_100=tmp_path / f"{name}_100m.parquet", owner_quote_dash_as_zero=False,
+                              expected_owners=False)
         squares.to_parquet(cfg.out_1, index=False)
         cells.to_parquet(cfg.out_100, index=False)
         run_tenure(cfg)
@@ -374,7 +376,8 @@ def test_tenure_and_vacancy_at_their_defaults_on_denoised_tables(small_pipeline,
     run_tenure(cfg)
     run_vacancy(cfg)
     out, out_1 = pd.read_parquet(cfg.out_100), pd.read_parquet(cfg.out_1).set_index("GITTER_ID_1km")
-    assert read_fit(cfg.out_100) == {"owner_quote_dash_as_zero": True, "vacancy_gaps_from_households": True}
+    assert read_fit(cfg.out_100) == {"owner_quote_dash_as_zero": True, "expected_owners": True,
+                                          "vacancy_gaps_from_households": True}
 
     assert_close(out[OWN_100] + out[RENT_100], on[HH_TOTAL_ADJ], abs=1e-3)
     assert (on[HH_TOTAL_ADJ] - off[HH_TOTAL_ADJ]).abs().max() > 1

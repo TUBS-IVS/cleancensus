@@ -76,7 +76,8 @@ def _run(root, mode="national", switch="true", raw=True):
         cells = cells[cells["GITTER_ID_1km"] != ID_1["B"]].drop(columns=["GITTER_ID_100m", QUOTE_100, *COUNT_COLS])
     cells.to_parquet(path, index=False)
     run_tenure(cfg)
-    assert read_fit(cfg.out_1) == read_fit(path) == {"owner_quote_dash_as_zero": switch == "true"}
+    assert read_fit(cfg.out_1) == read_fit(path) == {"owner_quote_dash_as_zero": switch == "true",
+                                                        "expected_owners": switch == "true"}
     out = pd.read_parquet(path)
     out.index = [name for name, (square, _, _) in CELLS.items() if mode == "national" or square != "B"]
     return out, pd.read_parquet(cfg.out_1).set_axis(list(SQUARES)), cfg

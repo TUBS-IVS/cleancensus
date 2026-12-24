@@ -105,8 +105,8 @@ def _owners_by_square(cells: pd.DataFrame) -> pd.Series:
 
 
 def tenure_fit(cfg) -> dict:
-    """The setting that changes the tenure columns, as stored in the output files."""
-    return {"owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero}
+    """The settings that change the tenure columns, as stored in the output files."""
+    return {"owner_quote_dash_as_zero": cfg.owner_quote_dash_as_zero, "expected_owners": cfg.expected_owners}
 
 
 def _fit(cfg, path) -> dict:

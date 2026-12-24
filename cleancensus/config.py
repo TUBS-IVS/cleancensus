@@ -78,6 +78,15 @@ class Config:
     vacancy_gaps_from_households: bool = True
     # [harmonize] ages: also fit to the eleven fine age groups at 10 km and 1 km; needs their archive.
     fine_age_groups: bool = True
+    # [harmonize] inhabited cells without a published household count get the households, dwellings, buildings and
+    # families expected for their number of residents.
+    fill_hidden_cells: bool = True
+    # [harmonize] add the residents outside private households (homes, dormitories) per 100 m cell.
+    residents_outside_households: bool = True
+    # [harmonize] one-person households, couples, single parents and other households are the same in all household tables.
+    shared_household_groups: bool = True
+    # [harmonize] every cell gets the owners expected for its kind of cell; needs owner_quote_dash_as_zero.
+    expected_owners: bool = True
     # [run] write the consistency report at the end of sanity.
     consistency_report: bool = True
 
@@ -222,7 +231,9 @@ KNOWN_KEYS = {
              "vg250_gpkg_path", "gemeinde_age_csv_path"),
     "harmonize": ("topics", "tiers", "derived_tenure", "derived_vacancy", "two_level_topics",
                   "full_weight_dwelling_types", "building_types_from_dwellings", "owner_quote_dash_as_zero",
-                  "vacancy_gaps_from_households", "fine_age_groups"),
+                  "vacancy_gaps_from_households", "fine_age_groups",
+                  "fill_hidden_cells", "residents_outside_households", "shared_household_groups",
+                  "expected_owners"),
     "scope": ("mode", "ars_prefixes"),
     "run": ("sanity", "write_manifest", "consistency_report"),
     "stages": PRODUCER_STAGES,
@@ -231,7 +242,9 @@ KNOWN_KEYS = {
 # The on/off keys among them. bool("false") is True, so they must be TOML booleans.
 SWITCHES = ("derived_tenure", "derived_vacancy", "two_level_topics", "full_weight_dwelling_types",
             "building_types_from_dwellings", "owner_quote_dash_as_zero", "vacancy_gaps_from_households",
-            "fine_age_groups", "write_manifest", "consistency_report", "enabled", *PRODUCER_STAGES)
+            "fine_age_groups", "fill_hidden_cells", "residents_outside_households",
+            "shared_household_groups", "expected_owners", "write_manifest", "consistency_report", "enabled",
+            *PRODUCER_STAGES)
 
 
 def _check_keys(raw: dict) -> None:
@@ -335,6 +348,12 @@ def load_config(path: str | Path) -> Config:
     scope = raw.get("scope", {})
     run = raw.get("run", {})
 
+    owner_quote_dash_as_zero = bool(harmonize.get("owner_quote_dash_as_zero", True))
+    expected_owners = bool(harmonize.get("expected_owners", owner_quote_dash_as_zero))
+    if expected_owners and not owner_quote_dash_as_zero:
+        raise ValueError("[harmonize] expected_owners = true needs owner_quote_dash_as_zero = true: the expected "
+                         "number of owners reads a dash in the owner quote as zero owners")
+
     mode = scope.get("mode", "national")
     if mode not in ("national", "subset"):
         raise ValueError(f"[scope] mode must be 'national' or 'subset', got {mode!r}")
@@ -400,8 +419,12 @@ def load_config(path: str | Path) -> Config:
         two_level_topics=bool(harmonize.get("two_level_topics", True)),
         full_weight_dwelling_types=bool(harmonize.get("full_weight_dwelling_types", True)),
         building_types_from_dwellings=bool(harmonize.get("building_types_from_dwellings", True)),
-        owner_quote_dash_as_zero=bool(harmonize.get("owner_quote_dash_as_zero", True)),
+        owner_quote_dash_as_zero=owner_quote_dash_as_zero,
         vacancy_gaps_from_households=bool(harmonize.get("vacancy_gaps_from_households", True)),
         fine_age_groups=bool(harmonize.get("fine_age_groups", True)),
+        fill_hidden_cells=bool(harmonize.get("fill_hidden_cells", True)),
+        residents_outside_households=bool(harmonize.get("residents_outside_households", True)),
+        shared_household_groups=bool(harmonize.get("shared_household_groups", True)),
+        expected_owners=expected_owners,
         consistency_report=bool(run.get("consistency_report", True)),
     )
