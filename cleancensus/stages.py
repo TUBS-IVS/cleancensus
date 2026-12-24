@@ -13,6 +13,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from cleancensus import hidden_cells
 from cleancensus.atomic import replacing
 from cleancensus.building_types import check_dwellings, dwelling_columns, fill_from_dwellings, total_column
 from cleancensus.config import DenoiseConfig
@@ -26,6 +27,8 @@ from cleancensus.hierarchy import downscale_topics, fitting_specs
 from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import HH_RAW, POP, UNPUBLISHED, household_count_unpublished
 from cleancensus.progress import progress_iter
+from cleancensus.shared_groups import FAMILY, check_living_columns, impute_orphans, living_columns
+from cleancensus.shared_groups import downscale_topics as downscale_shared
 from cleancensus.topics import build_new_topic_specs
 
 log = get_logger("extend")
@@ -187,8 +190,19 @@ def _fills_building_types(cfg) -> bool:
     return cfg.building_types_from_dwellings and "Geb_Gebaeudetyp" in cfg.topics
 
 
+def _fills_hidden_cells(cfg, specs) -> bool:
+    return cfg.fill_hidden_cells and bool(hidden_cells.fillable(specs))
+
+
+def _shares_groups(cfg) -> bool:
+    return cfg.shared_household_groups and FAMILY in cfg.topics
+
+
 def run_stage_a(cfg) -> None:
-    """Port of stage_a: downscale 10km -> 1km, writes cfg.out_1."""
+    """Port of stage_a: downscale 10km -> 1km, writes cfg.out_1.
+
+    The published totals of the output stay, also where a rule fills them for the fit.
+    """
     specs = _topic_specs(cfg, "1km")
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
@@ -203,11 +217,19 @@ def run_stage_a(cfg) -> None:
     df1["GITTER_ID_10km"] = df1["GITTER_ID_10km"].astype(str).str.strip()
     df1["GITTER_ID_1km"] = df1["GITTER_ID_1km"].astype(str).str.strip()
 
+    fills, shares = _fills_hidden_cells(cfg, specs), _shares_groups(cfg)
+    if fills:
+        hidden_cells.check_columns(df1.columns, "1km", cfg.resolved_path_1)
+    if shares:
+        check_living_columns(df1.columns, "1km", cfg.resolved_path_1)
     if _fills_building_types(cfg):
         check_dwellings(df1.columns, "1km", cfg.resolved_path_1)
         published_total = df1[total_column("1km")].copy()
         filled = fill_from_dwellings(df1, "1km")
         df1[filled.columns] = filled
+    if fills:
+        # After the building types: published dwellings say more about the buildings than the residents do.
+        specs, published = hidden_cells.fill_in_place(df1, "1km", specs, hidden_cells.hidden_rows(df1, "1km"))
 
     normalize_parent_categories_for_specs(
         parent_df=df10, specs=fitting_specs(specs, two_level=cfg.two_level_topics),
@@ -225,7 +247,8 @@ def run_stage_a(cfg) -> None:
     # Topics are independent (downscale_topics_parallel asserts that no topic reads a
     # column another one writes), so running them together and applying the results in
     # spec order equals the former one-topic-at-a-time loop.
-    results = downscale_topics(
+    fit = downscale_shared if shares else downscale_topics
+    results = fit(
         parent_df=df10,
         child_df=df1,
         parent_id_col="GITTER_ID_10km",
@@ -239,6 +262,8 @@ def run_stage_a(cfg) -> None:
         res = results[spec.name]
         for c in spec.child_cat_cols:
             df1[c] = res[c].values.astype(np.float32)
+    if fills:
+        hidden_cells.restore_published(df1, specs, published)
     if _fills_building_types(cfg):
         df1[total_column("1km")] = published_total  # only the _adj total is an estimate
 
@@ -256,6 +281,7 @@ def run_stage_b(cfg) -> None:
 
     With [denoise] enabled the IPF uses the denoised household total for every household
     table. The raw totals of the output stay raw.
+    Cells without a square are not filled, but share the household groups.
     """
     import pyarrow.dataset as ds
 
@@ -275,10 +301,17 @@ def run_stage_b(cfg) -> None:
     if denoised:
         needed.add("GITTER_ID_100m")
     only_for_fill = []
+    fills, shares = _fills_hidden_cells(cfg, specs), _shares_groups(cfg)
     if _fills_building_types(cfg):
         check_dwellings(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
         only_for_fill = [c for c in dwelling_columns("100m") if c not in needed]
-        needed.update(only_for_fill)
+    if fills:
+        hidden_cells.check_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
+        only_for_fill.append(hidden_cells.residents_column("100m"))
+    needed.update(only_for_fill)
+    if shares:
+        check_living_columns(pq.read_schema(cfg.resolved_path_100).names, "100m", cfg.resolved_path_100)
+        needed.update(living_columns("100m"))
     df100_min = (
         pd.read_parquet(cfg.resolved_path_100, columns=sorted(needed))
         .reset_index(drop=True)
@@ -313,6 +346,8 @@ def run_stage_b(cfg) -> None:
     if df100_ok.empty:
         sys.exit("[stage_b] no non-orphan cells matched; aborting")
 
+    if fills:
+        hidden = hidden_cells.hidden_rows(df100_ok, "100m")  # by the published households, so before denoising
     if denoised:
         # Only df100_ok, the input of the IPF. df100_min keeps the raw totals, which fill
         # the orphans and are written in subset mode, and the columns of a run without
@@ -323,7 +358,10 @@ def run_stage_b(cfg) -> None:
         # Also only df100_ok: rows without a square and the published total of the output stay.
         filled = fill_from_dwellings(df100_ok, "100m")
         df100_ok[filled.columns] = filled
-        df100_min = df100_min.drop(columns=only_for_fill)
+    if fills:
+        specs, _ = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
+    for c in only_for_fill:
+        del df100_min[c]        # drop would copy the frame
 
     specs = apply_adj_for_all_topics(
         parent_df=df1_ok,
@@ -344,7 +382,8 @@ def run_stage_b(cfg) -> None:
     df100_min = pd.concat([df100_min, adj_batch], axis=1)
 
     log.info(f"downscaling {len(specs)} topics (parallel workers) ...")
-    results = downscale_topics(
+    fit = downscale_shared if shares else downscale_topics
+    results = fit(
         parent_df=df1_ok,
         child_df=df100_ok,
         parent_id_col="GITTER_ID_1km",
@@ -363,13 +402,18 @@ def run_stage_b(cfg) -> None:
         raw_tot = spec.child_row_total_col[: -len("_adj")]
         mask = df100_min["is_orphan"]
         df100_min.loc[mask, spec.child_row_total_col] = df100_min.loc[mask, raw_tot].values
-    impute_orphan_rows_100m(
-        df=df100_min,
-        specs=fitting_specs(specs, two_level=cfg.two_level_topics),
-        orphan_flag_col="is_orphan",
-        dtype_out=np.float32,
-        verbose=True,
-    )
+    if shares:
+        impute_orphans(df100_min, specs=specs, two_level=cfg.two_level_topics)
+        for c in living_columns("100m"):
+            del df100_min[c]    # read for the family type only
+    else:
+        impute_orphan_rows_100m(
+            df=df100_min,
+            specs=fitting_specs(specs, two_level=cfg.two_level_topics),
+            orphan_flag_col="is_orphan",
+            dtype_out=np.float32,
+            verbose=True,
+        )
 
     cfg.outputs_dir.mkdir(parents=True, exist_ok=True)
 

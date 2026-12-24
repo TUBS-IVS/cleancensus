@@ -57,10 +57,13 @@ class SmallPipeline:
     that has no such attribute.  With the 20 squares of ``small_pipeline`` no
     regression is learned and the estimate is the local profile; ``learned_pipeline``
     has enough cells for some size classes.
+
+    ``small_cells`` switches on the rules for hidden cells and shared household groups. As in the
+    published tables, all household tables then have the same totals.
     """
 
-    def __init__(self, directory, n_squares=20):
-        self._directory, self._runs = directory, 0
+    def __init__(self, directory, n_squares=20, small_cells=False):
+        self._directory, self._runs, self._small_cells = directory, 0, small_cells
         self.tables = cache(self.run)
         _, self._cells, self._parents = make_census(5, n_squares=n_squares)
         self._add_topics()
@@ -84,6 +87,8 @@ class SmallPipeline:
             total = spec.child_row_total_col
             if total.startswith("Insgesamt_Bevoelkerung_"):
                 extra[total] = cells[POPULATION]
+            elif total in HOUSEHOLD_TOTALS and total != HH_TOTAL and self._small_cells:
+                extra[total] = cells[HH_TOTAL]
             elif total in HOUSEHOLD_TOTALS and total != HH_TOTAL:
                 # Each table has its own noise and its own unpublished cells.
                 extra[total] = ((cells[HH_TOTAL] + rng.integers(-3, 4, len(cells))).clip(lower=3)
@@ -127,7 +132,8 @@ class SmallPipeline:
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
             two_level_topics=True, full_weight_dwelling_types=True, building_types_from_dwellings=True,
-            fill_hidden_cells=True, residents_outside_households=True, shared_household_groups=True,
+            fill_hidden_cells=self._small_cells, residents_outside_households=True,
+            shared_household_groups=self._small_cells,
             fine_age_groups=True, stages={"ages": True})
         if denoise is not None:
             cfg.denoise = denoise

@@ -83,7 +83,8 @@ class Config:
     fill_hidden_cells: bool = True
     # [harmonize] add the residents outside private households (homes, dormitories) per 100 m cell.
     residents_outside_households: bool = True
-    # [harmonize] one-person households, couples, single parents and other households are the same in all household tables.
+    # [harmonize] one-person households, couples, single parents and other households are the same in all
+    # household tables.
     shared_household_groups: bool = True
     # [harmonize] every cell gets the owners expected for its kind of cell; needs owner_quote_dash_as_zero.
     expected_owners: bool = True

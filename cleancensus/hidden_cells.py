@@ -82,7 +82,7 @@ GROUPS = {
 _GROUP_OF = {name: group for group, names in GROUPS.items() for name in names}
 
 
-def _residents_column(level: str) -> str:
+def residents_column(level: str) -> str:
     return f"Einwohner_Bevoelkerungszahl_{level}-Gitter"
 
 
@@ -97,7 +97,7 @@ def _off() -> str:
 def check_columns(columns: Iterable[str], level: str, path) -> None:
     """Refuse a table without the published residents or households: the rule cannot tell hidden cells then."""
     present = set(columns)
-    for column in (_residents_column(level), _households_column(level)):
+    for column in (residents_column(level), _households_column(level)):
         if column not in present:
             raise ValueError(f"{path}: missing column {column!r}. Inhabited cells without published households are "
                              f"recognised by it and filled by fill_hidden_cells; {_off()}")
@@ -109,12 +109,17 @@ def fillable(specs: Iterable[TopicSpec]) -> list[TopicSpec]:
 
 
 def _numbers(df: pd.DataFrame, columns: list[str]) -> np.ndarray:
-    return df[columns].apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(float)
+    """A new 64-bit array of the columns, missing values as 0."""
+    part = df[columns]
+    if all(isinstance(t, np.dtype) and t.kind in "iuf" for t in part.dtypes):
+        values = part.to_numpy(dtype=float, copy=True)
+        return np.nan_to_num(values, copy=False, nan=0.0, posinf=np.inf, neginf=-np.inf)
+    return part.apply(pd.to_numeric, errors="coerce").fillna(0.0).to_numpy(float, copy=True)
 
 
 def hidden_rows(df: pd.DataFrame, level: str) -> np.ndarray:
     """Rows with published residents and without a published household count (missing counts as 0)."""
-    people, published = _numbers(df, [_residents_column(level), _households_column(level)]).T
+    people, published = _numbers(df, [residents_column(level), _households_column(level)]).T
     return (people > 0) & (published <= 0)
 
 
@@ -154,7 +159,7 @@ def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
     own in ``df``. Returns the changed columns as float64 (missing counts as 0; ``df`` stays unchanged)
     and all ``specs`` in their order, the filled tables with ``own_weight_col``.
     """
-    people = _numbers(df, [_residents_column(level)])[:, 0]
+    people = _numbers(df, [residents_column(level)])[:, 0]
     eligible = np.asarray(hidden, dtype=bool) & (people <= MAX_RESIDENTS)
     size_class = np.digitize(people, _EDGES)
     columns: dict[str, np.ndarray] = {}
@@ -166,17 +171,16 @@ def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
             continue
         _require(df, spec)
         names = [spec.child_row_total_col, *spec.child_cat_cols]
-        current = _numbers(df, names)
-        fill = eligible & (current[:, 0] <= 0)
+        values = _numbers(df, names)
+        fill = eligible & (values[:, 0] <= 0)
         kept[spec.name] = int((eligible & ~fill).sum())
-        classes = _classes(spec.name, size_class)
+        classes = _classes(spec.name, size_class[fill])
         if classes.shape[1] != len(spec.child_cat_cols):
             raise ValueError(f"table {spec.name!r}: {classes.shape[1]} expected classes, {len(spec.child_cat_cols)} "
                              f"columns in the catalog")
-        new = np.column_stack([classes.sum(axis=1), classes])
-        values = np.where(fill[:, None], new, current)
-        for position, column in enumerate(names):
-            columns[column] = values[:, position]
+        values[fill, 0] = classes.sum(axis=1)
+        values[fill, 1:] = classes
+        columns.update(zip(names, values.T))
         weight = f"_own_weight_{spec.name}"
         columns[weight] = np.where(fill, OWN_WEIGHT, 0.0)
         out_specs.append(replace(spec, own_weight_col=weight))
@@ -186,7 +190,34 @@ def fill_hidden_cells(df: pd.DataFrame, level: str, specs: list[TopicSpec],
              f"residents are filled ({float(households[eligible].sum()):,.0f} households)")
     for name, count in kept.items():
         log.info(f"{level}: {name}: {count:,} of these rows keep their published total")
-    return pd.DataFrame(columns, index=df.index).astype(np.float64), out_specs
+    return pd.DataFrame(columns, index=df.index, copy=False), out_specs      # one copy of 3 million rows is enough
+
+
+def fill_in_place(df: pd.DataFrame, level: str, specs: list[TopicSpec],
+                  hidden: np.ndarray) -> tuple[list[TopicSpec], pd.DataFrame]:
+    """Write ``fill_hidden_cells`` into ``df`` and return the specs for the fit and the totals from before.
+
+    Only the filled rows are written, in the precision of the column: 3 million rows are not copied, and all
+    others stay bit by bit. If ``df`` is also the output, ``restore_published`` belongs after the fit.
+    """
+    filled, out = fill_hidden_cells(df, level, specs, hidden)
+    published = df[[spec.child_row_total_col for spec in fillable(specs)]].copy()
+    for spec in fillable(out):
+        rows = filled[spec.own_weight_col].to_numpy() > 0
+        for column in (spec.child_row_total_col, *spec.child_cat_cols):
+            dtype = df[column].dtype
+            if dtype.kind == "f":
+                df.loc[rows, column] = filled[column].to_numpy()[rows].astype(dtype)
+            else:       # whole numbers cannot hold the expected ones
+                df[column] = filled[column]
+        df[spec.own_weight_col] = filled[spec.own_weight_col]
+    return out, published
+
+
+def restore_published(df: pd.DataFrame, specs: Iterable[TopicSpec], published: pd.DataFrame) -> None:
+    """Undo ``fill_in_place`` except for the classes, which the fit has replaced: only ``_adj`` totals are estimates."""
+    df[published.columns] = published
+    df.drop(columns=[spec.own_weight_col for spec in specs if spec.own_weight_col], inplace=True)
 
 
 def is_filled(path, level: str) -> bool | None:
@@ -194,7 +225,7 @@ def is_filled(path, level: str) -> bool | None:
 
     None when a column is missing or no row is of that kind. Reads only the columns it needs.
     """
-    people, published = _residents_column(level), _households_column(level)
+    people, published = residents_column(level), _households_column(level)
     wanted = [people, published, f"{published}_adj"]
     if not set(wanted) <= set(pq.ParquetFile(path).schema_arrow.names):
         return None
