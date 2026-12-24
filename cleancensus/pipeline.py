@@ -775,6 +775,11 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
         settings = ", ".join(f"{k} = {v}" for k, v in differ.items())
         return "" if "null" in differ.values() else f"{text} [harmonize] {settings}"
 
+    def only_if_forced(stage: str) -> bool:
+        """Whether tenure or vacancy has to run again, but counts as finished: its columns are in the 100 m file."""
+        files, settings = _FITTED_OUTPUTS[stage]
+        return _WRITE_SHARED_1KM[stage](cfg) and any(differing(p, settings(cfg)) for p in files(cfg) if p.exists())
+
     for stage, (files, settings) in _FITTED_OUTPUTS.items():
         if stage not in actions:
             continue
@@ -791,8 +796,8 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 if _without_columns(stage, path, cfg):
                     if (stage, str(path)) in unfinished:
                         continue
-                    # With columns in the 100 m file the stage counts as finished and only runs if forced.
-                    force_it = " --force" if _WRITE_SHARED_1KM[stage](cfg) else ""
+                    # Vacancy comes after tenure, so a start there computes both.
+                    force_it = " --force" if only_if_forced(stage) or only_if_forced("vacancy") else ""
                     raise ValueError(
                         f"{path} has no columns of the stage {stage} yet. Add them with --from {start}{force_it}, "
                         f"or do without them with [harmonize] derived_{stage} = false")

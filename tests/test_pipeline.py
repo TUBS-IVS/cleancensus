@@ -1170,12 +1170,17 @@ def test_a_start_behind_a_stage_that_has_not_run_names_this_stage(tmp_path, stag
 
 
 @pytest.mark.parametrize("subset", [False, True])
-def test_tenure_comes_first_if_both_stages_have_to_run(tmp_path, subset):
-    """The 1 km file lacks the vacancy columns and the 100 m file those of tenure. One command adds both."""
+@pytest.mark.parametrize("vacancy_1km", ["missing", "other rule"])
+def test_tenure_comes_first_if_both_stages_have_to_run(tmp_path, vacancy_1km, subset):
+    """No file has the tenure columns, and the 1 km file needs new vacancy columns. One command computes both."""
     cfg = _output_config(tmp_path, {**NEW, "derived_tenure": True, "derived_vacancy": True}, subset=subset)
-    _put_output(cfg, "1km", NEW)
+    if vacancy_1km == "missing":
+        _put_output(cfg, "1km", NEW)
+    else:
+        _put_output(cfg, "1km", {**NEW, "vacancy_gaps_from_households": False}, _added("vacancy", "1km"))
     _put_output(cfg, "100m", {**NEW, **SETTINGS["vacancy"](cfg)}, _added("vacancy", "100m"))
-    assert "has no columns of the stage vacancy yet. Add them with --from tenure --force," in _refusal(cfg)
+    for options in ({}, {"from_stage": "vacancy"}, {"from_stage": "sanity"}):
+        assert " with --from tenure --force, or " in _refusal(cfg, **options)
     actions = {s["name"]: s["action"] for s in plan(cfg, force=True, from_stage="tenure")}
     assert actions["tenure"] == actions["vacancy"] == "run" and actions["extend_100m"] == "skip-cached"
 
