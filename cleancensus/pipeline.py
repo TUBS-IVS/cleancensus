@@ -784,16 +784,18 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 differ = differing(path, wanted) if path.exists() else {}
                 if not differ:
                     continue
+                # tenure and vacancy put their columns into the finished files. Tenure comes first if it has to run too.
+                start = "extend_1km"
+                if stage in ("tenure", "vacancy"):
+                    start = "tenure" if actions.get("tenure") == "run" else stage
                 if _without_columns(stage, path, cfg):
                     if (stage, str(path)) in unfinished:
                         continue
                     # With columns in the 100 m file the stage counts as finished and only runs if forced.
                     force_it = " --force" if _WRITE_SHARED_1KM[stage](cfg) else ""
                     raise ValueError(
-                        f"{path} has no columns of the stage {stage} yet. Add them with --from {stage}{force_it}, "
+                        f"{path} has no columns of the stage {stage} yet. Add them with --from {start}{force_it}, "
                         f"or do without them with [harmonize] derived_{stage} = false")
-                # tenure and vacancy replace their columns in the finished files
-                start = stage if stage in ("tenure", "vacancy") else "extend_1km"
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
                     f"{_switch_on([start], actions)}--from {start.split('_')[0]} --force"

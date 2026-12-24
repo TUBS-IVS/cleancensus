@@ -151,7 +151,8 @@ switches of the next sections restore the former fit of their own tables, not a 
 - Only the `EigentuemerHH_Tenure` and `MieterHH_Tenure` columns change, at 1 km and at 100 m.
   `owner_quote_dash_as_zero = false` restores the former fit of these columns.
 - `tenure` reads the two raw quote files itself ([docs/CONFIG.md](docs/CONFIG.md)).
-- Existing files keep the old values until `tenure` runs again (`--from extend --force`).
+- Existing files keep the old values until `tenure` runs again (`--from tenure --force`, or from `extend` on if its
+  settings change, too).
 
 ### Vacant dwellings change
 
@@ -164,7 +165,8 @@ switches of the next sections restore the former fit of their own tables, not a 
   total falls from 1.91 M to 1.81 M, as the published 10 km rates say.
 - Only the `BewohntWhg_Leerstand` and `LeerstehendWhg_Leerstand` columns change, at 1 km and at 100 m.
   `vacancy_gaps_from_households = false` restores the former fit of these columns.
-- Existing files keep the old values until `vacancy` runs again (`--from extend --force`).
+- Existing files keep the old values until `vacancy` runs again (`--from vacancy --force`, or from `tenure` or `extend`
+  on if their settings change, too).
 
 ### `tenure` and `vacancy` can run again
 
