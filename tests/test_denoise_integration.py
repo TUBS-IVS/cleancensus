@@ -132,7 +132,7 @@ class SmallPipeline:
             resolved_path_100=work / names.work("gender" if subset else "topics8", "100m"),
             topics=NEW_TOPICS, mode="subset" if subset else "national", ars_prefixes=["03101"] if subset else [],
             two_level_topics=True, full_weight_dwelling_types=True, building_types_from_dwellings=True,
-            fill_hidden_cells=self._small_cells, residents_outside_households=True,
+            fill_hidden_cells=self._small_cells, residents_outside_households=False,
             shared_household_groups=self._small_cells,
             fine_age_groups=True, stages={"ages": True})
         if denoise is not None:

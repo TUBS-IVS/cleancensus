@@ -120,7 +120,8 @@ def _write_inputs(cfg, without):
 def config(root, *, fill, shared, denoise=False, topics=TOPICS, more=""):
     (root / "c.toml").write_text((
         f'[data]\ninputs_dir = "data/in"\noutputs_dir = "data/out"\nversion_tag = "{"t_dn" if denoise else "t"}"\n'
-        f"[harmonize]\ntopics = {topics}\nfill_hidden_cells = {fill}\nshared_household_groups = {shared}\n{more}"
+        f"[harmonize]\ntopics = {topics}\nfill_hidden_cells = {fill}\nshared_household_groups = {shared}\n"
+        f"residents_outside_households = false\n{more}"
         f"[denoise]\nenabled = {denoise}\n[stages]\n"
         + "".join(f"{stage} = true\n" for stage in PRODUCER_STAGES))
         .replace("'", '"').replace("True", "true").replace("False", "false"), encoding="utf-8")

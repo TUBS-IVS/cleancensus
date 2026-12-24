@@ -257,7 +257,8 @@ def run_extend(root, two_level):
     cfg.outputs_dir.mkdir()
     df10, df1, df100 = make_inputs(set(), EXTEND_TOPICS)
     residents = "Einwohner_Bevoelkerungszahl_100m-Gitter"       # nobody: fill_hidden_cells has nothing to fill
-    for col in (residents, POP, HH_RAW, HH_ADJ, *SIZE_COLS):
+    for col in (residents, "DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter", POP, HH_RAW, HH_ADJ,
+                *SIZE_COLS):
         df100[col] = 0.0
     df1[[c.replace("_100m-", "_1km-") for c in (residents, HH_RAW)]] = 0.0
     df10.to_parquet(cfg.path_10, index=False)
