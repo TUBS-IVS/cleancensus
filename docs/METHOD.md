@@ -21,7 +21,7 @@ Several rules were added after the paper. Where such a rule can be switched off,
 | [6. Universe table](#6-universe-table) | Units of the tables and their totals |
 | [7. Denoising](#7-denoising-of-the-100-m-cells-optional-denoise) | Optional correction of the census noise |
 | [8. Residents by age and sex](#8-residents-by-age-and-sex) | Residents, residents outside private households, single ages, age by sex |
-| [9. Checks from outside and constants](#9-checks-from-outside-and-constants) | Comparison with the municipal tables, measuring the constants again |
+| [9. Checks from outside and constants](#9-checks-from-outside-and-constants) | Comparison with the municipal tables and a city register, measuring the constants again |
 
 ---
 
@@ -1104,6 +1104,31 @@ With `--persons` (table 1000A-2081), the tool also compares the persons outside 
 private households. The result is the sum of both numbers and the absolute deviation, i.e. the sum of the absolute differences per
 municipality divided by the sum of the official numbers. A second cell file (`--compare`) stands next to the first, and the
 difference of the second minus the first is printed per table. The output is the log and a CSV file with one row per file and table.
+
+### Comparison of the ages with a city register
+
+The grid tables and the municipal tables come from the same census. The population register of the city of Braunschweig is a
+different source. It counts the residents of 60 districts in ten age groups. The mean of the tables for 2021 and 2022 was compared
+with the finished files, each cell being assigned to the district that contains its center.
+
+| Residents in the wrong age group, 60 districts | Share |
+|---|---:|
+| Age structure of the whole city in every district | 10.7 % |
+| Age structure of the 1 km square in each of its cells | 3.4 % |
+| **`v7_midctrl`** | 2.2 % |
+| **`v7_midctrl_dn`** | 2.1 % |
+| Register 2021 against register 2022 | 1.6 % |
+
+- **Whole city:** 252,862 residents against 252,028 in the register. Every age group lies within 0.9 percentage points.
+- **Largest deviation:** ages 25 to 34 are too rare in five central districts with many young adults, by 3 to 4 points
+  (for example 24 % instead of 28 %). Part of it is a shift to ages 35 to 44. No age table of the grid divides the ages 30 to 39,
+  so that the pipeline has to estimate how they are divided. With both groups taken together, the error is 1.6 and 1.5 %.
+- **Limits:** the comparison covers one city. Register and census count residents differently, and the borders of the districts
+  cut cells.
+
+Source: Stadt Braunschweig, Referat 0120.12, small-scale residents and borders of the 60 districts
+([open data portal](https://opendata.braunschweig.de/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), own evaluation.
+The tables are not an input of the pipeline and not part of this repository.
 
 ### Acceptance of a finished file
 

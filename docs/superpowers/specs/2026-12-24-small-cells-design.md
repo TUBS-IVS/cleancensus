@@ -285,7 +285,7 @@ aber in den falschen Zellen.
 - **Werkzeug für die Konstanten** (`tools/small_cell_constants.py`): rechnet die Tabellen aus Teil 1 und die Zuschläge aus Teil 3b aus den zusammengeführten Tabellen nach. Summen, Größen
   und Profile müssen auf die letzte hier genannte Stelle stimmen. Die Zuschläge der Eigentümer sind gerundet: Das Werkzeug nennt die angepassten Werte mit Fehler daneben (0,94 / 0,43 / 1,58 /
   −0,19 / −0,40 / −0,80 / 0,97 / 0,51 / 0,84).
-- **Altersprüfung mit dem Einwohnerregister** (Stadt Braunschweig, 74 Bezirke): Sie braucht zwei Downloads und kommt erst, wenn diese freigegeben sind. Nichts anderes hängt davon ab.
+- **Altersprüfung mit dem Einwohnerregister** (Stadt Braunschweig, 60 Bezirke, zehn Altersgruppen): einmalige Auswertung, Ergebnis im Abschnitt zur Abnahme.
 
 Der Vergleich mit den Gemeinden ist unabhängig: Die Regionaltabellen gehen nicht in die Anpassung ein. Ihre Haushaltszahlen stammen aber aus demselben Zensus, sie prüfen also
 die Verteilung im Raum, nicht den Zensus.
@@ -370,3 +370,19 @@ Ganz Deutschland mit vier zusätzlichen Themen, gerechnet am 24.12.2026. Vorher 
   49,7 %. Der Abstand ist gewollt: Eine Quote von 100 % kommt auch in Zellen mit einem vermieteten Haushalt vor.
 - **Leere Wohnungen:** 1,813 Mio., veröffentlicht 1,813 Mio.
 - **Mehr Haushalte als Einwohner** (um mehr als 0,5): 29.322 bewohnte Zellen, vorher 58.642. Haushalte in leeren Zellen: 74.234, vorher 87.185.
+
+### Alter gegen das Einwohnerregister
+
+Grenzen vor der Messung festgelegt; Vergleich mit dem Mittel der Registertabellen 2021 und 2022.
+
+| Grenze | ohne Rauschkorrektur | mit Rauschkorrektur |
+|---|---|---|
+| Jede Altersgruppe der Stadt höchstens 1 Prozentpunkt neben dem Register | höchstens 0,84 | höchstens 0,84 |
+| Falsche Altersgruppe höchstens halb so oft wie mit dem Stadtdurchschnitt überall (10,67 %) | 2,18 % | 2,12 % |
+| Rauschkorrektur höchstens 2 % (relativ) schlechter | | 3 % besser |
+| Bezirke über 1.000 Einwohner mit mehr als 3 Punkten einzeln ansehen | 7 Fälle | 6 Fälle |
+
+Von den Einzelfällen betreffen fünf (ohne und mit Rauschkorrektur) die 25- bis 34-Jährigen in innenstadtnahen Bezirken, einer die
+35- bis 44-Jährigen (nur ohne Rauschkorrektur) und einer die über 74-Jährigen in Alt-Lehndorf (16,6 statt 13,6 %, Ursache offen).
+Die ersten beiden Gruppen hängen zusammen: Keine Gittertabelle teilt die 30- bis 39-Jährigen.
+Zusammengefasst sinkt der Fehler auf 1,55 und 1,49 %.

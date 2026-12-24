@@ -195,6 +195,9 @@ reasons and numbers: [docs/METHOD.md](docs/METHOD.md#rules-for-small-cells-and-h
   starts. Compute them again with `--from topics8 --force`, or with `--from tenure --force` if only the owners differ, or set the
   switches `fill_hidden_cells` and `shared_household_groups` (and `expected_owners`) to `false`. The message names the file, the
   setting and the way out ([docs/CONFIG.md](docs/CONFIG.md#harmonize)).
+- **Ages against a city register:** in 60 districts of Braunschweig, 2.2 % of the residents are in the wrong age group (2.1 % with
+  denoising), against 10.7 % with the age structure of the whole city. Section "Comparison of the ages with a city register" in
+  `docs/METHOD.md`.
 - **Tools:** `tools/check_municipalities.py` compares a finished 100 m file with the municipal tables of the census, and
   `tools/small_cell_constants.py` measures the constants of the new rules again
   ([docs/METHOD.md](docs/METHOD.md#9-checks-from-outside-and-constants)).
