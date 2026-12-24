@@ -205,15 +205,16 @@ the 16 stages of Figure 4.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg">
-    <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 52.9 %, published 52.9 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
+    <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 51.9 %, published 52.5 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
   </picture>
   <br><b>Figure 7.</b> Values before and after the corrections of this version.
 </p>
 
 This version corrects several errors of earlier files. For the three values in the upper part of Figure 7, a published value is
-available for comparison. The three errors in the lower part were determined separately. For buildings and dwellings, the
-publication was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to
-it. The number of children was compared with the official table of the municipalities in Lower Saxony.
+available for comparison. The owner share stays 0.6 points below it on purpose, since a published rate of 100 % also occurs in cells
+with a rented dwelling. The three errors in the lower part were determined separately. For buildings and dwellings, the publication
+was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to it. The number
+of children was compared with the official table of the municipalities in Lower Saxony.
 
 - **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
   their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
@@ -259,7 +260,7 @@ All corrections except the last one can be switched off individually ([`[harmoni
 
 ## Maps of the output
 
-The following maps are drawn from the national file `v6_midctrl`, i.e. without denoising, and contain the
+The following maps are drawn from the national file `v7_midctrl`, i.e. without denoising, and contain the
 [corrections](#corrected-values).
 
 ### Germany in cells of 100 m
@@ -340,9 +341,10 @@ A national run with all 14 additional topics took 14.7 min on average (three run
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
 15 December 2026, i.e. before the corrections of this version.
 
-The current national files `v6_midctrl` and `v6_midctrl_dn` with four additional topics were computed on 23 December 2026 on a
-virtual Linux server with 64 cores, which ran other programs at the same time. Each run took 44 min, and its largest process used
-49 GB, both without and with denoising. The two measurements are therefore not comparable.
+The current national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
+virtual Linux server with 64 cores, which ran many other programs at the same time. A complete run took 76 min without and 84 min
+with denoising, and its largest process used at most 50 GB. With fewer other programs, the former files took 44 min the day before.
+These measurements are therefore not comparable with the ones above.
 
 About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 
@@ -363,7 +365,7 @@ The files are written to `data/outputs/` and carry the version tag of the config
 
 | File | Content |
 |---|---|
-| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m (8.9 GB for `v6_midctrl`) |
+| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m (9.0 GB for `v7_midctrl`) |
 | `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km (0.4 GB) |
 | `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
 | `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
@@ -405,7 +407,7 @@ the result are written: the [consistency report](docs/DATA.md#consistency-report
 | Owners | 43.8 % of all households | 44.3 % of the occupied dwellings in residential buildings without dormitories ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)) |
 | Vacant dwellings | 4.3 % of 41.8 million dwellings | 4.3 % ([Destatis 2024](https://www.destatis.de/DE/Presse/Pressemitteilungen/Zensus2022-Pressemitteilungen/PM_zenus2022_46.html)) |
 
-The values of cleancensus originate from the national file `v6_midctrl`. Since the pipeline uses the published rates itself, the
+The values of cleancensus originate from the national file `v7_midctrl`. Since the pipeline uses the published rates itself, the
 agreement confirms the calculation, but it does not validate the values of single cells.
 
 <details>

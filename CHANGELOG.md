@@ -179,16 +179,18 @@ reasons and numbers: [docs/METHOD.md](docs/METHOD.md#rules-for-small-cells-and-h
 
 - **Cells without a published household count** (`fill_hidden_cells`): inhabited cells with up to 20 residents receive the
   households, dwellings, buildings and families that are expected for their residents. Before, they held 0 or an equal share of
-  their square, and their neighbors took the households. Cells with 3 published households hold `TODO(build)` households on average.
+  their square, and their neighbors took the households. Cells with 3 published households hold 2.95 households on average
+  (before 3.34).
 - **Residents outside private households** (`residents_outside_households`): the new column `Pers_ausserhalb_HH_100m-Gitter` at
-  100 m estimates them per cell. Germany: `TODO(build)` residents in `TODO(build)` cells.
+  100 m estimates them per cell. Germany: 1.44 million residents in 34,545 cells.
 - **Shared household groups** (`shared_household_groups`): household size, living arrangement and family type show the same
   one-person households, couples, single parents and other households in every row. Household size and living arrangement
-  decide about the one-person households together, with the mean of their shares. `TODO(build)`: result of the four consistency
-  rules at 1 km and 100 m.
+  decide about the one-person households together, with the mean of their shares. The four consistency rules hold in every row of
+  the national files.
 - **Expected owners** (`expected_owners`): every square and cell receives the owners that are expected for its kind of row. It
   needs `owner_quote_dash_as_zero` and is `false` if that switch is `false` and `expected_owners` is not set. Germany:
-  `TODO(build)` owners in cells with a dash and an owner share of `TODO(build)` %.
+  0.28 million owners in cells with a dash (before 0.23 million) and an owner share of 43.8 %. Cells with a published
+  quote hold 51.9 % owners (published 52.5 %), since a quote of 100 % also occurs in cells with a rented dwelling.
 - **Existing files:** finished output files, cached work files and prepared input files of the former fit are refused before a run
   starts. Compute them again with `--from topics8 --force`, or with `--from tenure --force` if only the owners differ, or set the
   switches `fill_hidden_cells` and `shared_household_groups` (and `expected_owners`) to `false`. The message names the file, the
@@ -330,11 +332,11 @@ reasons and numbers: [docs/METHOD.md](docs/METHOD.md#rules-for-small-cells-and-h
   stage. The old formula dropped cells with a suppressed rate and weighted by residents (56 %
   nationally instead of 44 %). The tool reads the harmonized output (`--parquet`) and no longer
   multiplies percentages by 100 when it saves a large file again. The image in the README is
-  drawn again from the national file `v6_midctrl`.
+  drawn again from the national file `v7_midctrl`.
 - **National vacancy map:** `tools/make_attribute_gallery.py --macro` now uses the dwelling
   counts of the vacancy stage and stops if the file has none. The old formula counted suppressed
   rates as 0 (3.1 % nationally instead of 4.3 %). `--parquet` selects the output file. The
-  images are drawn again from the national file `v6_midctrl`.
+  images are drawn again from the national file `v7_midctrl`.
 - **Equivalence gate:** `tools/equivalence_zgb.py` now fails when values are missing in only one
   file, when a reference column is absent or no longer numeric, when there is nothing to compare,
   and when the 100 m IDs differ by row. Before, these cases ended with PASS. The documented flag

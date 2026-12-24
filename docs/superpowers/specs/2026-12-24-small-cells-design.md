@@ -343,7 +343,30 @@ Die erste Deutschlanddatei mit allen vier Regeln hat zwei der neun Grenzen verfe
   - Angaben des Quadrats: Rund 60 % des Überschusses liegen in Quadraten mit weniger als 30 Haushalten. Deren eigene Quote ist meist 100 %, und ihre Zellen müssen ihr folgen. Der Rest entsteht,
     weil Zellen mit einem mittleren Anteil das meiste von dem aufnehmen, was einem Quadrat noch fehlt. Die Regel nennt dagegen den Durchschnitt aller Zellen. Das ist kein Fehler der Regel.
 
-  Diese Zeile verfehlt die Grenze deshalb weiter. Gegen die Messung wird die Datei besser (Zellen mit drei Haushalten: 1,31 → 1,15 Eigentümer), gegen die Regel gerechnet wächst der
+  Diese Zeile verfehlt die Grenze deshalb weiter. Gegen die Messung wird die Datei besser (Zellen mit drei Haushalten: 1,34 → 1,19 Eigentümer), gegen die Regel gerechnet wächst der
   Abstand, weil der Regelwert stärker sinkt als die Summe der Zellen.
 - **Nicht übernommen:** die Eigentümer nach den veröffentlichten statt nach den angepassten Haushalten zu rechnen. Ohne Rauschkorrektur liegt das näher an der Messung, mit
   Rauschkorrektur macht es Eigentümer in Zellen mit 100 % zu Mietern. Die Gemeindetabellen werden dadurch in keiner der beiden Dateien besser.
+
+## Abnahme mit der fertigen Datei
+
+Ganz Deutschland mit vier zusätzlichen Themen, gerechnet am 24.12.2026. Vorher sind die Dateien von `main` (`v6_midctrl`, `v6_midctrl_dn`), nachher `v7_midctrl` und `v7_midctrl_dn`.
+
+| Grenze | ohne Rauschkorrektur | mit Rauschkorrektur |
+|---|---|---|
+| 1 Prüfungen der Stufe `sanity` | kein Fehler | kein Fehler |
+| 2 Alle vier Schalter aus | alle 343 und 578 Spalten gleich (Region Braunschweig) | alle 343 und 578 Spalten gleich (Region Braunschweig) |
+| 3 Zellen ohne Haushaltszahl bis 12 Einwohner, Haushalte zur Tabelle | 98,6 bis 101,4 % | 98,9 bis 101,8 % |
+| 4 Zellen mit 3 veröffentlichten Haushalten | 3,34 → 2,95 | 3,60 → 3,19 |
+| 5 Gemeindetabellen, Mittel der falschen Klasse über acht Tabellen | 0,3867 → 0,3843 %, am schlechtesten Eigentümer mit +0,5 % | 0,3877 → 0,3847 %, am schlechtesten Eigentümer mit +0,4 % |
+| 6 Personen, die zu den Haushaltsgrößen fehlen | 6,52 → 5,02 Mio. | 4,65 → 3,10 Mio. |
+| 7 Personen außerhalb privater Haushalte | 1.436.613, Gemeinden 6,4 % | dieselbe Spalte |
+| 8 Vier Regeln des Konsistenzberichts | keine Abweichung | keine Abweichung |
+| 9 Eigentümer je Zeile der Regeltabelle | **verfehlt** (Strich, unter 30 Haushalte, keine vermietet +17,9 %, +0,22 je Zelle; nicht gelistet +10,1 %, +0,18 je Zelle), Anteil 43,8 % | **verfehlt** (Strich, unter 30 Haushalte, keine vermietet +18,0 %, +0,22 je Zelle), Anteil 43,8 % |
+
+- **Eigentümer hinter einem Strich:** In den 392.754 Strichzellen mit Haushaltszahl stehen 276.643 Eigentümer, vorher 225.979
+  (mit Rauschkorrektur 268.143). Die Quadratsummen ergeben rund 228.000. Der Überschuss ist die verfehlte Zeile zu Grenze 9, die Ursachen stehen im Abschnitt davor.
+- **Zellen mit veröffentlichter Quote:** 51,9 % Eigentümer, veröffentlicht 52,5 %. Vor der [Regel für den Strich](2026-12-23-owner-quote-dash-design.md) waren es
+  49,7 %. Der Abstand ist gewollt: Eine Quote von 100 % kommt auch in Zellen mit einem vermieteten Haushalt vor.
+- **Leere Wohnungen:** 1,813 Mio., veröffentlicht 1,813 Mio.
+- **Mehr Haushalte als Einwohner** (um mehr als 0,5): 29.322 bewohnte Zellen, vorher 58.642. Haushalte in leeren Zellen: 74.234, vorher 87.185.

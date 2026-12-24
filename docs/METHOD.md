@@ -305,7 +305,7 @@ The following numbers hold after the scaling to the squares, before the fit of t
 | Error per square, households, before the rule → with the rule | 36.6 → 20.0 | 36.0 → 17.2 |
 | Households in the filled cells, per class of residents, share of the table | 98.5 to 101.5 % | 98.2 to 101.8 % |
 | Cells with 3 published households, before the rule → with the rule (measured 2.72) | 3.34 → 2.95 | 3.60 → 3.20 |
-| Filled cells with more than twice the households of the table (largest factor) | TODO(build) | TODO(build) |
+| Filled cells with more than twice the households of the table (largest factor) | 4,867 of 548,083 (7.8) | 4,975 of 548,083 (7.8) |
 
 A square in which no cell has a published number passes its whole total to its filled cells. The households of cells that the census
 does not list at all end up there as well, so that a filled cell can hold several times the households of the table.
@@ -401,7 +401,8 @@ tables. The rule applies to the tables that are part of the run: the living arra
    remaining households. A row can have more one-person households by size than households in the living arrangement, but only in
    prepared input files whose household tables have different totals. The one-person households are then limited to the total of
    the row, so that the row adds up, and its other classes are 0. The family type takes over the limited number. The log gives the
-   number of these rows.
+   number of these rows, and the [consistency report](DATA.md#consistency-report) shows a deviation there, since the household size
+   keeps the larger number.
 5. **Family type:** the one-person households, the single parents and the others are taken from the living arrangement. Only the
    couples are divided into couples without and with children.
 
@@ -437,7 +438,7 @@ shows this (households in the wrong class in %):
 | Former fit, every table on its own | 0.288 | 0.295 | 0.249 |
 | From the household size | 0.287 | 0.298 | 0.254 |
 | From the living arrangement (only the squares computed) | 0.292 | 0.286 | 0.244 |
-| **Mean of both shares (chosen)** | TODO(build) | TODO(build) | TODO(build) |
+| **Mean of both shares (chosen)** | 0.285 | 0.288 | 0.244 |
 
 Three ways to share the groups were compared:
 
@@ -529,8 +530,8 @@ these cells, the calculation consists of three steps:
 In the published tables, 13,164 cells have at least 10 more households than dwellings. These 461,943 households beyond the rooms table
 correspond to 1.2 % of the 39.6 M households in the 100 m table. In 12,209 of these cells, the table of the dwellings by building
 type lists at least as many dwellings as households. Most of the households therefore probably live in dwellings that the rooms table
-leaves out. Dormitories are one candidate, but no table names these dwellings. In the national file `v6_midctrl`, the condition also
-holds for the harmonized counts of 12,441 cells, so that 456,149 households are added to the renters.
+leaves out. Dormitories are one candidate, but no table names these dwellings. In the national file `v7_midctrl`, the condition also
+holds for the harmonized counts of 12,264 cells, so that 452,567 households are added to the renters.
 
 It is assumed that all of these households rent, since no census table contains their tenure. Owner-occupiers among them are
 therefore missed. In the opposite direction, the rooms table can contain dwellings that the rate does not cover, and their
@@ -935,7 +936,7 @@ no shared group was found among 965 such pairs, with a mean share of −0.2 %.
 ### Check in the other federal states
 
 The procedure was selected in three areas around Braunschweig. To examine whether the effect also occurs elsewhere, the national
-files without and with denoising (`v6_midctrl` and `v6_midctrl_dn`) were compared with the published mean age:
+files without and with denoising (`v7_midctrl` and `v7_midctrl_dn`) were compared with the published mean age:
 
 | Error of the mean age (M1) | 100 m cells | Without denoising | With denoising |
 |---|---:|---:|---:|
@@ -1062,7 +1063,7 @@ The number of persons concerned is logged. Inhabited cells without a square have
 their municipality before they are divided in the same way.
 
 The share of men agrees with the official municipal table (Regionaltabelle Demografie) for Germany (49.2 %) but not for each small
-municipality. In the national file `v6_midctrl`, it deviates by 2.1 percentage points on average in municipalities with fewer than
+municipality. In the national file `v7_midctrl`, it deviates by 2.1 percentage points on average in municipalities with fewer than
 1,000 residents and by 0.2 percentage points in those with 2,000 residents or more.
 
 The boundaries of the municipalities refer to 1 January 2022, whereas the tables refer to 15 May 2022. The keys that changed in
@@ -1111,17 +1112,25 @@ that misses its limit is examined and not accepted with a shifted limit.
 
 | Check | Limit | Finished national file |
 |---|---|---|
-| Checks of the stage `sanity` | No failure | TODO(build) |
-| All four switches off | Every column equals the file of the former fit (tested on the Braunschweig region with real data) | TODO(build) |
-| Cells without a household count and up to 12 residents | In every class of residents, 95 to 105 % of the households of the table | TODO(build) |
-| Cells with 3 published households | At most 3.1 households on average, with denoising at most 3.3 | TODO(build) |
-| Comparison with the municipal tables | No table is more than 2 % (relative) worse than in the former fit, and the mean over all tables is better | TODO(build) |
-| Persons missing to the household sizes ([DATA.md](DATA.md#contradictions-between-persons-and-household-sizes)) | Fewer than in the former fit (6.52 million, with denoising 4.65 million) | TODO(build) |
-| Residents outside private households | Sum 1.40 to 1.49 million, absolute deviation of the municipalities at most 7 % | TODO(build) |
-| Consistency rules for one-person households, couples, single parents and others | No deviation at 1 km and 100 m (the report starts at 0.00001 households plus a millionth of the value) | TODO(build) |
-| Expected owners | In every row of the [table](#expected-owners), the sum of the finished cells lies at most 10 % or at most 0.1 owners per cell from the rule. The share for Germany lies between 43.6 and 44.0 % | TODO(build) |
+| Checks of the stage `sanity` | No failure | Met |
+| All four switches off | Every column equals the file of the former fit (tested on the Braunschweig region with real data) | Met in all 343 columns at 1 km and all 578 at 100 m, with and without denoising |
+| Cells without a household count and up to 12 residents | In every class of residents, 95 to 105 % of the households of the table | Met: 98.6 to 101.4 %, with denoising 98.9 to 101.8 % |
+| Cells with 3 published households | At most 3.1 households on average, with denoising at most 3.3 | Met: 2.95, with denoising 3.19 |
+| Comparison with the municipal tables | No table is more than 2 % (relative) worse than in the former fit, and the mean over all tables is better | Met: mean 0.3867 → 0.3843 %, with denoising 0.3877 → 0.3847 %. The largest loss is 0.5 % (owners), with denoising 0.4 % (owners) |
+| Persons missing to the household sizes ([DATA.md](DATA.md#contradictions-between-persons-and-household-sizes)) | Fewer than in the former fit (6.52 million, with denoising 4.65 million) | Met: 5.02 million, with denoising 3.10 million |
+| Residents outside private households | Sum 1.40 to 1.49 million, absolute deviation of the municipalities at most 7 % | Met: 1.44 million, 6.4 % |
+| Consistency rules for one-person households, couples, single parents and others | No deviation at 1 km and 100 m (the report starts at 0.00001 households plus a millionth of the value) | Met |
+| Expected owners | In every row of the [table](#expected-owners), the sum of the finished cells lies at most 10 % or at most 0.1 owners per cell from the rule. The share for Germany lies between 43.6 and 44.0 % | Missed in two rows, see below. Share for Germany 43.8 % |
 
-The former file has 43.8 % owners. Before the fit, the rule gives 43.9 % at 1 km and 43.6 % at 100 m.
+The former file has 43.8 % owners. Before the fit, the rule gives 43.8 % at 1 km and 43.5 % at 100 m.
+
+**Missed limit.** In cells with a dash, fewer than 30 households and no rented dwelling, the file holds 18 % more owners than
+the rule, i.e. 0.22 per cell (with denoising 18 %). In cells with households that the quote table does not list, it holds 10.1 %
+more (0.18 per cell, with denoising 9.6 %). The limit was not moved, and the cause was examined. The cells have to add up to the
+owners of their square. About 60 % of the surplus lies in squares with fewer than 30 households, mostly with a rate of 100 %, so
+that their cells with a dash receive owners as well. The rest arises because the cells with a medium share take up most of what
+a square still lacks. The surplus therefore comes from the numbers of the square, whereas the rule describes the average of all
+cells of a kind.
 
 ### Measuring the constants again
 

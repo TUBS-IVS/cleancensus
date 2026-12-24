@@ -309,8 +309,9 @@ The report is read by the column `guaranteed`:
 
 - **`true`:** A value of `at_least_one` above 0 or the status `error` causes a warning in the log, one per topic and level. It
   indicates a defect, unless the log also reports that the [raking](METHOD.md#raking-rake_to_margins) of this topic stopped at its
-  limit with a deviation of the same size. `TODO(build)`: name the rules that fail in the finished national files
-  (`v6_midctrl` and `v6_midctrl_dn` failed only for the heating fuel of the dwellings, `Energietraeger`, in a few squares).
+  limit with a deviation of the same size. In the finished national files (`v7_midctrl` and `v7_midctrl_dn`), this concerns five
+  classes of the heating fuel (`Energietraeger`) and one class of the floor area
+  (`Wohnflaeche`) at 1 km, each in one or two squares and by at most 3.9 dwellings.
   A `fail` with smaller deviations only is no defect, since it results from 32-bit numbers and from the fit, which meets the sums
   of the categories approximately. The rules `singles`, `couples`, `single_parents` and `multi_person_without_nuclear_family` are
   guaranteed with `shared_household_groups`: the household tables of the run then agree in these groups
@@ -408,7 +409,7 @@ below 3 and leaves out the cells concerned, i.e. 554,938 cells with 3.0 million 
   [`Pers_ausserhalb_HH_100m-Gitter`](#residents-outside-private-households-when-residents_outside_households--true) estimates these
   persons.
 - **Unmarked cell with 0 households:** The cell has no residents. The only exception are cells whose square has no published number,
-  so that the scaling sets them to 0: `TODO(build)` cells with `TODO(build)` households. If they have residents, they are part of
+  so that the scaling sets them to 0: 10 cells with 31 households. If they have residents, they are part of
   the [report on contradictions](#contradictions-between-persons-and-household-sizes), with `households_published` above 0 and
   `households` equal to 0.
 
