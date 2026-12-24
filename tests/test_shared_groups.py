@@ -391,3 +391,12 @@ def test_is_shared(tmp_path):
     assert is_shared(path, "100m") is False
     cells.drop(columns=column).to_parquet(path)
     assert is_shared(path, "100m") is None
+
+
+def test_is_shared_is_none_where_no_row_has_a_one_person_household(tmp_path):
+    path = tmp_path / "cells.parquet"
+    _, cells = _finished()
+    impute_orphans(cells, specs=ALL, two_level=True)
+    cells[[SIZE.child_cat_cols[0], LIVING.child_cat_cols[0]]] = 0.0
+    cells.to_parquet(path)
+    assert is_shared(path, "100m") is None

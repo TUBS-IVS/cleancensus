@@ -9,6 +9,7 @@ from typing import Iterable
 import numpy as np
 import pandas as pd
 
+from cleancensus.harmonization import number_matrix
 from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import HH_RAW, POP
 
@@ -22,9 +23,9 @@ NEEDED = (RESIDENTS, AVERAGE_SIZE)      # besides the published households and t
 # Constants of the rule (docs/METHOD.md, "Residents outside private households").
 MIN_RESIDENTS = 10      # with households: smaller cells have none outside
 MIN_GAP = 6             # with households: residents beyond the households' size count from this gap
-FREE_WITHOUT_HOUSEHOLDS = 15    # without households: up to this many residents there are none
-HOME_SIZE_WITHOUT_HOUSEHOLDS = 20   # without households: up to here the residents count less 8.5, above all
-HOME_SHARE_OFFSET = 8.5
+NOBODY_OUTSIDE_UP_TO = 15       # without households: up to this many residents none live outside
+ALL_OUTSIDE_ABOVE = 20          # without households: above this many residents all live outside
+IN_HOUSEHOLDS_BETWEEN = 8.5     # in between: so many of the residents live in private households, on average
 
 
 def check_columns(columns: Iterable[str], path) -> None:
@@ -37,19 +38,14 @@ def check_columns(columns: Iterable[str], path) -> None:
                              f"[harmonize] residents_outside_households = false leaves the column out")
 
 
-def _numbers(df: pd.DataFrame, column: str) -> np.ndarray:
-    return np.nan_to_num(pd.to_numeric(df[column], errors="coerce").to_numpy(dtype=np.float64, na_value=np.nan),
-                         nan=0.0, posinf=0.0, neginf=0.0)
-
-
 def residents_outside_households(df: pd.DataFrame) -> np.ndarray:
     """The column for every row of ``df`` as float32. Missing numbers count as 0."""
-    people, average = _numbers(df, RESIDENTS), np.round(_numbers(df, AVERAGE_SIZE), 2)   # published with two decimals
-    households, adjusted = _numbers(df, HH_RAW), _numbers(df, POP)
+    people, average, households, adjusted = number_matrix(df, [RESIDENTS, AVERAGE_SIZE, HH_RAW, POP]).T
+    average = np.round(average, 2)      # published with two decimals
     gap = people - np.rint(average * households)
     with_households = np.where((people >= MIN_RESIDENTS) & (average > 0) & (gap >= MIN_GAP), gap, 0.0)
-    without = np.where(people > HOME_SIZE_WITHOUT_HOUSEHOLDS, people,
-                       np.where(people > FREE_WITHOUT_HOUSEHOLDS, people - HOME_SHARE_OFFSET, 0.0))
+    without = np.where(people > ALL_OUTSIDE_ABOVE, people,
+                       np.where(people > NOBODY_OUTSIDE_UP_TO, people - IN_HOUSEHOLDS_BETWEEN, 0.0))
     value = np.minimum(np.where(households > 0, with_households, without), adjusted).astype(np.float32)
     log.info(f"{int((value > 0).sum()):,} cells with {float(value.sum(dtype=np.float64)):,.0f} residents "
              f"outside private households")

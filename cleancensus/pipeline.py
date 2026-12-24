@@ -536,7 +536,7 @@ def _first_old_table(cfg: Config, actions: dict[str, str], source: dict[str, str
 
 
 # The stages whose work files carry Geburtsland and the households into the output, and whose file each one reads.
-_BIRTH_SOURCE = {"topics8_1km": None, "topics8_100m": "topics8_1km", "aggs": "topics8_100m", "regiostar": "aggs"}
+_TOPICS8_SOURCE = {"topics8_1km": None, "topics8_100m": "topics8_1km", "aggs": "topics8_100m", "regiostar": "aggs"}
 
 
 def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
@@ -546,7 +546,7 @@ def _check_birth_fit(cfg: Config, actions: dict[str, str]) -> None:
         level = "1km" if stage == "topics8_1km" else "100m"
         return path.exists() and _birth_fit_mismatch(path, level, cfg.two_level_topics)
 
-    found = _first_old_table(cfg, actions, _BIRTH_SOURCE, is_old)
+    found = _first_old_table(cfg, actions, _TOPICS8_SOURCE, is_old)
     if found:
         stage, repeat = found
         two_level = cfg.two_level_topics
@@ -590,7 +590,7 @@ def _check_household_fit(cfg: Config, actions: dict[str, str]) -> None:
     def table(stage: str) -> tuple[Path, str]:
         return _outputs(stage, cfg)[0], "1km" if stage == "topics8_1km" else "100m"
 
-    found = _first_old_table(cfg, actions, _BIRTH_SOURCE, lambda stage: other_rules(*table(stage)))
+    found = _first_old_table(cfg, actions, _TOPICS8_SOURCE, lambda stage: other_rules(*table(stage)))
     if found:
         old, tables = table(found[0]), "cached"
         again = f"Compute them again {found[1]}"
@@ -863,8 +863,8 @@ def _check_output_fit(cfg: Config, actions: dict[str, str], force: bool = False,
                 # topics8 holds the values of these rules, too. A subset run cannot repeat it and no stage writes
                 # prepared inputs: there --from extend leads to _check_household_fit, which knows the table to replace.
                 if (cfg.mode == "national" and differ.keys() & {"fill_hidden_cells", "shared_household_groups"}
-                        and any(cfg.stages.get(s.split("_")[0]) for s in _BIRTH_SOURCE)):
-                    start, behind = "topics8", ["ages_1km", *_BIRTH_SOURCE, "extend_1km"]  # extend needs ages, too
+                        and any(cfg.stages.get(s.split("_")[0]) for s in _TOPICS8_SOURCE)):
+                    start, behind = "topics8", ["ages_1km", *_TOPICS8_SOURCE, "extend_1km"]  # extend needs ages, too
                 raise ValueError(
                     f"{path} was fitted with other settings: {both_sides(differ, wanted)}. Compute it again "
                     f"{_switch_on(behind, actions)}--from {start} --force{keep(differ, ', or keep it with')}")

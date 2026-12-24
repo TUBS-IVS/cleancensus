@@ -65,8 +65,8 @@ def test_missing_column_names_file_column_and_switch(tmp_path):
 # --- the stage ---------------------------------------------------------------------------------
 
 ROWS = {"home": (100, 2.0, 20), "hidden home": (30, np.nan, np.nan), "small": (6, 2.0, 3),
-        "hidden mid": (18, np.nan, np.nan), "gone": (50, np.nan, np.nan)}
-EXPECTED = {"home": 60, "hidden home": 30, "small": 0, "hidden mid": 9.5, "gone": 50}
+        "hidden mid": (17, np.nan, np.nan), "gone": (50, np.nan, np.nan)}
+EXPECTED = {"home": 60, "hidden home": 30, "small": 0, "hidden mid": 8.5, "gone": 50}
 SUBSET = 'mode = "subset"\nars_prefixes = ["03101"]'
 
 
@@ -78,7 +78,8 @@ def _run(tmp_path, monkeypatch, *, switch=True, fill=False, scope='mode = "natio
     cells = _cells([(*row, None) for row in ROWS.values()])
     cells.insert(0, "GITTER_ID_100m", list(ROWS))
     cells["GITTER_ID_1km"] = ["A", "A", "A", "A", "B"]
-    cells = cells.assign(is_orphan=[False, False, False, False, True], Land=3, Regierungsbezirk=1, Kreis=1)
+    cells = cells.assign(is_orphan=[False, False, False, False, True], Land=3, Regierungsbezirk=1,
+                         Kreis=[1, 1, 1, 1, 2])
     cells[child.child_row_total_col] = cells[HH_RAW].fillna(0)
     cells[child.child_cat_cols] = 0.0
     cells[child.child_cat_cols[0]] = cells[HH_RAW].fillna(0)
@@ -137,3 +138,12 @@ def test_residents_read_for_the_other_rule_too_are_not_in_the_subset_file(tmp_pa
     out, _ = _run(tmp_path, monkeypatch, fill=True, scope=SUBSET)
     assert out[ro.COLUMN].iloc[0] == 60
     assert not set(ro.NEEDED) & set(out.columns)
+
+
+@pytest.mark.parametrize("scope, cells", [('mode = "national"', 4), (SUBSET, 3)])
+def test_the_log_counts_the_cells_of_the_file(tmp_path, monkeypatch, caplog, scope, cells):
+    """The square of "gone" lies in another district: only the national file holds it."""
+    with caplog.at_level("INFO", logger="cleancensus"):
+        _run(tmp_path, monkeypatch, scope=scope)
+    assert any(m.startswith(f"{cells} cells with ") and m.endswith("residents outside private households")
+               for m in caplog.messages), caplog.messages

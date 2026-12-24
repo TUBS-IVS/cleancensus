@@ -872,13 +872,14 @@ def _household_columns(level):
 
 
 def _put_households(cfg, stage, *, fill_hidden_cells=True, shared_household_groups=True, prepared=False,
-                    residents=4.0, without=()):
+                    residents=4.0, without=(), singles=True):
     """A table as the stage leaves it with these switches. ``prepared``: the input file of extend at this level."""
     level = "1km" if stage == "topics8_1km" else "100m"
     path = _put_births(cfg, level, two_level=True, name=names.work(stage.split("_")[0], level))
     households = pd.DataFrame(dict(zip(_household_columns(level), (
         [residents, 9.0, 9.0], [None, 4.0, 5.0], [1.3 * fill_hidden_cells, 4.0, 5.0],
-        [0.2, 1.0, 1.0], [0.2, 1.0, 1.0 if shared_household_groups else 2.0]))))
+        [0.2 * singles, singles * 1.0, singles * 1.0],
+        [0.2 * singles, singles * 1.0, singles * (1.0 if shared_household_groups else 2.0)]))))
     frame = pd.read_parquet(path).assign(M_AGE_0_9_agg=1, RegioStaR2=1).join(households.drop(columns=list(without)))
     if prepared:
         path = cfg.path_1 if level == "1km" else cfg.path_100
@@ -964,6 +965,15 @@ def test_prepared_household_tables_of_the_other_rule_are_refused(tmp_path, old, 
     for stage in path:
         _put_households(cfg, stage, prepared=True, **other)
     plan(dataclasses.replace(cfg, **other))
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_household_tables_without_one_person_households_are_accepted_either_way(tmp_path, wanted):
+    """No row tells the shared groups there: neither switch is refused."""
+    cfg = _household_config(tmp_path, shared_household_groups=wanted)
+    for stage in HOUSEHOLD_STAGES:
+        _put_households(cfg, stage, singles=False)
+    plan(cfg)
 
 
 def test_a_finished_1km_file_leaves_only_the_prepared_100m_table_to_check(tmp_path):

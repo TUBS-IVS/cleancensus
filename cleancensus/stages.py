@@ -326,8 +326,6 @@ def run_stage_b(cfg) -> None:
         pd.read_parquet(cfg.resolved_path_100, columns=sorted(needed))
         .reset_index(drop=True)
     )
-    if cfg.residents_outside_households:     # all rows, from the numbers as published
-        df100_min[residents_outside.COLUMN] = residents_outside.residents_outside_households(df100_min)
     df100_min.replace([np.inf, -np.inf], np.nan, inplace=True)
     df100_min.fillna(0, inplace=True)
     for c in df100_min.columns:
@@ -372,6 +370,8 @@ def run_stage_b(cfg) -> None:
         df100_ok[filled.columns] = filled
     if fills:
         specs = hidden_cells.fill_in_place(df100_ok, "100m", specs, hidden)
+    if cfg.residents_outside_households:     # the cells of the file, from the numbers as published
+        df100_min[residents_outside.COLUMN] = residents_outside.residents_outside_households(df100_min)
     for c in read_not_written:
         del df100_min[c]        # drop would copy the frame
 
