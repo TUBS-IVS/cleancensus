@@ -183,6 +183,18 @@ the rows to the totals of the children, and repeats both until all sums agree wi
 value is 0 although its row and its column require cases, it receives a tiny starting value, since a factor cannot change a 0.
 Categories that do not occur in the parent remain 0.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/ipf-phone.svg">
+    <img src="assets/readme/ipf.svg" width="100%" alt="Animated table with three cells and three types of households. The published numbers miss the sums by up to 7.0 households. After the blend with the pattern of the square, the largest gap is 4.0. Scaling the columns and the rows in turn reduces it to 1.1, 0.5, 0.2 and 0.1, until all sums agree.">
+  </picture>
+  <br><b>Figure 2.</b> Fit of the households with and without seniors in a square whose households live in three cells.
+</p>
+
+Figure 2 shows the raking for a small square. For the sake of clarity, it starts directly from the targets `z_ik` and omits the
+damped passes. The resulting table is the same, since the passes lead to the targets except for factors of whole rows and columns,
+which the raking determines anyway.
+
 Since the rows are scaled last, the totals of the children are met exactly except for rounding, whereas the sums of the categories
 are met approximately. If the raking stops at its limit, a warning in the log names the number of parents and the largest
 remaining deviation. A run stops if a row misses its total by more than 0.02 %. It also stops if the totals of the children and the
@@ -359,7 +371,7 @@ Subsequently, the prediction is combined with the published count, and the more 
 
 ### Noise model
 
-A published count is the true count plus a random shift, and the numbers 1 and 2 are never published (Figure 2). The model
+A published count is the true count plus a random shift, and the numbers 1 and 2 are never published (Figure 3). The model
 distinguishes three cases:
 
 - **True count of 0:** It is published as 0.
@@ -378,7 +390,7 @@ where the addend of 1/12 results from the rounding to whole numbers:
     <source media="(max-width: 600px)" srcset="assets/readme/noise-phone.svg">
     <img src="assets/readme/noise.svg" width="100%" alt="Chart of the published number for each true number from 0 to 8 under the noise model. A true 0 is always published as 0. A true 1 is published as 0 in 67 % and as 3 in 33 % of the cases, a true 2 the other way round. Larger numbers are shifted by up to four, and 1 and 2 are never published.">
   </picture>
-  <br><b>Figure 2.</b> Published numbers for each true number of a cell under the noise model.
+  <br><b>Figure 3.</b> Published numbers for each true number of a cell under the noise model.
 </p>
 
 From a true count of `3 + noise_max_shift` on, i.e. from 7 on by default, no shift leads to 1 or 2. The shift is then a normally

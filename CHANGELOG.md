@@ -214,7 +214,8 @@ switches of the next sections restore the former fit of their own tables, not a 
   input files and all configurations that are part of the repository.
 - **Figures:** the README and the method contain animated figures. `python -m tools.readme_figures draw` draws them from small
   tables of the census data and from the constants of the code ([tools/readme_figures](tools/readme_figures/README.md)). They replace
-  the former flow chart of the stages.
+  the former flow chart of the stages. Among others, they show the sums of the cells before and after the harmonization and the
+  single steps of the fit.
 - **Method:** [docs/METHOD.md](docs/METHOD.md) now contains all equations, the weights of all tables and the fit of the
   single ages. Three statements are corrected. The exponent of 0.90 applies to seven topics instead of four. The raking ends at a
   deviation of 1e-12 instead of 1e-11 or after 1,000 iterations. A run stops if the total of a cell is missed by more than

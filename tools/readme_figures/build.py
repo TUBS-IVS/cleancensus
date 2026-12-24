@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from tools.readme_figures import charts, svgkit as kit
+from tools.readme_figures import charts, fit, svgkit as kit
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
@@ -19,21 +19,24 @@ def load(name: str):
     path = TABLES / name
     if name.endswith(".csv"):
         with open(path, encoding="utf-8", newline="") as f:
-            return [tuple(map(int, row)) for row in list(csv.reader(f))[1:]]
+            return [tuple(map(json.loads, row)) for row in list(csv.reader(f))[1:]]
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 def figures() -> dict[str, Figure]:
     squares, topics, grid = load("squares.csv"), load("topics.json"), load("grid.json")
     example, entries = load("example.json"), load("corrections.json")
+    region, small = load("diagonal.csv"), load("ipf.json")
     return {
         "hero": lambda width: hero(squares, width),
         "numbers": lambda width: numbers(grid, topics, width),
         "visible": lambda width: charts.visible(topics, width),
         "square": lambda width: charts.square(example, width),
+        "diagonal": lambda width: fit.diagonal(region, width),
         "pipeline": pipeline,
         "corrections": lambda width: charts.corrections(entries, width),
         "trust": charts.trust,
+        "ipf": lambda width: fit.ipf(small, width),
         "noise": charts.noise,
     }
 

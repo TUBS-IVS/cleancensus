@@ -24,18 +24,22 @@ weights of the pipeline change, which `tests/test_readme_figures.py` checks. The
 | `numbers` | Cells that at least one of the 160 tables of z22data lists | `tables/grid.json` |
 | `visible` | Sum of all categories of a table over Germany, 100 m relative to 10 km | `tables/topics.json` |
 | `square` | Buildings with 3 to 6 dwellings in the square kilometer of Braunschweig with the most residents | `tables/example.json` |
+| `diagonal` | Dwellings with 120 to 129 m² in every square kilometer of 25 squares of 10 km around Braunschweig: number of the square and sum of its cells | `tables/diagonal.csv` |
+| `ipf` | Households with and without seniors in a square kilometer whose households live in three cells: published numbers and the sums to be met | `tables/ipf.json` |
 | `corrections` | Values before and after the corrections, copied from the design notes named in the table | `tables/corrections.json` |
 | `pipeline` | Stages and dependencies | `REGISTRY` in `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell | `TrustBlend` in `cleancensus/harmonization.py` |
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
 | `card-*` | Symbols without data | – |
 
-All numbers of the figures are listed in [`facts.json`](../../docs/assets/readme/facts.json). The harmonized cells of the example
-square are computed with the functions of the pipeline for the surrounding square of 10 km. The pipeline also fits each square
-on its own, so that the example corresponds to a national run.
+All numbers of the figures are listed in [`facts.json`](../../docs/assets/readme/facts.json). The harmonized numbers of `square`,
+`diagonal` and `ipf` are computed with the functions of the pipeline for the surrounding squares of 10 km. The pipeline also fits
+each square on its own, so that the examples correspond to a national run. The steps of `ipf` between the published numbers and the
+result are computed while drawing, and a test compares the last one with the result of the pipeline.
 
 In the title figure, the height of a column grows with the square root of its dwellings, so that rural squares remain visible
-next to Berlin. The two colors divide each column in proportion to the numbers.
+next to Berlin. The two colors divide each column in proportion to the numbers. The axes of `diagonal` also grow with the square
+root.
 For the two tables with subgroups, country of birth and groups of citizenships, `visible` only counts Germany and abroad, because
 the subgroups would count the same persons again.
 
