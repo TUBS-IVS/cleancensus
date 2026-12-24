@@ -270,10 +270,11 @@ def measure_totals(cells: pd.DataFrame, squares: pd.DataFrame,
                    universes: Mapping[str, str] = UNIVERSES) -> dict:
     """What a hidden cell holds per published-residents class, for every universe.
 
-    Returns values and standard errors (class x universe), the cells per class and the number of squares.
+    Returns values and standard errors (class x universe), the cells per class and the number of squares, and for
+    the first universe (the households) the true minus the published number of the cells that show one.
     """
     values, errors = {}, {}
-    cells_per_class, n_squares = None, 0
+    cells_per_class, published, n_squares = None, None, 0
     for name, column in universes.items():
         fit = fit_hidden_cells(
             cells, squares, lambda part, c=column, n=name: universe_groups(part, c, n in HOUSEHOLD_BASED),
@@ -282,8 +283,11 @@ def measure_totals(cells: pd.DataFrame, squares: pd.DataFrame,
         values[name], errors[name] = fit.coef.loc[rows, column], fit.se.loc[rows, column]
         if cells_per_class is None:
             cells_per_class, n_squares = fit.cells[rows], fit.squares
+            shown = [f"published {label(low, high)}" for low, high in PUBLISHED_CLASSES]
+            published = pd.DataFrame({"true minus published": fit.coef.loc[shown, column],
+                                      "se": fit.se.loc[shown, column], "cells": fit.cells[shown]})
     return {"values": pd.DataFrame(values), "se": pd.DataFrame(errors), "cells": cells_per_class,
-            "squares": n_squares}
+            "squares": n_squares, "published": published}
 
 
 # ----------------------------------------------------------------------------------------- sizes, profiles
@@ -611,6 +615,8 @@ def format_report(result: dict) -> str:
     table = totals["values"].round(3).join(totals["se"].add_suffix(" se").round(3))
     table["cells"] = totals["cells"].astype(int)
     lines += [f"Content of a hidden cell by published residents, {totals['squares']:,} squares", table.to_string(), ""]
+    lines += ["Households of a cell that shows a number, true minus published",
+              totals["published"].astype({"cells": int}).round(3).to_string(), ""]
     if result["sizes"]:
         lines.append("Household sizes of a hidden cell (1, 2, 3, 4, 5, 6 and more persons): measured | shifted")
         for name, item in result["sizes"].items():

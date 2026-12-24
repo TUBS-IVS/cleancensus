@@ -47,7 +47,8 @@ the 1 km squares already add up to their totals after their own fit. Step 4 is l
 ### Rules for small cells and homes
 
 Four rules for small cells and homes were added after the paper. Each has a switch in [`[harmonize]`](CONFIG.md#harmonize) that is
-`true` by default. With all four switched off, the columns of the former fit result bit by bit.
+`true` by default. With all four switched off, the columns of the former fit result bit by bit. With denoising, this also requires
+`calibrated_households = false` ([household total](#household-total)).
 
 | Rule | Switch | Section |
 |---|---|---|
@@ -302,6 +303,7 @@ The values were chosen against two alternatives:
 
 A correction of the visible small numbers (a published 3 stands for 2.72 households on average) was tested as well. Filling lowers
 the error per square of the households from 36.6 to 20.0, and the correction on top of it only to 19.2. It is therefore left out.
+Only the denoising uses this value ([household total](#household-total)).
 The measurement of the error and of the constants is described in [section 9](#measuring-the-constants-again).
 
 The following numbers hold after the scaling to the squares, before the fit of the classes:
@@ -313,6 +315,8 @@ The following numbers hold after the scaling to the squares, before the fit of t
 | Cells with 3 published households, before the rule → with the rule (measured 2.72) | 3.34 → 2.95 | 3.60 → 3.20 |
 | Filled cells with more than twice the households of the table (largest factor) | 4,867 of 548,083 (7.8) | 4,975 of 548,083 (7.8) |
 
+The numbers with denoising date from the time before the rule for the [household total](#household-total).
+
 A square in which no cell has a published number passes its whole total to its filled cells. The households of cells that the census
 does not list at all end up there as well, so that a filled cell can hold several times the households of the table.
 
@@ -323,8 +327,7 @@ The rule leaves several points open. Cells with households but without residents
 without any number (27,422, on average 0.94 households) stay as they are. The same holds for classes that are missing in small
 cells although the total is published, which the mix of the square still fills, and for the building tables of cells with a
 household count but without a building count, except for the buildings by type. The ages and household forms of persons in homes
-are not estimated. The denoising is unchanged. It raises cells with 3 published households to 3.25 on average, whereas 2.72 are
-measured.
+are not estimated.
 
 ### Iteration
 
@@ -801,6 +804,8 @@ The regressions are learned from the cells of randomly selected 1 km squares, by
 square receives one random number in the order of the sorted identifiers. The selection therefore depends neither on the order of the
 rows nor on cells that are excluded from learning.
 
+The number of households deviates from this step and from step 5 ([household total](#household-total)).
+
 #### Step 4: Error of the prediction
 
 The error variance of a prediction is `v = r · x`. The factor `r` is measured on the learning cells of each size class and target:
@@ -882,6 +887,100 @@ larger counts rapidly become rarer, this alone would resemble a shared group.
 
 The barred fields depend on the learning cells. They are stored in the model (`excluded`) and in the report (`excluded_pairs`).
 
+### Household total
+
+With `calibrated_households` (default), the number of households follows a rule of its own. It deviates in three points from the
+other targets, which do not change:
+
+| Point | Other targets | Number of households |
+|---|---|---|
+| Learning ([step 3](#step-3-regressions)) | A published 3 counts as 3 | A published 3 counts as 2.72 |
+| Smallest error variance of the prediction ([step 5](#step-5-combination-with-the-published-count)) | 0.05 + 0.1 · `ŷ` | 0.05 + 0.45 · `ŷ` |
+| Probabilities of the noise model ([step 5](#step-5-combination-with-the-published-count)) | For published counts below 9 | Only for a published 3. From 4 on, the weighted mean applies |
+
+**Reason.** Step 4 measures the error of the prediction by comparing it with the published number of the cell. This requires that no
+input knows this number. In small cells, two kinds of inputs do:
+
+- **Missing averages.** The census hides the averages of a cell together with its number of households. In cells with fewer than 30
+  residents, the floor area per resident is missing in 0.10 % of the cells with a published number and in 99.95 % of the others.
+  The mark for the missing value therefore tells the regression that the number is at least 3. This is the larger part of the
+  cause.
+- **Linked tables.** In a small cell, several tables often count the same households and carry the same altered number. In cells with
+  5 to 9 residents, the number of married couples equals the number of households in 60 % of the cells that show both. The test for
+  [shared groups](#shared-groups) starts at 30 residents and does not detect these cases. Without these tables alone, the marks
+  still raise the cells with a 3. Without both kinds of inputs, the surplus of these cells almost disappears (see **Alternatives**).
+
+The prediction therefore resembles the published number more than the true one, and its measured error is too small. It received too
+much weight and raised a published 3, which is too high on average already. As the cells of a square add up to its number, the
+larger cells lost these households.
+
+**Constants.** The squares show how many households stand behind a published number on average
+([section 9](#measuring-the-constants-again), standard errors of 0.007 to 0.011):
+
+| Published households | 3 | 4 | 5–6 | 7–9 | 10–14 | 15–29 | 30 and more |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| True minus published number | −0.28 | +0.05 | +0.01 | −0.14 | −0.05 | −0.01 | +0.03 |
+
+A published 3 stands for clearly fewer households, since 1 and 2 are published as 3 as well. The deviation at 7 to 9 is half as
+large, and the finished cells meet it without a correction (see **Effect**). For a published 4 or 5, the probabilities of the noise
+model yield too many households. From 6 on, they make hardly any difference. The constants hold for the census of 2022 and the default
+noise (`noise_sd`, `noise_max_shift`).
+
+The factor 0.45 has the smallest error on 8,983 squares from which the regressions were learned, and on 37,343 other squares as
+well. With 0.4 or 0.5, the error is larger by less than 0.1 %. The error is the mean squared difference between the square and the
+sum of its cells after the mean deviation of each class of cells has been subtracted. It was measured on squares with 10 to 200
+households, with the weights of the regression in section 9. Other forms of the smallest error variance, for example `σ²` or
+1 + 0.3 · `ŷ`, change it by less than 1.5 % in either direction and leave more households in cells with 4 and 5.
+
+**Effect.** The following deviations from the expected number, i.e. the published number plus the value above, hold for the finished
+files of the region around Braunschweig (96,485 cells):
+
+| Published households | 3 | 4 | 5–6 | 7–9 | 10–14 | 15–29 | 30 and more |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Without denoising | +0.25 | −0.07 | −0.05 | +0.06 | −0.03 | −0.05 | −0.08 |
+| With denoising, without the rule | +0.56 | +0.16 | +0.01 | −0.10 | −0.23 | −0.23 | −0.18 |
+| **With denoising and the rule** | +0.25 | +0.05 | −0.03 | +0.01 | −0.08 | −0.08 | −0.08 |
+
+Without the rule, 8,984 of the 1,014,007 households of the region are in a class of cells where they do not belong (half the sum of
+the absolute deviations). With the rule, it is 3,505, about as many as without denoising (3,652). The ages do not change, and M2 of
+the region changes by less than 0.01 percentage points.
+
+**Alternatives.** They were compared on 1,447,708 cells: all squares used for learning, 40 % of the others and the area around
+Braunschweig. The *surplus* is the mean deviation from the expected number in cells with 3, 4 and 5 published households. The *error
+per cell* is the root of the mean squared deviation from the true number of households in cells with 3 to 19 published households.
+It follows from a regression of the squared differences between the squares and their cells on the number of cells per class. The
+factor 0.45 was not adjusted to the other approaches.
+
+| Approach | Error per cell | Surplus | Assessment |
+|---|---:|---:|---|
+| Without denoising | 1.33 | 0.26 / −0.06 / −0.01 | For comparison |
+| **The three points above (chosen)** | 1.08 | 0.21 / 0.05 / 0.03 | Among the smallest errors, and small cells are close to the expected number |
+| None of them (`calibrated_households = false`) | 1.14 | 0.53 / 0.17 / 0.11 | Raises the small cells |
+| A published 3 counts as 3 | 1.09 | 0.29 / 0.08 / 0.04 | One point less, but a larger surplus in cells with a 3 |
+| Noise model for all counts below 9 | 1.08 | 0.20 / 0.14 / 0.11 | One point less, but a larger surplus in cells with 4 and 5 |
+| No marks for missing averages, without the three points | 1.24 | 0.21 / 0.14 / 0.15 | Also removes real information: a missing average points to few households |
+| No marks for missing averages, with the three points | 1.13 | 0.00 / −0.02 / 0.05 | Meets the expected numbers best, but has a larger error, and cells without a published number receive 0.05 to 0.07 households more |
+| No tables of households, families, buildings and dwellings as inputs below 30 residents, without the three points | 1.13 | 0.60 / 0.22 / 0.10 | The marks still raise the cells with a 3 |
+| Neither the marks nor these tables, without the three points | 1.18 | 0.05 / 0.16 / 0.11 | Shows the cause, but has a larger error than the three points |
+
+**Limits.**
+
+- **Cells with 5.** In the comparison of the alternatives, they are slightly further from the expected number than without denoising.
+  In the finished files (**Effect**), they are closer to it.
+- **Cells without a published number.** Since the cells of a square add up to its number, the households that the cells with a 3 give
+  up pass to all other cells, also to these. In the region, they hold 0.02 to 0.05 households more than without the rule, i.e. 100.6
+  to 104.3 % of [their table](#inhabited-cells-without-published-households). The rule was meant to add at most 0.02. The limit for
+  [finished files](#acceptance-of-a-finished-file) is met, but only just.
+- **Persons and household sizes.** The prediction follows from the residents of the cell. Since it receives less weight, the
+  households agree less closely with the residents. In the region, the persons
+  [missing to the household sizes](DATA.md#contradictions-between-persons-and-household-sizes) rise from 91,436 to 102,023. Without
+  denoising, they are 142,314.
+- **Weight in larger cells.** The prediction also uses the number of the square ([step 1](#step-1-expected-count)). It therefore looks
+  more accurate on the squares than it is for a single cell, and the squares show only roughly how much weight it deserves in cells
+  with 8 and more households.
+- **Other targets.** The household sizes and the ages keep the steps above, although the same inputs can make their measured error
+  too small as well.
+
 ### Use in the fits
 
 The stage `ages_100m` fits the single ages to the estimated age classes, and `topics8_100m` fits the household sizes to the estimated
@@ -960,7 +1059,7 @@ in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household
   added up instead, dense squares would contain considerably more noise.
 - **Undetected shared groups.** A field that counts the same group without being detected remains an input. The estimate then stays
   closer to the published count, and the measured error of the household targets is somewhat too small, whereas M1 is not affected.
-  The test does not detect
+  Only the number of households has a [rule](#household-total) for this. The test does not detect
   - groups that are only shared in cells with fewer than 30 residents or at counts below 8,
   - pairs with fewer than 300 cells, a share below 5 % or a share below three standard errors (for example, the dwellings in
     buildings with 13 or more dwellings and all households are the same group in about 3 % of the cells), and
@@ -1146,12 +1245,17 @@ that misses its limit is examined and not accepted with a shifted limit.
 | Checks of the stage `sanity` | No failure | Met |
 | All four switches off | Every column equals the file of the former fit (tested on the Braunschweig region with real data) | Met in all 343 columns at 1 km and all 578 at 100 m, with and without denoising |
 | Cells without a household count and up to 12 residents | In every class of residents, 95 to 105 % of the households of the table | Met: 98.6 to 101.4 %, with denoising 98.9 to 101.8 % |
-| Cells with 3 published households | At most 3.1 households on average, with denoising at most 3.3 | Met: 2.95, with denoising 3.19 |
+| Cells with 3 published households | At most 3.1 households on average. With denoising at most 3.3 before the rule for the [household total](#household-total), and at most 3.1 since then | Met: 2.95, with denoising 3.19 (before this rule) |
 | Comparison with the municipal tables | No table is more than 2 % (relative) worse than in the former fit, and the mean over all tables is better | Met: mean 0.3867 → 0.3843 %, with denoising 0.3877 → 0.3847 %. The largest loss is 0.5 % (owners), with denoising 0.4 % (owners) |
 | Persons missing to the household sizes ([DATA.md](DATA.md#contradictions-between-persons-and-household-sizes)) | Fewer than in the former fit (6.52 million, with denoising 4.65 million) | Met: 5.02 million, with denoising 3.10 million |
 | Residents outside private households | Sum 1.40 to 1.49 million, absolute deviation of the municipalities at most 7 % | Met: 1.44 million, 6.4 % |
 | Consistency rules for one-person households, couples, single parents and others | No deviation at 1 km and 100 m (the report starts at 0.00001 households plus a millionth of the value) | Met |
 | Expected owners | In every row of the [table](#expected-owners), the sum of the finished cells lies at most 10 % or at most 0.1 owners per cell from the rule. The share for Germany lies between 43.6 and 44.0 % | Missed in two rows, see below. Share for Germany 43.8 % |
+
+All values with denoising in this section belong to the file `v7_midctrl_dn`, which was made before the rule for the
+[household total](#household-total). No national file with this rule has been measured yet. In the region around Braunschweig, the cells
+with 3 published households hold 2.96 households on average with the rule, and the cells without a household count
+[stay within their limit](#household-total).
 
 The former file has 43.8 % owners. Before the fit, the rule gives 43.8 % at 1 km and 43.5 % at 100 m.
 
@@ -1192,3 +1296,6 @@ children, the buildings of another type in hidden cells, the profile of the buil
 totals, the sizes and the profiles have to agree with the tables of this page to the last digit. The supplements of the owners are
 rounded: the tool prints the fitted value with its error next to the constant of the rule. The module `cleancensus/hidden_cells.py`
 holds the totals, sizes and profiles, and `cleancensus/expected_owners.py` the constants of the owners.
+
+For the [household total](#household-total) of the denoising, the tool measures how many households stand behind a published number.
+The factor 0.45 of this rule is not measured by the tool.

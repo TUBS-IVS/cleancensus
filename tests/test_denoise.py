@@ -292,9 +292,10 @@ def _synthetic_cells(seed=0, n=6000):
     return {"features": features, "own": own, "truth": truth, "learn": rng.random(n) < 0.8}
 
 
-def _fit(cells, units=UNITS, min_class_cells=300, **changed):
+def _fit(cells, units=UNITS, min_class_cells=300, calibrated_households=False, **changed):
     c = {**cells, **changed}
-    return fit(c["features"], c["own"], c["learn"], units, Noise(), min_class_cells=min_class_cells)
+    return fit(c["features"], c["own"], c["learn"], units, Noise(), min_class_cells=min_class_cells,
+               calibrated_households=calibrated_households)
 
 
 @pytest.fixture(scope="module")
@@ -515,6 +516,23 @@ def test_coefficients_and_error_ratio_match_the_written_out_formula(cells, fitte
             got, variance = predict(model, f)
             np.testing.assert_allclose(got[rows, j], value, rtol=1e-8, atol=1e-8)
             np.testing.assert_allclose(variance[rows, j], model.error_ratio[b, j] * e)
+
+
+def test_a_published_3_is_learned_as_the_households_behind_it(cells, fitted):
+    plain, f = fitted
+    names = f.names[:2] + (HOUSEHOLDS.base,) + f.names[3:]  # the second target, count_2, as household total
+    model = _fit(cells, features=replace(f, names=names), calibrated_households=True)
+    assert model.calibrated_households and not plain.calibrated_households
+    z, own = f.z.astype(float), cells["own"][:, 2]
+    assert ((own == 3) & cells["learn"]).sum() > 300
+    y = (np.where(own == 3, 2.72, own) - f.expected[:, 2]) / f.scale[:, 2]
+    others = np.delete(np.arange(z.shape[1]), 2)
+    for b in (0, 4, 10):
+        rows = np.flatnonzero(cells["learn"] & (size_class(f.pop) == b))
+        a = np.vstack([z[np.ix_(rows, others)], np.sqrt(20 + 0.002 * len(rows)) * np.eye(len(others))])
+        beta = np.linalg.lstsq(a, np.r_[y[rows], np.zeros(len(others))], rcond=None)[0]
+        np.testing.assert_allclose(model.coefficients[b, 1, others], beta, atol=1e-6)  # z is float32
+    np.testing.assert_array_equal(model.coefficients[:, [0, 2]], plain.coefficients[:, [0, 2]])
 
 
 def test_only_learning_cells_enter_the_model(cells, fitted):
@@ -789,6 +807,28 @@ def test_combine_matches_the_written_out_formula():
     np.testing.assert_allclose(combine(prediction, variance, published, noise), expected, rtol=1e-12)
 
 
+def test_smallest_error_counts_where_the_measured_one_is_smaller():
+    prediction, published = np.array([6.0, 30.0, 6.0]), np.array([3.0, 25.0, 3.0])
+    out = combine(prediction, np.array([0.0, 0.0, 9.0]), published, Noise(), smallest_error=0.45)
+    same = combine(prediction, np.array([2.75, 13.55, 9.0]), published, Noise(), smallest_error=0)
+    np.testing.assert_allclose(out, same, rtol=1e-12)
+
+
+def test_household_total_is_combined_by_its_own_rule(census, monkeypatch):
+    _, cells, parents, _ = census
+    seen = []
+    monkeypatch.setattr(denoise, "predict", lambda *a: seen.append(predict(*a)) or seen[-1])
+    out = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).values[HOUSEHOLD_COLUMN]
+    ((prediction, variance),), noise, true = seen, Noise(), np.arange(25)
+    y, published = prediction[:, -1], cells[HOUSEHOLD_COLUMN].fillna(0).to_numpy()
+    v = np.maximum(variance[:, -1], 0.05 + 0.45 * y)
+    mean = (y / v + published / noise.variance) / (1 / v + 1 / noise.variance)
+    weight = published_given_true(noise)[3] * np.exp(-(true - y[:, None]) ** 2 / (2 * v[:, None]))
+    expected = np.where(published == 3, weight @ true / weight.sum(axis=1), np.where(published > 3, mean, 0))
+    assert min((published == few).sum() for few in (0, 3, 4, 5)) > 20
+    np.testing.assert_allclose(out, expected, rtol=1e-9)
+
+
 def test_combine_is_finite_far_from_the_published_value():
     prediction = np.array([[5000.0, 5000.0, 0.0, 0.0]])
     out = combine(prediction, np.zeros((1, 4)), np.array([[0.0, 8.0, 8.0, 5000.0]]), Noise())
@@ -847,6 +887,21 @@ def test_denoising_moves_towards_the_truth(census):
     for cols in (SIZE_COLUMNS, TEN_YEAR_COLUMNS):
         raw = rmse(cells[cols].fillna(0), truth[cols]); new = rmse(out[cols], truth[cols])
         assert new < 0.9 * raw
+
+
+def test_small_household_totals_do_not_move_away_from_the_truth():
+    """The averages of a small cell are hidden together with its households, so that the inputs know which cells
+    show a number. The prediction then looks more accurate than it is, and a 3, which is too high on average, was
+    raised further."""
+    truth, cells, parents = make_census(5, cells_per_square=20, small=1.0)
+    published, true = cells[HOUSEHOLD_COLUMN], truth[HOUSEHOLD_COLUMN]
+    cells.loc[published.isna(), [column(b, "100m") for b in AVERAGE_FIELDS]] = np.nan
+    out = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).values[HOUSEHOLD_COLUMN]
+    for count in (3, 4, 5):
+        q = published == count
+        assert q.sum() > 500
+        assert abs(out[q].mean() - true[q].mean()) <= abs(count - true[q].mean()), count
+        assert rmse(out[q], true[q]) < 0.9 * rmse(published[q], true[q]), count
 
 
 def test_result_has_the_rows_and_columns_of_the_cells():
@@ -982,6 +1037,27 @@ def test_loaded_model_gives_the_same_values(census, tmp_path):
     pd.testing.assert_frame_equal(again.values, result.values)
     assert again.report["cells"]["learned"] == 0
     assert again.report["hidden_values"] == result.report["hidden_values"]
+
+
+def test_switch_changes_only_the_household_total(census):
+    _, cells, parents, on = census
+    off = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4, calibrated_households=False)
+    others = [c for c in on.values if c != HOUSEHOLD_COLUMN]
+    pd.testing.assert_frame_equal(off.values[others], on.values[others], check_exact=True)
+    assert (off.values[HOUSEHOLD_COLUMN] != on.values[HOUSEHOLD_COLUMN]).mean() > 0.5
+
+
+def test_model_learned_with_the_other_switch_is_rejected(census, tmp_path):
+    _, cells, parents, result = census
+    result.model.save(tmp_path / "new.npz")
+    with np.load(tmp_path / "new.npz") as data:  # a file from before the switch does not have the entry
+        np.savez(tmp_path / "old.npz", **{k: data[k] for k in data if k != "calibrated_households"})
+    assert LinearModel.load(tmp_path / "new.npz").calibrated_households is True
+    assert LinearModel.load(tmp_path / "old.npz").calibrated_households is False
+    for name, switch in (("new.npz", False), ("old.npz", True)):
+        with pytest.raises(ValueError, match=f"calibrated_households = {not switch}, not {switch}"):
+            denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4,
+                          model=LinearModel.load(tmp_path / name), calibrated_households=switch)
 
 
 def test_model_with_another_noise_is_rejected(census):

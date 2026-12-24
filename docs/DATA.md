@@ -340,7 +340,8 @@ At the end of a run, `run_manifest_<version_tag>.json` is written if `write_mani
 `config_resolved` contains `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, the ten switches of
 [`[harmonize]`](CONFIG.md#harmonize), `consistency_report`, `mode`, `ars_prefixes`, `sanity` and `stages`. With `[denoise] enabled`,
 the block `denoise` is added. It contains the values with which the output was computed (`noise_sd`, `noise_max_shift`, `learn_share`,
-`seed`, `model_path`) and is read from `denoise_report_<version_tag>.json`, or from `09_denoise_report.json` if this file is missing.
+`seed`, `model_path`, `calibrated_households`) and is read from `denoise_report_<version_tag>.json`, or from `09_denoise_report.json`
+if this file is missing.
 If the configuration contains other values, which is possible with `--from sanity`, they are added as `config_values_not_used`. If the
 report is missing or contains no parameters, the block consists of `parameters_unknown` with the reason and of `config_values`.
 

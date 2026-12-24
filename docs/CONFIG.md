@@ -202,7 +202,8 @@ results are identical to those of a run without this section. The stage `denoise
 | `noise_max_shift` | `4` | Largest shift in either direction, at least 3 |
 | `learn_share` | `0.09` | Share of the 1 km squares whose cells are used for learning, above 0 and at most 1 |
 | `seed` | `4` | Seed for the selection of these squares. The same inputs and the same seed give the same result for any number of processes |
-| `model_path` | – | Model of an earlier run (`denoise_model_<version_tag>.npz`), which is then used without learning, also under the tag of the new run. Its noise variance has to agree with `noise_sd` |
+| `model_path` | – | Model of an earlier run (`denoise_model_<version_tag>.npz`), which is then used without learning, also under the tag of the new run. Its noise variance and its `calibrated_households` have to agree with this section |
+| `calibrated_households` | `true` | The number of households follows a [rule of its own](METHOD.md#household-total), which prevents the denoising from moving households into small cells. With `false`, the columns of the former denoising result bit by bit |
 
 The limits of the noise values result from the fact that 1 and 2 are never published. Outside these limits, the shifts of small
 counts could not have a mean of 0, and the configuration is refused.

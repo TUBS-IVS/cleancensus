@@ -162,16 +162,16 @@ def _building_groups(names, kind, period, building, dwellings):
     return buildings
 
 
-def make_census(seed, n_squares=300, cells_per_square=12):
+def make_census(seed, n_squares=300, cells_per_square=12, small=0.25):
     """True counts, published 100 m cells and published km squares.
 
     ``truth`` has the row order and the count columns of ``cells`` and the bool
     column ``none_10_to_17``: nobody in the cell is 10 to 17 years old, and the
     number of children under 10 is published.
 
-    About three quarters of the cells have some 45 to 110 inhabitants, so that a
-    few size classes hold enough learning cells for a regression.  The others
-    are small; many of them have no published households.
+    Most cells have some 45 to 110 inhabitants, so that a few size classes hold
+    enough learning cells for a regression.  The share ``small`` of the cells
+    has 1 to 8 households; many of them have no published households.
     """
     rng = np.random.default_rng(seed)
     n = n_squares * cells_per_square
@@ -187,7 +187,7 @@ def make_census(seed, n_squares=300, cells_per_square=12):
     mix = rng.gamma(40 * share, size=(n_squares, len(share)))[square] / 40
     mix = rng.gamma(12 * mix + 1e-3)
     mix /= mix.sum(axis=1, keepdims=True)
-    number = np.where(rng.random(n) < 0.25, rng.integers(1, 9, n), rng.integers(24, 45, n))
+    number = np.where(rng.random(n) < small, rng.integers(1, 9, n), rng.integers(24, 45, n))
     cell = np.repeat(np.arange(n), number)
     kind = (rng.random(len(cell))[:, None] > np.cumsum(mix, axis=1)[cell]).sum(axis=1)
     kind = np.minimum(kind, len(_TYPES) - 1)

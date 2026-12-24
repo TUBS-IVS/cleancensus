@@ -17,6 +17,8 @@ class DenoiseConfig:
     learn_share: float = 0.09
     seed: int = 4
     model_path: Path | None = None
+    # Household total: its prediction gets a larger error, and small numbers count as measured on the km squares.
+    calibrated_households: bool = True
 
     def parameters(self) -> dict:
         """The values set in the config (JSON types).  They describe the files in work_dir only
@@ -27,6 +29,7 @@ class DenoiseConfig:
             "learn_share": self.learn_share,
             "seed": self.seed,
             "model_path": str(self.model_path) if self.model_path is not None else None,
+            "calibrated_households": self.calibrated_households,
         }
 
 
@@ -245,7 +248,7 @@ SWITCHES = ("derived_tenure", "derived_vacancy", "two_level_topics", "full_weigh
             "building_types_from_dwellings", "owner_quote_dash_as_zero", "vacancy_gaps_from_households",
             "fine_age_groups", "fill_hidden_cells", "residents_outside_households",
             "shared_household_groups", "expected_owners", "write_manifest", "consistency_report", "enabled",
-            *PRODUCER_STAGES)
+            "calibrated_households", *PRODUCER_STAGES)
 
 
 def _check_keys(raw: dict) -> None:
@@ -288,7 +291,7 @@ def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
                      stages: dict) -> DenoiseConfig:
     convert = {
         "enabled": bool, "noise_sd": float, "noise_max_shift": int, "learn_share": float,
-        "seed": int, "model_path": lambda p: (repo_root / p).resolve(),
+        "seed": int, "model_path": lambda p: (repo_root / p).resolve(), "calibrated_households": bool,
     }
     d = DenoiseConfig(**{key: convert[key](value) for key, value in denoise.items()})
     if d.noise_sd <= 0:

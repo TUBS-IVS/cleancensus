@@ -100,6 +100,15 @@ def test_regression_finds_whole_households_within_two_percent():
         assert found[f"hidden {name}"] == pytest.approx(HOUSEHOLDS[residents], rel=0.02)
 
 
+def test_regression_finds_what_a_published_number_stands_for():
+    rng, behind = np.random.default_rng(6), {3: 2.7, 4: 4.1, 12: 12.0}
+    squares = [[({scc.POP: 2 * n, scc.HH: n}, {scc.HH: behind[n]}) for n in rng.choice(list(behind), rng.integers(8, 14))]
+               for _ in range(200)]
+    found = scc.measure_totals(*frames(squares, [scc.POP, scc.HH]), {"households": scc.HH})["published"]
+    assert found["true minus published"][["published 3", "published 4", "published 10-14"]].tolist() \
+        == pytest.approx([-0.3, 0.1, 0], abs=1e-3)
+
+
 def test_squares_outside_the_measured_range_do_not_count():
     cells, squares = household_world(n_squares=300)
     # a square with 20 residents, one with 4,000 and one with 8 households, each far off the truth
@@ -419,6 +428,7 @@ def test_whole_run_on_small_files_finds_the_truth_and_writes_json(tmp_path, caps
     assert time.time() - started < 10
     report = capsys.readouterr().out
     assert "Content of a hidden cell by published residents" in report
+    assert "Households of a cell that shows a number" in report
     assert "dash, some rented" in report and "rule +1.50" in report
     data = json.loads((tmp_path / "out" / "c.json").read_text(encoding="utf-8"))
     assert data["totals"]["values"]["hidden 3"]["households"] == pytest.approx(1.2, abs=1e-3)

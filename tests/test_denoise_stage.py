@@ -8,8 +8,9 @@ import pytest
 
 from cleancensus import names
 from cleancensus.config import PRODUCER_STAGES, load_config
-from cleancensus.denoise import LinearModel
-from cleancensus.denoise_stage import _read, apply_denoised, denoise_complete, keep_with_outputs, run_denoise
+from cleancensus.denoise import HOUSEHOLDS, LinearModel, column
+from cleancensus.denoise_stage import (
+    _read, apply_denoised, denoise_complete, denoise_mismatch, keep_with_outputs, run_denoise)
 from tests._synthetic_census import SIZE_COLUMNS, make_census
 
 
@@ -72,7 +73,29 @@ def test_report_names_the_parameters(stage_cfg):
     run_denoise(stage_cfg)
     report = json.loads((stage_cfg.work_dir / "09_denoise_report.json").read_text(encoding="utf-8"))
     assert report["parameters"] == {
-        "noise_sd": 1.385, "noise_max_shift": 4, "learn_share": 0.5, "seed": 4, "model_path": None}
+        "noise_sd": 1.385, "noise_max_shift": 4, "learn_share": 0.5, "seed": 4, "model_path": None,
+        "calibrated_households": True}
+
+
+def test_switch_of_the_household_total_reaches_the_values(stage_cfg):
+    run_denoise(stage_cfg)
+    path, total = stage_cfg.work_dir / "09_denoise_100m.parquet", column(HOUSEHOLDS.base, "100m")
+    on = pd.read_parquet(path)
+    off = replace(stage_cfg, denoise=replace(stage_cfg.denoise, calibrated_households=False))
+    assert "calibrated_households True -> False" in denoise_mismatch(off)
+    run_denoise(off)
+    changed = [c for c in on if not on[c].equals(pd.read_parquet(path)[c])]
+    assert changed == [total] and denoise_complete(off)
+
+
+def test_report_from_before_the_switch_counts_as_made_without_the_rule(stage_cfg):
+    off = replace(stage_cfg, denoise=replace(stage_cfg.denoise, calibrated_households=False))
+    run_denoise(off)
+    path = off.work_dir / "09_denoise_report.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    del report["parameters"]["calibrated_households"]
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert denoise_complete(off) and "calibrated_households False -> True" in denoise_mismatch(stage_cfg)
 
 
 @pytest.mark.parametrize("fails_at", range(3))

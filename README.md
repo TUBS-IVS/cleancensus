@@ -29,7 +29,7 @@ synthetic populations, for example in the transport model [eqasim-bs](https://gi
 > [!IMPORTANT]
 > The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
 > have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
-> version tags before `v7_midctrl`.
+> version tags before `v7_midctrl`, and with denoising all tags before `v8_midctrl_dn`.
 
 <p align="center">
   <picture>
@@ -235,14 +235,16 @@ of children was compared with the official table of the municipalities in Lower 
   row ([method](docs/METHOD.md#shared-household-groups)).
 - **Homes:** The file did not show where residents live outside private households. The new column
   `Pers_ausserhalb_HH_100m-Gitter` estimates them per cell ([method](docs/METHOD.md#residents-outside-private-households)).
+- **Households with denoising:** The optional denoising moved households from large to small cells. The number of households now
+  follows a rule of its own ([method](docs/METHOD.md#household-total)).
 - **Ages:** The published table with eleven fine age groups had been lost when the data source was changed. It is used again for
   the squares of 10 km and 1 km.
 - **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
   The national share of the age is used instead.
 
-All corrections except the last one can be switched off individually ([`[harmonize]`](docs/CONFIG.md#harmonize)). The
-[changelog](CHANGELOG.md) lists the changed columns and the stages that have to be computed again, and the
-[design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
+All corrections except the last one can be switched off individually ([`[harmonize]`](docs/CONFIG.md#harmonize),
+[`[denoise]`](docs/CONFIG.md#denoise)). The [changelog](CHANGELOG.md) lists the changed columns and the stages that have to be
+computed again, and the [design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
 
 ### Limits
 
@@ -329,7 +331,7 @@ uv run cleancensus --config config_mid_controls.toml             # national run
 | File | Content | Version tag |
 |---|---|---|
 | `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl` |
-| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v7_midctrl_dn` |
+| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v8_midctrl_dn` |
 | `config_full.toml` | All 14 additional topics | `v3_full` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2` |
 | `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo` |
@@ -342,7 +344,7 @@ A national run with all 14 additional topics took 14.7 min on average (three run
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
 15 December 2026, i.e. before the corrections of this version.
 
-The current national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
+The national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
 virtual Linux server with 64 cores, which ran many other programs at the same time. A complete run took 76 min without and 84 min
 with denoising, and its largest process used at most 50 GB. With fewer other programs, the former files took 44 min the day before.
 These measurements are therefore not comparable with the ones above.

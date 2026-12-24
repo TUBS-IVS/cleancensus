@@ -459,7 +459,7 @@ def test_section_must_be_a_table(tmp_path):
     ("harmonize", "residents_outside_households"), ("harmonize", "shared_household_groups"),
     ("harmonize", "expected_owners"),
     ("run", "write_manifest"), ("run", "consistency_report"), ("stages", "merge"), ("stages", "extend"),
-    ("denoise", "enabled"),
+    ("denoise", "enabled"), ("denoise", "calibrated_households"),
 ])
 @pytest.mark.parametrize("value", ['"false"', "0"])
 def test_switches_must_be_real_booleans(tmp_path, section, key, value):
@@ -507,6 +507,12 @@ def test_denoise_uses_its_own_work_dir(tmp_path):
     cfg = load_config(_write(tmp_path, '[data]\nversion_tag = "v4_dn"\n[denoise]\nenabled = true\n' + ALL_STAGES_ON))
     assert cfg.work_dir.name == "work_denoise"
     assert cfg.denoise.noise_sd == 1.385
+
+
+def test_household_total_is_calibrated_unless_switched_off(tmp_path):
+    assert load_config(_write(tmp_path, "")).denoise.calibrated_households is True
+    off = load_config(_write(tmp_path, "[denoise]\ncalibrated_households = false\n")).denoise
+    assert off.calibrated_households is False and off.parameters()["calibrated_households"] is False
 
 
 def test_denoise_needs_a_marked_version_tag(tmp_path):
