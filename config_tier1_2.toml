@@ -1,6 +1,6 @@
 # National harmonization scope = Tier 1+2 (9 topics): building/dwelling + household composition
 # + citizenship. A wider scope than the eqasim-bs cell file, which is built with
-# config_mid_controls.toml. Sanity auto-validates sum(cats)==adj for all 9.
+# config_denoise.toml. Sanity auto-validates sum(cats)==adj for all 9.
 
 [data]
 version_tag = "v3_tier1_2"

@@ -242,6 +242,20 @@ of children was compared with the official table of the municipalities in Lower 
 - **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
   The national share of the age is used instead.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/small-cells-phone.svg">
+    <img src="docs/assets/readme/small-cells.svg" width="100%" alt="Animated bar chart with the difference between the households per cell and their expected number in the previous and in this version, by the published number of households. None: −1.30 and +0.03; 3: +0.89 and +0.18; 4: +0.48 and +0.02; 5–6: +0.34 and −0.03; 7–9: +0.22 and +0.02; 10–14: +0.09 and −0.05; 15–29: +0.02 and −0.06; 30+: +0.02 and −0.06. Households in a wrong class of cells: 730,000 and 95,000.">
+  </picture>
+  <br><b>Figure 8.</b> Households per cell of 100 m compared with the expected number, by the published number of households.
+</p>
+
+The corrections of the cells without a household count and of the households with denoising act on the same numbers, and Figure 8
+shows their joint effect on the national file with denoising. The expected number was measured on the squares of 1 km. In the
+previous version (`v6_midctrl_dn`), cells without a published number held 1.3 households too few on average, and cells with a
+published 3 held 0.9 too many. In total, 730,000 of the 40.2 million households were in a class of cells where they do
+not belong. In this version (`v8_midctrl_dn`), it is 95,000.
+
 All corrections except the last one can be switched off individually ([`[harmonize]`](docs/CONFIG.md#harmonize),
 [`[denoise]`](docs/CONFIG.md#denoise)). The [changelog](CHANGELOG.md) lists the changed columns and the stages that have to be
 computed again, and the [design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
@@ -270,7 +284,7 @@ The following maps are drawn from the national file `v7_midctrl`, i.e. without d
 
 ![Two maps of Germany at 100 m: population density and share of households that own their home](docs/assets/hero_grids.png)
 
-<p align="center"><b>Figure 8.</b> Population density and home ownership in Germany.</p>
+<p align="center"><b>Figure 9.</b> Population density and home ownership in Germany.</p>
 
 In this file, 44 % of all households own their home.
 
@@ -291,7 +305,7 @@ In this file, 44 % of all households own their home.
   </tr>
 </table>
 
-<p align="center"><b>Figure 9.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
+<p align="center"><b>Figure 10.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
 
 The frame marks the extent of the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the
 published rates of the cells, and cells without a rate remain empty. Other regions are drawn with
@@ -304,7 +318,7 @@ The share of men is only a rough estimate in small municipalities
 
 ![Two maps of Germany in squares of 5 km: vacant dwellings and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-<p align="center"><b>Figure 10.</b> Vacant dwellings and average household size in Germany.</p>
+<p align="center"><b>Figure 11.</b> Vacant dwellings and average household size in Germany.</p>
 
 In this file, 4.3 % of all dwellings are vacant. Vacancy is higher in the east of Germany (6.2 % including Berlin) than in the west
 (3.8 %). The largest households are found in the northwest and in rural Bavaria, and the smallest ones in the large cities, on the
@@ -330,8 +344,8 @@ uv run cleancensus --config config_mid_controls.toml             # national run
 
 | File | Content | Version tag |
 |---|---|---|
-| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl` |
-| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v8_midctrl_dn` |
+| `config_mid_controls.toml` | National file with the topics that a population synthesis needs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl` |
+| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households, used by the population synthesis in eqasim-bs | `v8_midctrl_dn` |
 | `config_full.toml` | All 14 additional topics | `v3_full` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2` |
 | `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo` |
@@ -348,6 +362,10 @@ The national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics 
 virtual Linux server with 64 cores, which ran many other programs at the same time. A complete run took 76 min without and 84 min
 with denoising, and its largest process used at most 50 GB. With fewer other programs, the former files took 44 min the day before.
 These measurements are therefore not comparable with the ones above.
+
+On Linux, a process keeps part of the memory that it no longer needs. The environment variables `ARROW_DEFAULT_MEMORY_POOL=system`,
+`MALLOC_ARENA_MAX=4`, `MALLOC_MMAP_THRESHOLD_=262144` and `MALLOC_TRIM_THRESHOLD_=262144` return it at once. With them, the largest
+process for `v8_midctrl_dn` used 37 GB on the same server, from the stage `gender` on. They do not change the results.
 
 About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 

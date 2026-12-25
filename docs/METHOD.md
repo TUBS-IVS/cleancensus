@@ -912,7 +912,15 @@ input knows this number. In small cells, two kinds of inputs do:
 
 The prediction therefore resembles the published number more than the true one, and its measured error is too small. It received too
 much weight and raised a published 3, which is too high on average already. As the cells of a square add up to its number, the
-larger cells lost these households.
+larger cells lost these households. Figure 4 shows this for a cell with a published 3 whose other tables point to 4 households.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/estimate-phone.svg">
+    <img src="assets/readme/estimate.svg" width="100%" alt="Animated chart in three rows over the true numbers 0 to 8 of a cell. The first row shows how often each number is published as 3, the second one the prediction of 4 with its error, and the third one the product of both, which gives the estimate. With the error of 0.7 before the rule, the estimate is 3.76. With the error of 1.4 of the rule, it is 3.29.">
+  </picture>
+  <br><b>Figure 4.</b> Estimate for a cell with 3 published households whose other tables point to 4, before and with the rule.
+</p>
 
 **Constants.** The squares show how many households stand behind a published number on average
 ([section 9](#measuring-the-constants-again), standard errors of 0.007 to 0.011):
@@ -932,18 +940,22 @@ sum of its cells after the mean deviation of each class of cells has been subtra
 households, with the weights of the regression in section 9. Other forms of the smallest error variance, for example `σ²` or
 1 + 0.3 · `ŷ`, change it by less than 1.5 % in either direction and leave more households in cells with 4 and 5.
 
-**Effect.** The following deviations from the expected number, i.e. the published number plus the value above, hold for the finished
-files of the region around Braunschweig (96,485 cells):
+**Effect.** The table shows the households per cell of the finished national files minus the expected number, i.e. the published
+number plus the value above. In cells without a published number and with up to 20 residents, the expected number is that of
+[their table](#inhabited-cells-without-published-households). The last column gives the households in a class of cells where they
+do not belong, i.e. half the sum of the absolute deviations, of 40.2 million households.
 
-| Published households | 3 | 4 | 5–6 | 7–9 | 10–14 | 15–29 | 30 and more |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Without denoising | +0.25 | −0.07 | −0.05 | +0.06 | −0.03 | −0.05 | −0.08 |
-| With denoising, without the rule | +0.56 | +0.16 | +0.01 | −0.10 | −0.23 | −0.23 | −0.18 |
-| **With denoising and the rule** | +0.25 | +0.05 | −0.03 | +0.01 | −0.08 | −0.08 | −0.08 |
+| Published households | None | 3 | 4 | 5–6 | 7–9 | 10–14 | 15–29 | 30 and more | In a wrong class |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Without denoising (`v7_midctrl`) | +0.01 | +0.23 | −0.08 | −0.06 | +0.06 | −0.03 | −0.05 | −0.07 | 113,000 |
+| With denoising, before both rules (`v6_midctrl_dn`) | −1.30 | +0.89 | +0.48 | +0.34 | +0.22 | +0.09 | +0.02 | +0.02 | 730,000 |
+| With denoising, only the hidden cells corrected (`v7_midctrl_dn`) | +0.01 | +0.48 | +0.14 | +0.03 | −0.07 | −0.16 | −0.18 | −0.15 | 245,000 |
+| **With denoising and both rules (`v8_midctrl_dn`)** | +0.03 | +0.18 | +0.02 | −0.03 | +0.02 | −0.05 | −0.06 | −0.06 | 95,000 |
 
-Without the rule, 8,984 of the 1,014,007 households of the region are in a class of cells where they do not belong (half the sum of
-the absolute deviations). With the rule, it is 3,505, about as many as without denoising (3,652). The ages do not change, and M2 of
-the region changes by less than 0.01 percentage points.
+Before both rules, 730,000 households were in a wrong class of cells. The rule for the hidden cells alone leaves 245,000: the cells
+with 3 and 4 keep a surplus, and the cells from 10 on lack 0.15 to 0.18 households each. With both rules it is 95,000, i.e. less than
+without denoising. The ages do not change, and the persons per household are as close to their published mean as before (error of
+5.07 % in both files, without denoising 7.17 %).
 
 **Alternatives.** They were compared on 1,447,708 cells: all squares used for learning, 40 % of the others and the area around
 Braunschweig. The *surplus* is the mean deviation from the expected number in cells with 3, 4 and 5 published households. The *error
@@ -968,16 +980,28 @@ factor 0.45 was not adjusted to the other approaches.
 - **Cells with 5.** In the comparison of the alternatives, they are slightly further from the expected number than without denoising.
   In the finished files (**Effect**), they are closer to it.
 - **Cells without a published number.** Since the cells of a square add up to its number, the households that the cells with a 3 give
-  up pass to all other cells, also to these. In the region, they hold 0.02 to 0.05 households more than without the rule, i.e. 100.6
-  to 104.3 % of [their table](#inhabited-cells-without-published-households). The rule was meant to add at most 0.02. The limit for
-  [finished files](#acceptance-of-a-finished-file) is met, but only just.
+  up pass to all other cells, also to these. In the national file, they hold 0.02 to 0.03 households more than without the rule,
+  which was meant to add at most 0.02. The limit for [finished files](#acceptance-of-a-finished-file) is met.
+- **City states.** In Berlin, Hamburg and Bremen, small cells still hold too many households, i.e. 0.1 to 0.2 more than expected with
+  4 to 9 published ones. Among their cells with a published number, 3,300 households are in a wrong class, against 2,000 without
+  denoising. In each of the other 13 states, there are fewer than without denoising.
 - **Persons and household sizes.** The prediction follows from the residents of the cell. Since it receives less weight, the
-  households agree less closely with the residents. In the region, the persons
-  [missing to the household sizes](DATA.md#contradictions-between-persons-and-household-sizes) rise from 91,436 to 102,023. Without
-  denoising, they are 142,314.
-- **Weight in larger cells.** The prediction also uses the number of the square ([step 1](#step-1-expected-count)). It therefore looks
-  more accurate on the squares than it is for a single cell, and the squares show only roughly how much weight it deserves in cells
-  with 8 and more households.
+  households agree less closely with the residents. In Germany, the persons
+  [missing to the household sizes](DATA.md#contradictions-between-persons-and-household-sizes) rise from 3.10 to 3.47 million. Without
+  denoising, they are 5.02 million.
+- **Weight in larger cells.** The factor 0.45 also applies to large cells, although the cause lies in the small ones. Two measures
+  disagree about it:
+  - On the squares, a factor of 0.1 from 30 residents on has an error that is 1.3 % larger, and cells with 20 and more households
+    lose 0.09 to 0.11 households each instead of 0.04 to 0.05. However, the squares show only roughly how much weight the
+    prediction deserves in larger cells: they contain few of them, and the prediction also uses the number of the square
+    ([step 1](#step-1-expected-count)).
+  - The [hidden values](#measurement-and-acceptance) give the prediction more credit. In cells with at least 30 residents and 8
+    expected households, the error variance of the estimate is 1.42 with the rule and 0.92 without it, compared with 2.0 for the
+    published number. This measure is too optimistic if an input shares the noise of the number without being
+    [detected](#known-limits).
+
+  The rule errs on the side of caution: large cells stay closer to their published number and give fewer households away, but keep
+  more of its noise.
 - **Other targets.** The household sizes and the ages keep the steps above, although the same inputs can make their measured error
   too small as well.
 
@@ -1006,14 +1030,19 @@ persons by marital status or country of birth, buildings, dwellings and vacancy.
 
 **Hidden values.** The error of the estimate is measured on cells that were not used for learning. For each target, the cells with at
 least 30 residents and an expected count of at least 8 are used. The noise of a published count is treated as independent of its
-prediction. Therefore, the error variance `V` of the prediction and the variance `R` that remains after the combination with the
-published count are
+prediction. Therefore, the error variance `V` of the prediction and the error variance `R` of the estimate are
 
 ```math
 V = \overline{(\hat{y} - p)^2} - \sigma^2
 \qquad \text{and} \qquad
-R = \frac{\max(V,\ 0) \cdot \sigma^2}{\max(V,\ 0) + \sigma^2}
+R = \max\left(\overline{a^2 \cdot \left[(\hat{y} - p)^2 - \sigma^2\right]},\ 0\right) + \overline{(1 - a)^2} \cdot \sigma^2
+\qquad \text{with} \qquad
+a = \frac{\sigma^2}{v' + \sigma^2}
 ```
+
+`a` is the weight that the prediction receives in the mean of [step 5](#step-5-combination-with-the-published-count), for the number
+of households according to [its own rule](#household-total). Without the prediction, `R` would be `σ²`, i.e. the noise of the
+published count.
 
 If `V` is negative for a target with at least 150 such cells, the prediction follows the noise of the hidden values, because an input
 counts the same group. In this case, the stage stops with a `SharedNoiseError`.
@@ -1041,7 +1070,7 @@ no shared group was found among 965 such pairs, with a mean share of −0.2 %.
 ### Check in the other federal states
 
 The procedure was selected in three areas around Braunschweig. To examine whether the effect also occurs elsewhere, the national
-files without and with denoising (`v7_midctrl` and `v7_midctrl_dn`) were compared with the published mean age:
+files without and with denoising (`v7_midctrl` and `v8_midctrl_dn`) were compared with the published mean age:
 
 | Error of the mean age (M1) | 100 m cells | Without denoising | With denoising |
 |---|---:|---:|---:|
@@ -1221,7 +1250,7 @@ with the finished files, each cell being assigned to the district that contains 
 | Age structure of the whole city in every district | 10.7 % |
 | Age structure of the 1 km square in each of its cells | 3.4 % |
 | **`v7_midctrl`** | 2.2 % |
-| **`v7_midctrl_dn`** | 2.1 % |
+| **`v8_midctrl_dn`** | 2.1 % |
 | Register 2021 against register 2022 | 1.6 % |
 
 - **Whole city:** 252,862 residents against 252,028 in the register. Every age group lies within 0.9 percentage points.
@@ -1243,25 +1272,22 @@ that misses its limit is examined and not accepted with a shifted limit.
 | Check | Limit | Finished national file |
 |---|---|---|
 | Checks of the stage `sanity` | No failure | Met |
-| All four switches off | Every column equals the file of the former fit (tested on the Braunschweig region with real data) | Met in all 343 columns at 1 km and all 578 at 100 m, with and without denoising |
-| Cells without a household count and up to 12 residents | In every class of residents, 95 to 105 % of the households of the table | Met: 98.6 to 101.4 %, with denoising 98.9 to 101.8 % |
-| Cells with 3 published households | At most 3.1 households on average. With denoising at most 3.3 before the rule for the [household total](#household-total), and at most 3.1 since then | Met: 2.95, with denoising 3.19 (before this rule) |
-| Comparison with the municipal tables | No table is more than 2 % (relative) worse than in the former fit, and the mean over all tables is better | Met: mean 0.3867 → 0.3843 %, with denoising 0.3877 → 0.3847 %. The largest loss is 0.5 % (owners), with denoising 0.4 % (owners) |
-| Persons missing to the household sizes ([DATA.md](DATA.md#contradictions-between-persons-and-household-sizes)) | Fewer than in the former fit (6.52 million, with denoising 4.65 million) | Met: 5.02 million, with denoising 3.10 million |
+| All four switches off, with denoising also `calibrated_households` | Every column equals the file of the former fit (tested on the Braunschweig region with real data) | Met in all 343 columns at 1 km and all 578 at 100 m, with and without denoising |
+| Cells without a household count and up to 12 residents | In every class of residents, 95 to 105 % of the households of the table | Met: 98.6 to 101.4 %, with denoising 100.2 to 103.5 % |
+| Cells with 3 published households | At most 3.1 households on average | Met: 2.95, with denoising 2.90 |
+| Comparison with the municipal tables | No table is more than 2 % (relative) worse than in the former fit, and the mean over all tables is better | Met: mean 0.3867 → 0.3843 %, with denoising 0.3877 → 0.3839 %. The largest loss is 0.5 % (owners). With denoising, no table is worse |
+| Persons missing to the household sizes ([DATA.md](DATA.md#contradictions-between-persons-and-household-sizes)) | Fewer than in the former fit (6.52 million, with denoising 4.65 million) | Met: 5.02 million, with denoising 3.47 million |
 | Residents outside private households | Sum 1.40 to 1.49 million, absolute deviation of the municipalities at most 7 % | Met: 1.44 million, 6.4 % |
 | Consistency rules for one-person households, couples, single parents and others | No deviation at 1 km and 100 m (the report starts at 0.00001 households plus a millionth of the value) | Met |
-| Expected owners | In every row of the [table](#expected-owners), the sum of the finished cells lies at most 10 % or at most 0.1 owners per cell from the rule. The share for Germany lies between 43.6 and 44.0 % | Missed in two rows, see below. Share for Germany 43.8 % |
+| Expected owners | In every row of the [table](#expected-owners), the sum of the finished cells lies at most 10 % or at most 0.1 owners per cell from the rule. The share for Germany lies between 43.6 and 44.0 % | Missed in two rows, with denoising in one, see below. Share for Germany 43.8 % |
 
-All values with denoising in this section belong to the file `v7_midctrl_dn`, which was made before the rule for the
-[household total](#household-total). No national file with this rule has been measured yet. In the region around Braunschweig, the cells
-with 3 published households hold 2.96 households on average with the rule, and the cells without a household count
-[stay within their limit](#household-total).
+The values without denoising belong to the file `v7_midctrl`, those with denoising to `v8_midctrl_dn`.
 
 The former file has 43.8 % owners. Before the fit, the rule gives 43.8 % at 1 km and 43.5 % at 100 m.
 
 **Missed limit.** In cells with a dash, fewer than 30 households and no rented dwelling, the file holds 18 % more owners than
 the rule, i.e. 0.22 per cell (with denoising 18 %). In cells with households that the quote table does not list, it holds 10.1 %
-more (0.18 per cell, with denoising 9.6 %). The limit was not moved, and the cause was examined. The cells have to add up to the
+more (0.18 per cell, with denoising 9.7 %). The limit was not moved, and the cause was examined. The cells have to add up to the
 owners of their square. About 60 % of the surplus lies in squares with fewer than 30 households, mostly with a rate of 100 %, so
 that their cells with a dash receive owners as well. The rest arises because the cells with a medium share take up most of what
 a square still lacks. The surplus therefore comes from the numbers of the square, whereas the rule describes the average of all

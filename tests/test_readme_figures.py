@@ -14,7 +14,7 @@ from cleancensus import hidden_cells, z22
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
-from tools.readme_figures import charts, extract, fit, svgkit as kit
+from tools.readme_figures import charts, extract, fit, households, svgkit as kit
 from tools.readme_figures.build import figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
@@ -164,3 +164,16 @@ def test_the_example_of_the_fit_refuses_a_square_with_a_hidden_cell(monkeypatch)
     with pytest.raises(ValueError, match="without published households"):
         extract.ipf(invented_region())
     assert len(extract.ipf(invented_region(with_hidden_cell=False))["cells_harmonized"]) == 3
+
+
+def test_the_moving_households_match_the_change_of_every_class():
+    table = load("small_cells.json")
+    cells = np.array(list(table["cells"].values()), dtype=float)
+    before, now = (np.array([table[name][c] for c in table["cells"]]) * cells for name in ("before", "now"))
+    moves = households._moves(list(before), list(now))
+    drawn = np.zeros(len(cells))
+    for loses, gains in moves:
+        drawn[loses] -= households.DOT
+        drawn[gains] += households.DOT
+    assert len(moves) > 10
+    np.testing.assert_allclose(drawn, now - before, atol=households.DOT)
