@@ -173,7 +173,11 @@ def build(args) -> Path:
         "write_manifest = false",
         "",
         "[stages]",
-    ] + [f"{s} = {str(on).lower()}" for s, on in stages.items()]
+    ] + [f"{s} = {str(on).lower()}" for s, on in stages.items()] + [
+        "",
+        "[denoise]",
+        "enabled = false",        # the reference files are without denoising
+    ]
     cfg = root / "config.toml"
     cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return cfg

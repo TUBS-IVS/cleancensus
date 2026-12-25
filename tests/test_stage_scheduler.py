@@ -375,7 +375,7 @@ def _full_cfg(tmp_path):
     p = tmp_path / "config.toml"
     p.write_text(
         "[harmonize]\ntopics = \"all\"\nderived_tenure = true\nderived_vacancy = true\n"
-        "[run]\nsanity = \"fail\"\n[stages]\n"
+        "[run]\nsanity = \"fail\"\n[denoise]\nenabled = false\n[stages]\n"
         + "".join(f"{s} = true\n" for s in PRODUCER_STAGES)
     )
     return load_config(p)

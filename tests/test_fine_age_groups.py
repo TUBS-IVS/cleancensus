@@ -146,9 +146,10 @@ TEENS = {True: [50.0, 30.0, 20.0], False: [41.0, 36.0, 23.0]}
 
 
 def _config(tmp_path, fine=True, off=(), extra=""):
-    """All stages on except ``off``; no denoising."""
+    """All stages on except ``off``; no denoising, no owners and no vacant dwellings."""
     path = tmp_path / "config.toml"
-    path.write_text(f"[harmonize]\nfine_age_groups = {str(fine).lower()}\n[stages]\n"
+    path.write_text(f"[harmonize]\nfine_age_groups = {str(fine).lower()}\nderived_tenure = false\n"
+                    "derived_vacancy = false\n[denoise]\nenabled = false\n[stages]\n"
                     + "".join(f"{s} = {str(s not in off).lower()}\n" for s in PRODUCER_STAGES) + extra, encoding="utf-8")
     return load_config(path)
 

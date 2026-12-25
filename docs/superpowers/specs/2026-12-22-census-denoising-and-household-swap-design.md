@@ -373,7 +373,7 @@ werden.
   Personen. Aus Zellen ab 30 Einwohnern mit beiden Werten ab 8 (mindestens 300 Zellen) wird
   geschätzt, in welchem Anteil beide Felder dieselbe Gruppe zählen. Ab 5 % und drei Standardfehlern
   ist das Feld kein Eingang für das Zielfeld, in allen Größenklassen. Rechenweg:
-  [METHOD.md, Abschnitt 7](../../METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
+  [METHOD.md, Abschnitt 7](../../METHOD.md#7-denoising-of-the-100-m-cells-denoise).
 - Bei Haushaltszielen fällt zusätzlich jedes Feld weg, das nach derselben Prüfung mit einem direkt
   ausgeschlossenen Feld die Gruppe teilt. Das ist ein einziger Schritt.
 - Ergebnis im Abnahmelauf vom 22.12.2026. Die genaue Liste hängt von der Lernstichprobe ab und steht
@@ -407,7 +407,7 @@ werden.
   wahr" für wahre Werte 0 bis 24. Annahmen: Eine wahre 0 bleibt 0, eine wahre 1 wird mit
   Wahrscheinlichkeit 1/3 zur 3, eine wahre 2 mit 2/3, sonst zur 0. Ab 3 Rauschen ohne mittlere
   Verschiebung (Standardabweichung 1,385, höchstens ±4), veröffentlicht werden nur 0 und Werte ab 3.
-  Rechenweg: [METHOD.md, Abschnitt 7](../../METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise).
+  Rechenweg: [METHOD.md, Abschnitt 7](../../METHOD.md#7-denoising-of-the-100-m-cells-denoise).
   Eine fehlende Angabe zählt wie 0.
 - *Berichtigt am 23.12.2026:* Die erste Fassung ließ Ergebnisse unter 3 als 3 erscheinen. Eine wahre 3
   oder 4 wäre damit nie zur 0 geworden, und kleine Werte wären im Mittel zu hoch veröffentlicht. Das

@@ -230,25 +230,25 @@ def test_a_subset_has_the_values_of_the_national_run(tmp_path, monkeypatch, swit
 # Config wiring
 # ---------------------------------------------------------------------------
 
-def test_derived_vacancy_default_false(tmp_path):
-    """derived_vacancy defaults to False when not set in config."""
+def test_derived_vacancy_default_true(tmp_path):
+    """derived_vacancy defaults to True when not set in config."""
     p = tmp_path / "config.toml"
     p.write_text("", encoding="utf-8")
     from cleancensus.config import load_config
     cfg = load_config(p)
-    assert cfg.derived_vacancy is False
+    assert cfg.derived_vacancy is True
 
 
-def test_derived_vacancy_can_be_enabled(tmp_path):
-    """derived_vacancy=true in [harmonize] is parsed correctly."""
+def test_derived_vacancy_can_be_switched_off(tmp_path):
+    """derived_vacancy=false in [harmonize] is parsed correctly."""
     p = tmp_path / "config.toml"
     p.write_text(textwrap.dedent("""
         [harmonize]
-        derived_vacancy = true
+        derived_vacancy = false
     """), encoding="utf-8")
     from cleancensus.config import load_config
     cfg = load_config(p)
-    assert cfg.derived_vacancy is True
+    assert cfg.derived_vacancy is False
 
 
 # ---------------------------------------------------------------------------

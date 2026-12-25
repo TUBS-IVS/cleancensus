@@ -108,7 +108,8 @@ def _run_extend(tmp_path, monkeypatch, cells, scope):
         squares[column] = total.to_numpy()
     (tmp_path / "c.toml").write_text(
         '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n'
-        f'[harmonize]\ntopics = ["HH_Seniorenstatus"]\n[scope]\n{scope}\n', encoding="utf-8")
+        '[harmonize]\ntopics = ["HH_Seniorenstatus"]\nderived_tenure = false\nderived_vacancy = false\n'
+        f'[scope]\n{scope}\n', encoding="utf-8")
     cfg = load_config(tmp_path / "c.toml")
     cfg.inputs_dir.mkdir()
     cfg.outputs_dir.mkdir()

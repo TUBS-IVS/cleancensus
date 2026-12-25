@@ -22,6 +22,7 @@ def _failures(tmp_path, monkeypatch, missing=None, squares=None, square_total=SQ
     """run_sanity on three cells; ``squares``: the adjusted totals of the 1 km file, by id."""
     (tmp_path / "c.toml").write_text(
         f'[data]\noutputs_dir = "out"\n[harmonize]\ntopics = ["{TOPIC}"]\n'
+        'derived_tenure = false\nderived_vacancy = false\n'
         '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n', encoding="utf-8")
     cfg = load_config(tmp_path / "c.toml")
     cfg.outputs_dir.mkdir()

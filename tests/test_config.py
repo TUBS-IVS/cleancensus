@@ -1,4 +1,5 @@
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,18 @@ def test_defaults(tmp_path):
     assert cfg.topics == ["Whg_Gebaeudetyp", "HH_Seniorenstatus"]
     assert cfg.mode == "national"
     assert cfg.sanity == "fail"
-    assert cfg.derived_tenure is False
-    assert cfg.derived_vacancy is False
+    assert cfg.derived_tenure is True
+    assert cfg.derived_vacancy is True
     assert cfg.version_tag == "v2"
     assert cfg.out_1.name == "zensus2022_grid_1km_de_v2.parquet"
+
+
+def test_owners_and_vacancy_stay_off_without_the_files_they_extend(tmp_path):
+    """A config that only assembles the raw tables, as in docs/RAW_DOWNLOAD.md."""
+    cfg = load_config(_write(tmp_path, "[stages]\nmerge = true\nextend = false\n"))
+    assert (cfg.derived_tenure, cfg.derived_vacancy) == (False, False)
+    cfg = load_config(_write(tmp_path, "[harmonize]\nderived_tenure = true\n[stages]\nextend = false\n"))
+    assert (cfg.derived_tenure, cfg.derived_vacancy) == (True, False)
 
 
 def test_topics_all_expands_catalog(tmp_path):
@@ -86,7 +95,7 @@ def test_the_example_plans_on_prepared_inputs(tmp_path):
     example.write_text((REPO / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
     actions = {stage["name"]: stage["action"] for stage in plan(load_config(example))}
     assert [name for name, action in actions.items() if action == "run"] == [
-        "extend_1km", "extend_100m", "tenure", "sanity"]
+        "extend_1km", "extend_100m", "tenure", "vacancy", "sanity"]
 
 
 def test_subset_requires_prefixes(tmp_path):
@@ -497,10 +506,25 @@ RAW_TO_PREPARED = ("merge", "totals", "ages", "gemeinde", "gender", "topics8", "
 ALL_STAGES_ON = "[stages]\n" + "".join(f"{s} = true\n" for s in RAW_TO_PREPARED)
 
 
-def test_denoise_is_off_by_default(tmp_path):
-    cfg = load_config(_write(tmp_path, ""))
+@pytest.mark.parametrize("denoise", ["", "[denoise]\nseed = 5\n"])
+def test_denoise_is_on_by_default_in_a_run_from_the_raw_data(tmp_path, denoise):
+    cfg = load_config(_write(tmp_path, '[data]\nversion_tag = "v4_dn"\n' + denoise + ALL_STAGES_ON))
+    assert cfg.denoise.enabled is True
+    assert cfg.work_dir.name == "work_denoise"
+
+
+@pytest.mark.parametrize("body", ["", ALL_STAGES_ON.replace("gender = true", "gender = false"),
+                                  "[denoise]\nenabled = false\n" + ALL_STAGES_ON],
+                         ids=["prepared inputs", "one stage off", "switched off"])
+def test_denoise_is_off_without_the_raw_data_or_on_request(tmp_path, body):
+    cfg = load_config(_write(tmp_path, body))
     assert cfg.denoise.enabled is False
     assert cfg.work_dir.name == "work"
+
+
+def test_a_config_without_the_mark_is_told_both_ways_out(tmp_path):
+    with pytest.raises(ValueError, match=r"on by default .*version_tag = 'v3_dn', or \[denoise\] enabled = false"):
+        load_config(_write(tmp_path, '[data]\nversion_tag = "v3"\n' + ALL_STAGES_ON))
 
 
 def test_denoise_uses_its_own_work_dir(tmp_path):
@@ -532,9 +556,19 @@ def test_denoise_needs_the_raw_to_prepared_stages(tmp_path):
 
 
 @pytest.mark.parametrize("path", sorted(REPO.glob("config*.toml")), ids=lambda p: p.name)
-def test_shipped_configs_load(path):
+def test_shipped_configs_switch_everything_on(path):
+    """All but one: config_mid_controls.toml is config_denoise.toml without denoising, for comparisons."""
     cfg = load_config(path)
-    assert cfg.denoise.enabled == cfg.version_tag.endswith("_dn") == (path.name == "config_denoise.toml")
+    from_raw = all(cfg.stages[s] for s in RAW_TO_PREPARED)
+    denoised = from_raw and path.name != "config_mid_controls.toml"
+    assert cfg.denoise.enabled == cfg.version_tag.endswith("_dn") == denoised
+    assert cfg.derived_tenure and cfg.derived_vacancy
+
+
+def test_the_two_mid_configs_differ_only_in_the_denoising():
+    with_it, without = (load_config(REPO / name) for name in ("config_denoise.toml", "config_mid_controls.toml"))
+    assert with_it.version_tag == without.version_tag + "_dn"
+    assert replace(with_it, version_tag=without.version_tag, denoise=without.denoise) == without
 
 
 def test_denoise_rejects_unknown_keys(tmp_path):

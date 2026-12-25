@@ -22,9 +22,11 @@
 
 cleancensus harmonizes the grid tables of the German census 2022. The published tables contradict each other, since the
 numbers are slightly altered for data protection and small numbers are left out. We therefore adjust 22 census topics until the
-categories of each cell add up to its total and the 100 m cells add up to their square kilometer. In addition, single years of
-age, age by sex, owners and renters, and vacant dwellings are derived for each cell. The resulting tables serve as input for
-synthetic populations, for example in the transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
+categories of each cell add up to its total and the 100 m cells add up to their square kilometer. Beforehand, a
+[regression](#regression-against-the-census-noise) corrects the ages and households of each cell with the help of its other tables,
+which reduces the error of the mean age by about a third. In addition, single years of age, age by sex, owners and renters, and
+vacant dwellings are derived for each cell. The resulting tables serve as input for synthetic populations, for example in the
+transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
 
 > [!IMPORTANT]
 > The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
@@ -109,7 +111,7 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 
 Each dot in Figure 4 represents a stage, and each line represents a dependency. One lane contains the calculations for the 1 km
 squares and the other one those for the 100 m cells. Stages that do not depend on each other run at the same time. The violet
-rings mark the stages that use denoised numbers if the optional denoising is switched on.
+rings mark the stages that use the numbers corrected by the [regression](#regression-against-the-census-noise).
 
 The main steps are summarized below. Each card refers to the description of the respective method.
 
@@ -120,7 +122,7 @@ The main steps are summarized below. Each card refers to the description of the 
   <a href="docs/METHOD.md#3-trust-blended-downscaling-downscale_topic"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-buildings-phone.svg"><img src="docs/assets/readme/card-buildings.svg" alt="Buildings by type: hidden buildings estimated from their dwellings."></picture></a>
   <a href="docs/METHOD.md#5-tenure-derivation"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
   <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
-  <a href="docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: optional correction of the counts of small cells."></picture></a>
+  <a href="#regression-against-the-census-noise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: ages and households corrected by regression."></picture></a>
   <a href="#checks"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-checks-phone.svg"><img src="docs/assets/readme/card-checks.svg" alt="Checks: sums, shares and gaps of the finished tables."></picture></a>
 </p>
 
@@ -156,6 +158,60 @@ and the rows to the totals of the cells in turn. Although each scaling disturbs 
 The [method description](docs/METHOD.md) contains the equations and the treatment of special cases, and the scientific background
 is given in the [paper](#citation).
 
+### Regression against the census noise
+
+The fit enforces the sums, but it cannot recognize whether a published number of a cell is itself wrong. For data protection, the
+census shifts the numbers by a small random amount, which changes the age structure of a cell with few residents considerably.
+Therefore, cleancensus estimates the ages and the households of each 100 m cell before they are fitted. In the configuration and
+in the file names, this step is called denoising.
+
+The estimate makes use of the fact that all tables of a cell describe the same people. For example, many widowed residents and
+many residents from 65 years on indicate that more residents are 80 and older than a small published number suggests. Such
+relations are learned by regression from the census tables themselves.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/regression-phone.svg">
+    <img src="docs/assets/readme/regression.svg" width="100%" alt="Animated circle with the 132 census numbers of a cell with 91 residents, grouped by ages, status and origin, households, families, buildings, dwellings and averages. For each of 21 ages and households, light runs from the numbers with the strongest influence to the center and on to a list with the published number and the estimate, for example 7 and 9.4 residents under 10 years.">
+  </picture>
+  <br><b>Figure 7.</b> Estimated ages and households of a cell with 91 residents.
+</p>
+
+Figure 7 shows the calculation for a cell that was not used for learning. The circle consists of 132 numbers from its census
+tables, of which 43 are not published and count as 0. A bar that points outward marks a number above the value that the
+surroundings suggest, and a bar that points inward marks a number below it. For each of the 21 estimated numbers, light runs from
+the numbers with the strongest influence to the center and from there to the list. For example, the census publishes 7 residents
+under 10 years, and the estimate is 9.4.
+
+The calculation consists of three steps ([equations](docs/METHOD.md#estimate-of-a-cell)):
+
+1. **Expected number:** The shares in the square kilometer of the cell and in the adjacent squares are applied to its residents.
+2. **Regression:** The deviations of all other numbers from their expected values show how the cell differs from its surroundings.
+   From these deviations, a ridge regression predicts the number. There is one regression for each of the 21 numbers and each of 11
+   sizes of the cells, i.e. 231 in total, and they are learned from the cells of about 9 % of all square kilometers in Germany.
+3. **Combination:** The prediction is combined with the published number, and the more reliable of the two receives the higher weight.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/mean-age-phone.svg">
+    <img src="docs/assets/readme/mean-age.svg" width="100%" alt="Animated distribution of the residents of Germany by the error of the mean age in their cell, with one light per 100,000 residents. With the regression, the lights move from both sides toward the exact value, and the average error decreases from 2.41 to 1.64 years.">
+  </picture>
+  <br><b>Figure 8.</b> Residents of Germany by the error of the mean age in their cell, without and with the regression.
+</p>
+
+The mean age of the residents allows a check of the result, since the census publishes it for each cell and the calculation does
+not use it. In Figure 8, each light represents 100,000 residents and is placed at the error of the mean age in their cell. Without
+the regression, the error amounts to 2.41 years on average. With the regression, it decreases to 1.64 years, i.e. by 32 %. It
+decreases in each of the 400 districts of Germany.
+
+This improvement applies to the average and not to every cell. For 66 % of the residents, the mean age of their cell moves closer
+to the published value, and for the others, it moves away from it. The check only covers the ages. The number of households is
+estimated too high in cells with few households ([known limits](docs/METHOD.md#known-limits)).
+
+The regression is part of every run from the raw data. With `enabled = false` in the section
+[`[denoise]`](docs/CONFIG.md#denoise), the files are computed without it. The noise model and further results are described in the
+[method description](docs/METHOD.md#7-denoising-of-the-100-m-cells-denoise).
+
 ### Topics
 
 The base topics are part of every output file, whereas the additional topics are selected in the configuration. Topics with
@@ -172,8 +228,8 @@ totals.
 | Dwellings by building type and heating | 43.11 | heating fuel | building type, heating system |
 
 The column names and categories of all topics are listed in [`docs/DATA.md`](docs/DATA.md#produced-columns). Further columns
-contain the single ages by sex, ten-year age groups, the municipality and the RegioStaR classes of each cell, the residents
-outside private households, and, if switched on, the owners and renters and the vacant dwellings.
+contain the single ages by sex, ten-year age groups, the owners and renters, the vacant dwellings, the residents outside private
+households, the municipality and the RegioStaR classes of each cell.
 
 <details>
 <summary><b>Stages in detail</b></summary>
@@ -190,10 +246,10 @@ outside private households, and, if switched on, the owners and renters and the 
 | `aggs` | Sums the single ages to ten-year groups, also by sex |
 | `regiostar` | Adds the RegioStaR classes of the municipality |
 | `extend` | Harmonizes the additional topics |
-| `tenure` | Derives owners and renters from the owner-occupancy rate (optional) |
-| `vacancy` | Derives occupied and vacant dwellings from the vacancy rate (optional) |
+| `tenure` | Derives owners and renters from the owner-occupancy rate |
+| `vacancy` | Derives occupied and vacant dwellings from the vacancy rate |
 | `sanity` | Checks the finished files and writes the reports |
-| `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell (optional) |
+| `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell |
 
 The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in
 the 16 stages of Figure 4.
@@ -207,15 +263,16 @@ the 16 stages of Figure 4.
     <source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg">
     <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars with the values of the previous and of this version. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 51.9 %, published 52.5 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
   </picture>
-  <br><b>Figure 7.</b> Values before and after the corrections of this version.
+  <br><b>Figure 9.</b> Values before and after the corrections of this version.
 </p>
 
-This version corrects several errors of earlier files. For the three values in the upper part of Figure 7, a published value is
+This version corrects several errors of earlier files. For the three values in the upper part of Figure 9, a published value is
 available for comparison. The published owner share is the mean of the published rates, weighted with the households of the file. It is
 52.5 % for the current file and was 52.9 % for the former one. The current share stays 0.6 points below it on purpose, since a
-published rate of 100 % also occurs in cells with a rented dwelling. The three errors in the lower part were determined separately. For buildings and dwellings, the publication
-was simulated for a given stock of buildings around Braunschweig, and the former and the current fit were applied to it. The number
-of children was compared with the official table of the municipalities in Lower Saxony.
+published rate of 100 % also occurs in cells with a rented dwelling. The three errors in the lower part were determined separately.
+For buildings and dwellings, the publication was simulated for a given stock of buildings around Braunschweig, and the former and
+the current fit were applied to it. The number of children was compared with the official table of the municipalities in Lower
+Saxony.
 
 - **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
   their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
@@ -268,7 +325,7 @@ The following maps are drawn from the national file `v7_midctrl`, i.e. without d
 
 ![Two maps of Germany at 100 m: population density and share of households that own their home](docs/assets/hero_grids.png)
 
-<p align="center"><b>Figure 8.</b> Population density and home ownership in Germany.</p>
+<p align="center"><b>Figure 10.</b> Population density and home ownership in Germany.</p>
 
 In this file, 44 % of all households own their home.
 
@@ -289,7 +346,7 @@ In this file, 44 % of all households own their home.
   </tr>
 </table>
 
-<p align="center"><b>Figure 9.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
+<p align="center"><b>Figure 11.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
 
 The frame marks the extent of the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the
 published rates of the cells, and cells without a rate remain empty. Other regions are drawn with
@@ -302,7 +359,7 @@ The share of men is only a rough estimate in small municipalities
 
 ![Two maps of Germany in squares of 5 km: vacant dwellings and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-<p align="center"><b>Figure 10.</b> Vacant dwellings and average household size in Germany.</p>
+<p align="center"><b>Figure 12.</b> Vacant dwellings and average household size in Germany.</p>
 
 In this file, 4.3 % of all dwellings are vacant. Vacancy is higher in the east of Germany (6.2 % including Berlin) than in the west
 (3.8 %). The largest households are found in the northwest and in rural Bavaria, and the smallest ones in the large cities, on the
@@ -317,23 +374,24 @@ cd cleancensus
 uv sync                                                          # Python 3.13 and all packages
 bash tools/download_raw_data.sh                                  # census archives, municipal boundaries, RegioStaR
 uv run python tools/verify_raw_data.py                           # lists missing or damaged files
-uv run cleancensus --config config_mid_controls.toml --dry-run   # shows the plan without computing anything
-uv run cleancensus --config config_mid_controls.toml             # national run
+uv run cleancensus --config config_denoise.toml --dry-run        # shows the plan without computing anything
+uv run cleancensus --config config_denoise.toml                  # national run
 ```
 
 1. **Installation:** The environment is managed with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 2. **Data:** All input data are openly available. One table has to be exported by hand from the census database before the first
    run (see [Getting the data](#getting-the-data), no. 5), and the 480 grid files are downloaded by the first stage.
-3. **Configuration:** Each run is described by one file. The following files are included:
+3. **Configuration:** Each run is described by one file. All corrections and derived values are switched on by default, and each
+   of them can be adjusted or switched off ([`docs/CONFIG.md`](docs/CONFIG.md)). The following files are included:
 
 | File | Content | Version tag |
 |---|---|---|
-| `config_mid_controls.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl` |
-| `config_denoise.toml` | The same content with [denoised](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise) ages and households | `v7_midctrl_dn` |
-| `config_full.toml` | All 14 additional topics | `v3_full` |
-| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2` |
-| `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run | `demo` |
-| `config_e2e.toml` | National test of all stages | `e2e` |
+| `config_denoise.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl_dn` |
+| `config_mid_controls.toml` | The same content without the [regression against the census noise](#regression-against-the-census-noise), for comparisons | `v7_midctrl` |
+| `config_full.toml` | All 14 additional topics | `v3_full_dn` |
+| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2_dn` |
+| `config_demo.toml` | City of Braunschweig only, based on the intermediate files of a national run with the regression | `demo_dn` |
+| `config_e2e.toml` | National test of all stages | `e2e_dn` |
 | `config.example.toml` | Template for [prepared input files](#prepared-input-files) | `v2` |
 
 ### Run time and memory
@@ -371,7 +429,7 @@ The files are written to `data/outputs/` and carry the version tag of the config
 | `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
 | `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
 | `run_manifest_<tag>.json` | Configuration, version, run times and file sizes |
-| `denoise_model_<tag>.npz`, `denoise_report_<tag>.json` | Model and report of the denoising, only if it is switched on |
+| `denoise_model_<tag>.npz`, `denoise_report_<tag>.json` | Learned regressions and their report |
 
 A run for selected districts writes the 100 m file and the reports with the suffix `_SUBSET`. The columns are described in
 [`docs/DATA.md`](docs/DATA.md).
@@ -547,7 +605,7 @@ for the SSH name of the server used. Survey records, intermediate files and loca
 |---|---|
 | `cleancensus/pipeline.py`, `cli.py`, `config.py`, `names.py` | Stages and their order, command line, configuration, file names |
 | `cleancensus/z22.py`, `destatis_csv.py`, `ingest_totals.py` | Reading and merging of the raw tables, population totals |
-| `cleancensus/denoise.py`, `denoise_stage.py`, `yardstick.py` | Optional denoising and its measures |
+| `cleancensus/denoise.py`, `denoise_stage.py`, `yardstick.py` | Regression against the census noise and its measures |
 | `cleancensus/ages_stage.py`, `national_age.py`, `gemeinde_stage.py`, `gender_stage.py` | Single ages, municipalities, age by sex |
 | `cleancensus/harmonization.py`, `hierarchy.py`, `building_types.py` | Fit of a table, topics with two levels, hidden buildings |
 | `cleancensus/topics.py`, `topics8.py`, `stages.py` | Additional topics, base topics and their calculation at 1 km and 100 m |
@@ -558,7 +616,7 @@ for the SSH name of the server used. Survey records, intermediate files and loca
 | `cleancensus/parallel.py`, `atomic.py`, `logsetup.py`, `progress.py`, `report.py`, `theme.py` | Worker processes, writing of files, terminal output |
 | `cleancensus/households.py`, `buildings.py` | Functions of the Braunschweig pilot |
 | `tools/download_raw_data.sh`, `verify_raw_data.py`, `download_zensus_grid.py` | Download and check of the raw data |
-| `tools/denoise_check.py` | Acceptance test of the denoising |
+| `tools/denoise_check.py` | Acceptance test of the regression |
 | `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two versions |
 | `tools/make_hero_figure.py`, `make_attribute_gallery.py`, [`readme_figures/`](tools/readme_figures/README.md) | Maps and animated figures of this page |
 | `tools/joint_pilot.py`, `bs_extract.py`, `bs_replay.py`, `mid_exchange.py`, `synpop_pilot.py`, `variant_*.py` | Experiments of the Braunschweig pilot |

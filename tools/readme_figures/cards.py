@@ -121,7 +121,7 @@ CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
     "buildings": (buildings, "Buildings by type", "Hidden buildings estimated from their dwellings"),
     "owners": (owners, "Owners and renters", "Households divided with the owner-occupancy rate"),
     "vacancy": (vacancy, "Vacant dwellings", "Vacancy rates compared with the households"),
-    "noise": (noise, "Census noise", "Optional correction of the counts of small cells"),
+    "noise": (noise, "Census noise", "Ages and households corrected by regression"),
     "checks": (checks, "Checks", "Sums, shares and gaps of the finished tables"),
 }
 # width, height, margin, icon, title size, text size, lines of the sentence; a card is shown at half its size
