@@ -959,9 +959,8 @@ the [README](../README.md#regression-against-the-census-noise) shows the distrib
 ### Known limits
 
 - **Households of small cells.** The estimated number of households is too high in cells with few households, above all in cells with
-  3 published households ([values](#inhabited-cells-without-published-households)). As the cells of a square add up to its number,
-  larger cells receive too few households. The ages are not affected. Without
-  denoising, the error is smaller.
+  3 published households ([values](#inhabited-cells-without-published-households)). With 7 or more published households, it is slightly
+  too low. The ages are not affected. Without denoising, the error is smaller.
 - **Trace of the noise of the cell.** The number of the 1 km square, from which the published count of the cell is subtracted in step 1,
   has noise of its own. A weak trace of the noise of the cell therefore reaches its prediction. If the other cells of the square were
   added up instead, dense squares would contain considerably more noise.
