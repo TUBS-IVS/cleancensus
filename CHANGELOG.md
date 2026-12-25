@@ -213,6 +213,8 @@ reasons and numbers: [docs/METHOD.md](docs/METHOD.md#rules-for-small-cells-and-h
   stay. With `false`, the columns of the former denoising result bit by bit.
 - **Existing files:** `config_denoise.toml` writes `v8_midctrl_dn`. Work files of the former denoising count as computed with other
   settings and are computed again. A stored model (`model_path`) of the former denoising needs `calibrated_households = false`.
+- **Report of the denoising:** the remaining variance in `denoise_report_<tag>.json` and in `tools/denoise_check.py` now follows
+  from the weights that the estimate uses, so that it also shows this rule. Before, it assumed the best possible weights.
 - `tools/small_cell_constants.py` also measures how many households stand behind a published number.
 
 ### `tenure` and `vacancy` can run again

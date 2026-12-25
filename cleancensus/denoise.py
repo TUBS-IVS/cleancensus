@@ -746,8 +746,8 @@ def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndar
 _COMPARISON_MIN_POP = 30  # smaller cells are left out of the hidden-value comparison
 
 
-def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.ndarray,
-                       pop: np.ndarray, noise: Noise, *,
+def hidden_value_error(prediction: np.ndarray, variance: np.ndarray, own: np.ndarray,
+                       expected: np.ndarray, pop: np.ndarray, noise: Noise, *,
                        fields: Sequence[str] = tuple(t.base for t in TARGETS)) -> pd.DataFrame:
     """Error variance of predictions, measured against the published values left out of them.
 
@@ -756,20 +756,20 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
     mean squared difference is the error variance plus the noise variance.  This
     is a close approximation: a small trace of the noise reaches the prediction
     through the local profile (see ``predict``).
-    ``remaining_variance`` is what is left once the published value is combined
-    with the prediction.  Uses cells with at least 30 inhabitants and an
-    expected count of at least 8.
+    ``remaining_variance`` is the error variance of the estimate, i.e. of the mean
+    of prediction and published value with the weights that ``combine`` takes from
+    ``variance`` (see ``applied_variance``).  Uses cells with at least 30
+    inhabitants and an expected count of at least 8.
 
     Raises SharedNoiseError if an error variance from 150 cells or more is
     negative: then the prediction follows the noise of the hidden value.
     """
-    prediction, own, expected = np.asarray(prediction), np.asarray(own), np.asarray(expected)
-    pop = np.asarray(pop)
+    prediction, variance, own, expected, pop = map(np.asarray, (prediction, variance, own, expected, pop))
     shape = (len(pop), len(fields))
-    if not prediction.shape == own.shape == expected.shape == shape:
+    if not prediction.shape == variance.shape == own.shape == expected.shape == shape:
         raise ValueError(
             f"hidden_value_error: expected the shape {shape} (cells, fields), got prediction "
-            f"{prediction.shape}, own {own.shape}, expected {expected.shape}"
+            f"{prediction.shape}, variance {variance.shape}, own {own.shape}, expected {expected.shape}"
         )
     finite = np.isfinite(prediction)
     if not finite.all():
@@ -780,9 +780,13 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
     for j, field in enumerate(fields):
         q = (pop >= _COMPARISON_MIN_POP) & (expected[:, j] >= 8)
         n = int(np.count_nonzero(q))
-        v = np.mean((prediction[q, j] - _counts(own[q, j])) ** 2) - nv if n else np.nan
-        # A variance estimated from few cells can fall below 0.
-        remaining = max(v, 0.0) * nv / (max(v, 0.0) + nv) if n else np.nan
+        v = remaining = np.nan
+        if n:
+            squared = (prediction[q, j] - _counts(own[q, j])) ** 2
+            v = np.mean(squared) - nv
+            weight = nv / (variance[q, j].astype(np.float64) + nv)  # of the prediction
+            # A variance estimated from few cells can fall below 0.
+            remaining = max(np.mean(weight ** 2 * (squared - nv)), 0.0) + np.mean((1 - weight) ** 2) * nv
         rows.append((field, n, v, remaining))
     table = pd.DataFrame(rows, columns=["field", "n", "error_variance", "remaining_variance"])
     alarm = table[(table["n"] >= 150) & (table["error_variance"] < 0)]
@@ -798,19 +802,25 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
 _POSTERIOR_BLOCK = 500_000  # values below gauss_from combined at a time (25 true values each)
 
 
+def applied_variance(prediction: np.ndarray, variance: np.ndarray,
+                     smallest_error: float | np.ndarray = 0.1) -> np.ndarray:
+    """Error variance used for a prediction: at least 0.05 + ``smallest_error`` * prediction."""
+    return np.maximum(variance, 0.05 + smallest_error * np.asarray(prediction, dtype=np.float64))
+
+
 def combine(prediction: np.ndarray, variance: np.ndarray, published: np.ndarray,
-            noise: Noise, *, smallest_error: float = 0.1) -> np.ndarray:
+            noise: Noise) -> np.ndarray:
     """Best estimate from a prediction and the published value, same shape as both.
 
-    The error variance is at least 0.05 + ``smallest_error`` * prediction.  From ``gauss_from``
-    on, the two are averaged with the inverse of their variances as weights.
+    ``variance`` is the error variance of the prediction (see ``applied_variance``).
+    From ``gauss_from`` on, the two are averaged with the inverse of their variances
+    as weights.
     Smaller published values, and unpublished ones (0), are noisy in an uneven
     way: there the result is the mean over the possible true values, weighted by
     the exact noise table and a normal curve around the prediction.
     """
     prediction = np.asarray(prediction, dtype=np.float64)
     published = _counts(published)
-    variance = np.maximum(variance, 0.05 + smallest_error * prediction)
     out = ((prediction / variance + published / noise.variance)
            / (1 / variance + 1 / noise.variance))
 
@@ -996,25 +1006,28 @@ def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
     ten_year = slice(0, len(TEN_YEAR))
     five_class = slice(ten_year.stop, ten_year.stop + len(FIVE_CLASS))
     household_fields = slice(five_class.stop, len(TARGETS))  # sizes, then the total
+    smallest_error = np.full(len(TARGETS), 0.1)
+    if calibrated_households:
+        smallest_error[-1] = _HOUSEHOLDS_ERROR
     compared, mixed_cells = [], 0
     predicted_rows = np.flatnonzero(predicted)
     for start in range(0, len(predicted_rows), _PREDICTION_BLOCK):
         rows = predicted_rows[start:start + _PREDICTION_BLOCK]
         own, features = published_and_features(rows)
         prediction, variance = predict(model, features)
+        variance = applied_variance(prediction, variance, smallest_error)
         own = own[:, features.target_columns]
         expected = features.expected[:, features.target_columns]
         del features
 
         keep = hidden[rows] & (pop[rows] >= _COMPARISON_MIN_POP)
-        compared.append([a[keep].astype(np.float32) for a in (prediction, own, expected)]
+        compared.append([a[keep].astype(np.float32) for a in (prediction, variance, own, expected)]
                         + [pop[rows][keep]])
 
         estimate = combine(prediction, variance, own, noise)
         if calibrated_households:
-            estimate[:, -1] = combine(
-                prediction[:, -1], variance[:, -1], own[:, -1],
-                replace(noise, gauss_from=_HOUSEHOLDS_GAUSS_FROM), smallest_error=_HOUSEHOLDS_ERROR)
+            estimate[:, -1] = combine(prediction[:, -1], variance[:, -1], own[:, -1],
+                                      replace(noise, gauss_from=_HOUSEHOLDS_GAUSS_FROM))
         households = _counts(own[:, -1])
         mixed = np.zeros(len(rows), dtype=bool)
         for table in (ten_year, five_class):

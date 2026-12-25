@@ -24,6 +24,7 @@ from cleancensus.denoise import (
     LinearModel,
     Noise,
     SharedNoiseError,
+    applied_variance,
     build_features,
     column,
     combine,
@@ -467,7 +468,7 @@ def test_shared_groups_looks_only_at_large_cells():
 def test_negative_error_variance_is_an_alarm():
     own = np.full((200, 1), 20.0); exp = np.full((200, 1), 20.0); pop = np.full(200, 60.0)
     with pytest.raises(SharedNoiseError, match="Unter10"):
-        hidden_value_error(own.copy(), own, exp, pop, Noise(), fields=("Unter10_Alter_in_10er-Jahresgruppen",))
+        hidden_value_error(own.copy(), exp, own, exp, pop, Noise(), fields=("Unter10_Alter_in_10er-Jahresgruppen",))
 
 
 def test_very_large_cell_gets_a_finite_prediction(fitted):
@@ -561,17 +562,24 @@ def test_blocks_do_not_change_the_result(cells, fitted, monkeypatch):
 def test_error_against_hidden_values_is_the_error_against_the_truth():
     cells = _synthetic_cells(seed=5, n=20000)
     f = cells["features"]
-    value, _ = predict(_fit(cells), f)
+    value, variance = predict(_fit(cells), f)
     new, c = ~cells["learn"], f.target_columns
-    table = hidden_value_error(value[new], cells["own"][new][:, c], f.expected[new][:, c],
-                               f.pop[new], Noise(), fields=("a", "b", "c"))
-    for j in range(3):
-        q = new & (f.pop >= 30) & (f.expected[:, c[j]] >= 8)
-        assert table["n"][j] == q.sum() > 1000
-        error = np.mean((value[q, j] - cells["truth"][q, c[j]]) ** 2)
-        profile_error = np.mean((f.expected[q, c[j]] - cells["truth"][q, c[j]]) ** 2)
-        assert table["error_variance"][j] == pytest.approx(error, rel=0.05, abs=0.5)
-        assert error < 0.7 * profile_error
+    own, truth = cells["own"][:, c], cells["truth"][:, c]
+    for smallest in (0.1, 0.45, 50.0):   # the last one leaves the prediction almost no weight
+        used = applied_variance(value, variance, smallest)
+        table = hidden_value_error(value[new], used[new], own[new], f.expected[new][:, c], f.pop[new],
+                                   Noise(), fields=("a", "b", "c"))
+        estimate = combine(value, used, own, Noise())
+        for j in range(3):
+            q = new & (f.pop >= 30) & (f.expected[:, c[j]] >= 8)
+            assert table["n"][j] == q.sum() > 1000
+            error = np.mean((value[q, j] - truth[q, j]) ** 2)
+            profile_error = np.mean((f.expected[q, c[j]] - truth[q, j]) ** 2)
+            assert table["error_variance"][j] == pytest.approx(error, rel=0.05, abs=0.5)
+            assert error < 0.7 * profile_error
+            left = np.mean((estimate[q, j] - truth[q, j]) ** 2)
+            assert table["remaining_variance"][j] == pytest.approx(left, rel=0.08), (smallest, j)
+            assert smallest < 50 or left > 0.95 * Noise().variance
 
 
 def _with_copy(cells):
@@ -597,10 +605,10 @@ def test_field_that_counts_the_same_group_is_excluded(cells):
 def test_alarm_when_a_shared_field_is_an_input(cells):
     twin = _with_copy(cells)
     f, new = twin["features"], ~twin["learn"]
-    value, _ = predict(_fit(twin, units=UNITS + ("dwellings",)), f)
+    value, variance = predict(_fit(twin, units=UNITS + ("dwellings",)), f)
     with pytest.raises(SharedNoiseError, match="first"):
-        hidden_value_error(value[new][:, :1], twin["own"][new][:, :1], f.expected[new][:, :1], f.pop[new],
-                           Noise(), fields=("first",))
+        hidden_value_error(value[new][:, :1], variance[new][:, :1], twin["own"][new][:, :1],
+                           f.expected[new][:, :1], f.pop[new], Noise(), fields=("first",))
 
 
 def test_building_field_with_the_noise_of_the_household_total_does_not_leak(cells, monkeypatch):
@@ -753,17 +761,24 @@ def test_hidden_value_error_table():
     expected = np.full((n, 3), 8.0); expected[:, 1] = 7.9; expected[100:, 2] = 7.9
     pop = np.full(n, 30.0); pop[-10:] = 29
     prediction = np.full((n, 3), 23.0); prediction[0, 0] = 3; prediction[-10:] = 999; prediction[:, 2] = 20
-    t = hidden_value_error(prediction, own, expected, pop, Noise(), fields=("a", "b", "c"))
+    v = 9 - nv
+    variance = np.full((n, 3), v); variance[:, 2] = nv; variance[-10:] = 1e9
+    t = hidden_value_error(prediction, variance, own, expected, pop, Noise(), fields=("a", "b", "c"))
     assert t.columns.tolist() == ["field", "n", "error_variance", "remaining_variance"]
     assert t["field"].tolist() == ["a", "b", "c"] and t["n"].tolist() == [160, 0, 100]
-    v = 9 - nv
     assert t["error_variance"][0] == pytest.approx(v)
-    assert t["remaining_variance"][0] == pytest.approx(v * nv / (v + nv))
+    assert t["remaining_variance"][0] == pytest.approx(v * nv / (v + nv))   # the least that is possible
     assert t.loc[1, ["error_variance", "remaining_variance"]].isna().all()
-    # too few cells for an alarm: the negative estimate is shown, the rest counts as 0
-    assert t["error_variance"][2] == pytest.approx(-nv) and t["remaining_variance"][2] == 0
-    with pytest.raises(ValueError, match="shape"):
-        hidden_value_error(prediction, own[:, :2], expected, pop, Noise(), fields=("a", "b", "c"))
+    # too few cells for an alarm: the negative estimate is shown and counts as 0 for the rest, where only half of the
+    # noise of the published value is left
+    assert t["error_variance"][2] == pytest.approx(-nv) and t["remaining_variance"][2] == pytest.approx(nv / 4)
+    # a prediction that gets no weight leaves the whole noise, however exact it is
+    t = hidden_value_error(prediction, np.full((n, 3), 1e9), own, expected, pop, Noise(), fields=("a", "b", "c"))
+    np.testing.assert_allclose(t["remaining_variance"][[0, 2]], nv)
+    for wrong in ({"own": own[:, :2]}, {"variance": variance[:, :2]}):
+        with pytest.raises(ValueError, match="shape"):
+            hidden_value_error(**{"prediction": prediction, "variance": variance, "own": own, **wrong},
+                               expected=expected, pop=pop, noise=Noise(), fields=("a", "b", "c"))
 
 
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
@@ -771,7 +786,7 @@ def test_hidden_value_error_rejects_predictions_that_are_not_finite(bad):
     values = np.full((200, 2), 20.0)
     prediction = values + 3; prediction[7, 1] = bad
     with pytest.raises(ValueError, match="finite.*second") as error:
-        hidden_value_error(prediction, values, values, np.full(200, 60.0), Noise(), fields=("first", "second"))
+        hidden_value_error(prediction, values, values, values, np.full(200, 60.0), Noise(), fields=("first", "second"))
     assert not isinstance(error.value, SharedNoiseError)
 
 
@@ -804,14 +819,15 @@ def test_combine_matches_the_written_out_formula():
             n = np.arange(25)
             weight = table[int(y)] * np.exp(-(n - p) ** 2 / (2 * v))
             expected[at] = (weight * n).sum() / weight.sum()
-    np.testing.assert_allclose(combine(prediction, variance, published, noise), expected, rtol=1e-12)
+    out = combine(prediction, applied_variance(prediction, variance), published, noise)
+    np.testing.assert_allclose(out, expected, rtol=1e-12)
 
 
 def test_smallest_error_counts_where_the_measured_one_is_smaller():
-    prediction, published = np.array([6.0, 30.0, 6.0]), np.array([3.0, 25.0, 3.0])
-    out = combine(prediction, np.array([0.0, 0.0, 9.0]), published, Noise(), smallest_error=0.45)
-    same = combine(prediction, np.array([2.75, 13.55, 9.0]), published, Noise(), smallest_error=0)
-    np.testing.assert_allclose(out, same, rtol=1e-12)
+    prediction, measured = np.array([[6.0, 30.0], [6.0, 0.0]]), np.array([[0.0, 0.0], [9.0, 0.0]])
+    np.testing.assert_allclose(applied_variance(prediction, measured), [[0.65, 3.05], [9.0, 0.05]])
+    # one value per column
+    np.testing.assert_allclose(applied_variance(prediction, measured, np.array([0.1, 0.45])), [[0.65, 13.55], [9.0, 0.05]])
 
 
 def test_household_total_is_combined_by_its_own_rule(census, monkeypatch):
@@ -829,9 +845,27 @@ def test_household_total_is_combined_by_its_own_rule(census, monkeypatch):
     np.testing.assert_allclose(out, expected, rtol=1e-9)
 
 
+def test_report_measures_the_household_total_with_the_weights_of_its_rule(census, monkeypatch):
+    _, cells, parents, result = census
+
+    def report(**changed):
+        for name, value in changed.items():
+            monkeypatch.setattr(denoise, name, value)
+        table = denoise_cells(cells, parents, Noise(), learn_share=0.5, seed=4).report["hidden_values"]
+        return {r["field"]: r for r in table}
+
+    before, after = report(), report(_HOUSEHOLDS_ERROR=1000)   # the total practically keeps its published number
+    assert list(before.values()) == result.report["hidden_values"]
+    assert before[HOUSEHOLDS.base]["n"] > 150
+    assert before[HOUSEHOLDS.base]["remaining_variance"] < 0.9 * Noise().variance
+    assert after[HOUSEHOLDS.base]["remaining_variance"] == pytest.approx(Noise().variance, rel=0.01)
+    assert after[HOUSEHOLDS.base]["error_variance"] == before[HOUSEHOLDS.base]["error_variance"]
+    assert all(after[t.base] == before[t.base] for t in TARGETS[:-1])
+
+
 def test_combine_is_finite_far_from_the_published_value():
     prediction = np.array([[5000.0, 5000.0, 0.0, 0.0]])
-    out = combine(prediction, np.zeros((1, 4)), np.array([[0.0, 8.0, 8.0, 5000.0]]), Noise())
+    out = combine(prediction, applied_variance(prediction, np.zeros((1, 4))), np.array([[0.0, 8.0, 8.0, 5000.0]]), Noise())
     assert np.isfinite(out).all()
     assert out[0, 0] == pytest.approx(4, abs=0.01) and out[0, 1] == pytest.approx(12, abs=0.2)
 
