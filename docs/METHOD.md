@@ -912,8 +912,10 @@ input knows this number. In small cells, two kinds of inputs do:
   still raise the cells with a 3. Without both kinds of inputs, the surplus of these cells almost disappears (see **Alternatives**).
 
 The prediction therefore resembles the published number more than the true one, and its measured error is too small. It received too
-much weight and raised a published 3, which is too high on average already. As the cells of a square add up to its number, the
-larger cells lost these households. Figure 4 shows this for a cell with a published 3 whose other tables point to 4 households.
+much weight. Like every regression, it pulls the cells towards the mean of similar cells: in Germany, it lies on average 0.47 above
+a published 3 and 0.20 to 0.25 below a published number from 10 to 29. This raised the small cells, although a published 3 is too
+high on average already, and lowered the larger ones. The scaling to the squares hardly changes this (by up to 0.04 households per
+cell). Figure 4 shows the calculation for a cell with a published 3 whose other tables point to 4 households.
 
 <p align="center">
   <picture>
