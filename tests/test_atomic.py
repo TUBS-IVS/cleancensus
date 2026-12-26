@@ -144,7 +144,7 @@ def _config(tmp_path, mode):
         topics = ["{TOPIC}"]
         owner_quote_dash_as_zero = false    # these two read raw files that are not there
         fine_age_groups = false
-        """) + f"[scope]\n{scope}\n[stages]\n{stages}\n", encoding="utf-8")
+        """) + f"[scope]\n{scope}\n[stages]\n{stages}\n[denoise]\nenabled = false\n", encoding="utf-8")
     return load_config(p)
 
 

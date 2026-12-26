@@ -14,8 +14,23 @@ Dates are the date the run was validated or the version was released.
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
 To get all new values at once, fetch the new raw archive (`bash tools/download_raw_data.sh`) and run a config with all
-`[stages]` on, such as `config_mid_controls.toml`, with `--from merge --force`. The sections below name the shorter way
+`[stages]` on, such as `config_denoise.toml`, with `--from merge --force`. The sections below name the shorter way
 for single changes.
+
+### Every feature is on by default
+
+- **Defaults:** `[denoise] enabled` is on in every run from the raw data (all raw→prepared `[stages]` on), and
+  `[harmonize] derived_tenure` and `derived_vacancy` are on unless `extend` is off. Before, all three were off if a config
+  did not name them. Every feature keeps its own switch ([docs/CONFIG.md](docs/CONFIG.md)).
+- **Configs without a `[denoise]` section** are refused in a run from the raw data if their `version_tag` does not end in
+  `_dn`. Add the ending, or keep the former result with `[denoise] enabled = false`.
+- **Configs without `derived_tenure` or `derived_vacancy`** now get these columns. The next run also adds them to the finished
+  files of the same `version_tag`. With `false`, the files stay as they are.
+- **Shipped configs:** `config_full.toml`, `config_tier1_2.toml`, `config_demo.toml` and `config_e2e.toml` run with denoising
+  and have tags ending in `_dn`. Their intermediate files are in `data/work_denoise/`. The first national run computes all
+  stages, unless another run with denoising has already filled this folder. `config_demo.toml` now requires such a national
+  run with denoising, for example of `config_denoise.toml`. `config_mid_controls.toml` remains the run without denoising, for
+  comparisons. `config.example.toml` derives the vacant dwellings, too.
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
@@ -45,16 +60,16 @@ switches of the next sections restore the former fit of their own tables, not a 
   published municipalities were overwritten. `erwerbsstatus` covers persons of all ages, not 15+.
 - **`ages`:** the log says how many residents are lost between the 1 km and the 100 m level.
 
-### Census denoising (optional)
+### Census denoising
 
-- **`[denoise]` switch (off by default, byte-identical when off):** the new stage `denoise` estimates
+- **`[denoise]` switch (byte-identical when off):** the new stage `denoise` estimates
   the age, household-size and household-total values of every 100 m cell from all other published
   tables of the cell and a local profile, and combines the estimate with the published value
   under the noise model of the Zensus 2022 grid. `ages_100m`, `topics8_100m` and `extend_100m` fit to
   the denoised values; the published age tables and household totals in the output files stay
   raw. The run works in `data/work_denoise/`, needs a `version_tag` ending in `_dn` (refused
   without the switch) and all raw→prepared stages. Method and changed columns:
-  [docs/METHOD.md](docs/METHOD.md#7-denoising-of-the-100-m-cells-optional-denoise), keys:
+  [docs/METHOD.md](docs/METHOD.md#7-denoising-of-the-100-m-cells-denoise), keys:
   [docs/CONFIG.md](docs/CONFIG.md#denoise), files: [docs/DATA.md](docs/DATA.md).
 - **`config_denoise.toml`:** national MiD control profile with denoising.
 - **`tools/denoise_check.py`:** acceptance check on the raw tables (exit code 0 if all limits hold).

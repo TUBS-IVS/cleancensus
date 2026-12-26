@@ -7,11 +7,11 @@
 #   uv run cleancensus --config config_full.toml --dry-run
 #   uv run cleancensus --config config_full.toml
 #
-# Resumable: every producer stage caches its artifact in data/work/ and is
+# Resumable: every producer stage caches its artifact in data/work_denoise/ and is
 # skipped on re-run. Use --from <stage> to restart mid-chain, --force to redo.
 
 [data]
-version_tag = "v3_full"
+version_tag = "v3_full_dn"
 
 [harmonize]
 topics = "all"           # all 14 catalog topics (tiers 1+2+3)
@@ -36,3 +36,6 @@ topics8   = true
 aggs      = true
 regiostar = true         # needs data/raw/regiostar/bbsr-referenz-gebietsstand-2022.xlsx
 extend    = true
+
+[denoise]
+enabled = true           # default; false needs a version_tag without the ending "_dn"

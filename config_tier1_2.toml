@@ -3,7 +3,7 @@
 # config_denoise.toml. Sanity auto-validates sum(cats)==adj for all 9.
 
 [data]
-version_tag = "v3_tier1_2"
+version_tag = "v3_tier1_2_dn"
 
 [harmonize]
 tiers = [1, 2]
@@ -27,3 +27,6 @@ topics8   = true
 aggs      = true
 regiostar = true
 extend    = true
+
+[denoise]
+enabled = true           # default; false needs a version_tag without the ending "_dn"

@@ -45,8 +45,8 @@ def test_registry_order_and_completeness():
     assert impl["topics8_1km"] and impl["topics8_100m"] and impl["aggs"] and impl["regiostar"]
 
 
-def test_default_plan_only_extend_runs(tmp_path):
-    # no data files in a fresh tmp inputs dir -> extend would run, tenure disabled, sanity runs
+def test_default_plan_runs_extend_and_what_follows(tmp_path):
+    # no data files in a fresh tmp inputs dir -> extend would run, and tenure, vacancy and sanity after it
     cfg = _cfg(tmp_path, """
         [data]
         inputs_dir = "in"
@@ -55,8 +55,8 @@ def test_default_plan_only_extend_runs(tmp_path):
     actions = {s["name"]: s["action"] for s in plan(cfg)}
     assert actions["extend_1km"] == "run"
     assert actions["extend_100m"] == "run"
-    assert actions["tenure"] == "skip-disabled"
-    assert actions["vacancy"] == "skip-disabled"
+    assert actions["tenure"] == "run"
+    assert actions["vacancy"] == "run"
     assert actions["sanity"] == "run"
     assert actions["merge"] == "skip-disabled"
 
@@ -113,7 +113,7 @@ RAW_STAGES = [s for s in PRODUCER_STAGES if s != "extend"]
 
 
 def _stages(tmp_path, on, extend=True):
-    return _cfg(tmp_path, "[stages]\n" + "".join(f"{s} = true\n" for s in on)
+    return _cfg(tmp_path, "[denoise]\nenabled = false\n[stages]\n" + "".join(f"{s} = true\n" for s in on)
                 + f"extend = {str(extend).lower()}\n")
 
 
@@ -144,7 +144,7 @@ def test_extend_accepts_one_source(tmp_path, on, extend):
     check_extend_inputs(_stages(tmp_path, on, extend))
 
 
-def test_denoise_is_skipped_without_the_switch(tmp_path):
+def test_denoise_is_skipped_on_prepared_inputs(tmp_path):
     cfg = _cfg(tmp_path, "")
     actions = {s["name"]: s["action"] for s in plan(cfg)}
     assert actions["denoise"] == "skip-disabled"
@@ -713,6 +713,7 @@ def _put_births(cfg, level, *, two_level, foreign=20.0, name=None):
 def _birth_config(tmp_path, two_level, *, topics8=True, extra=""):
     """Without the fine age groups: the 1 km tables of ``_put_births`` do not have them."""
     return _cfg(tmp_path, f"[harmonize]\nfine_age_groups = false\ntwo_level_topics = {str(two_level).lower()}\n"
+                          "derived_tenure = false\nderived_vacancy = false\n"
                           f"[stages]\ntopics8 = {str(topics8).lower()}\naggs = true\n{extra}\n")
 
 
@@ -1023,7 +1024,7 @@ KEY_STAGES = ("gemeinde", "gender", "topics8", "aggs", "regiostar")
 
 
 def _key_config(tmp_path, off=(), extra=""):
-    return _cfg(tmp_path, "[harmonize]\nfine_age_groups = false\n[stages]\n"
+    return _cfg(tmp_path, "[harmonize]\nfine_age_groups = false\nderived_tenure = false\nderived_vacancy = false\n[stages]\n"
                 + "".join(f"{s} = true\n" for s in KEY_STAGES if s not in off) + extra)
 
 
@@ -1137,6 +1138,8 @@ def _linked(setting, value):
 
 
 def _output_config(tmp_path, settings, *, subset=False, extend=True):
+    """Without owners and vacant dwellings unless ``settings`` asks for them."""
+    settings = {"derived_tenure": False, "derived_vacancy": False, **settings}
     scope = '[scope]\nmode = "subset"\nars_prefixes = ["03101"]\n' if subset else ""
     return _cfg(tmp_path, "[harmonize]\n" + "".join(f"{k} = {str(v).lower()}\n" for k, v in settings.items())
                 + scope + f"[stages]\nextend = {str(extend).lower()}\n")

@@ -40,7 +40,7 @@ def test_dry_run_tenure_disabled_shows_skip(tmp_path):
     from cleancensus.config import load_config
     from cleancensus.pipeline import plan
 
-    cfg_path = _write(tmp_path)  # derived_tenure defaults False
+    cfg_path = _write(tmp_path, "[harmonize]\nderived_tenure = false\n")
     assert main(["--config", str(cfg_path), "--dry-run"]) == 0
     steps = {s["name"]: s["action"] for s in plan(load_config(str(cfg_path)))}
     assert steps["tenure"] == "skip-disabled"

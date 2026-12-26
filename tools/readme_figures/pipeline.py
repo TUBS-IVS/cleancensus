@@ -6,7 +6,7 @@ from tools.readme_figures import svgkit as kit
 
 SECONDS = 12.0
 FAMILIES = {"tables": ("Census tables", kit.PUBLISHED), "persons": ("Persons", kit.RESTORED), "topics": ("Topics", kit.PINK),
-            "derived": ("Derived values", kit.GREEN), "checks": ("Checks", "#ffffff"), "denoise": ("Optional denoising", kit.VIOLET)}
+            "derived": ("Derived values", kit.GREEN), "checks": ("Checks", "#ffffff"), "denoise": ("Denoising", kit.VIOLET)}
 # stage -> name (one or two lines), family, center in the wide figure, center in the phone figure
 STAGES = {
     "merge": (("Merged", "tables"), "tables", (72, 214), (250, 62)),
@@ -60,8 +60,7 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
     links = _needed(registry)
     for dep, name in links:
         path = _link(at[dep], at[name], wide)
-        optional = ' stroke-dasharray="4 8"' if "denoise" in (dep, name) else ""
-        body.append(f'<path fill="none" stroke="#3a4a80" stroke-width="3"{optional} d="{path}"/>'
+        body.append(f'<path fill="none" stroke="#3a4a80" stroke-width="3" d="{path}"/>'
                     f'<path class="f motion" style="animation-delay:{kit.num(order[dep], 2)}s" pathLength="100" fill="none"'
                     f' stroke="{FAMILIES[STAGES[dep][1]][1]}" stroke-width="4" stroke-linecap="round" d="{path}"/>')
     for name, (words, family, *_) in STAGES.items():
@@ -72,9 +71,10 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
             body.append(f'<circle cx="{x}" cy="{y}" r="19" fill="{kit.PANEL}" stroke="{kit.VIOLET}" stroke-width="3"/>')
         body.append(f'<circle cx="{x}" cy="{y}" r="12" fill="{kit.PANEL}" stroke="{color}" stroke-width="4"/>' if family == "denoise"
                     else f'<circle cx="{x}" cy="{y}" r="12" fill="{color}"/>')
-        top = y - 66 if name.endswith("_1km") else y + 48
+        free = name == "totals"  # the line to the denoising passes below this dot, on the phone to the right of it
+        top = y - 18 - 24 * len(words) if free or name.endswith("_1km") else y + 48
         body.append(kit.lines(words, x, top, 21, anchor="middle", spacing=1.15) if wide else
-                    kit.text(" ".join(words), x + 34, y + 9, 25))
+                    kit.text(" ".join(words), x - 34 if free else x + 34, y + 9, 25, anchor="end" if free else "start"))
     body.append(f'<rect y="{picture}" width="{width}" height="{bar}" fill="{kit.PANEL}"/>')
     x, y = 48.0 if wide else 36.0, picture + 46
     for i, (family, (words, color)) in enumerate(FAMILIES.items()):

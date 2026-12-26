@@ -139,7 +139,8 @@ def _config(root, switch, topics=TOPICS, scope=""):
     root.mkdir()
     (root / "c.toml").write_text(
         '[data]\ninputs_dir = "in"\noutputs_dir = "out"\nversion_tag = "t"\n'
-        f"[harmonize]\ntopics = {[*topics]}\n{SWITCH} = {str(switch).lower()}\n{scope}".replace("'", '"'),
+        f"[harmonize]\ntopics = {[*topics]}\n{SWITCH} = {str(switch).lower()}\n"
+        f"derived_tenure = false\nderived_vacancy = false\n{scope}".replace("'", '"'),
         encoding="utf-8")
     cfg = load_config(root / "c.toml")
     cfg.inputs_dir.mkdir()
