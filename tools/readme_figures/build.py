@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from tools.readme_figures import charts, fit, svgkit as kit
+from tools.readme_figures import charts, fit, households, svgkit as kit
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
@@ -27,7 +27,7 @@ def load(name: str):
 def figures() -> dict[str, Figure]:
     squares, topics, grid = load("squares.csv"), load("topics.json"), load("grid.json")
     example, entries = load("example.json"), load("corrections.json")
-    region, small = load("diagonal.csv"), load("ipf.json")
+    region, small, classes = load("diagonal.csv"), load("ipf.json"), load("small_cells.json")
     cell, germany = load("regression.json"), load("mean_age.json")
     return {
         "hero": lambda width: hero(squares, width),
@@ -42,6 +42,8 @@ def figures() -> dict[str, Figure]:
         "regression": lambda width: regression(cell, width),
         "mean-age": lambda width: mean_age(germany, width),
         "noise": charts.noise,
+        "small-cells": lambda width: households.small_cells(classes, width),
+        "estimate": households.estimate,
     }
 
 

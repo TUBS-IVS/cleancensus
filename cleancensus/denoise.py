@@ -10,7 +10,7 @@ how each target value follows from all other tables of the same cell, and
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from math import erf, sqrt
 from pathlib import Path
@@ -405,6 +405,13 @@ def _blocks(rows: np.ndarray) -> Iterator[np.ndarray]:
         yield rows[start:start + _BLOCK]
 
 
+# Rule for the household total (``calibrated_households``). The numbers are measured on the published km squares,
+# see "Household total" in docs/METHOD.md.
+_HOUSEHOLDS_BEHIND_3 = 2.72  # true households behind a published 3, on average
+_HOUSEHOLDS_GAUSS_FROM = 4  # from here on the weighted mean: for 4 and 5 the noise table yields too many households
+_HOUSEHOLDS_ERROR = 0.45  # smallest error variance per predicted household, 0.1 for the other fields
+
+
 class SharedNoiseError(ValueError):
     """The prediction knows the noise of the value it was compared with."""
 
@@ -526,8 +533,9 @@ class LinearModel:
     (11, T) is the error variance per expected count.  ``excluded`` lists by
     target the fields that can carry its noise (see ``shared_groups``).
     ``size_class_edges`` and ``noise_variance`` are those the model was learned
-    with.  ``predict`` checks the edges; it does not know the noise model, so
-    whoever loads a model has to compare the noise variance.
+    with, ``calibrated_households`` tells whether a published 3 was learned as the
+    households behind it (see ``fit``).  ``predict`` checks the edges; it does not
+    know the noise model and the rule, so whoever loads a model has to compare them.
     """
 
     names: tuple[str, ...]
@@ -537,6 +545,7 @@ class LinearModel:
     excluded: dict[str, tuple[str, ...]]
     size_class_edges: tuple[int, ...]
     noise_variance: float
+    calibrated_households: bool = False
 
     def save(self, path: str | Path) -> None:
         pairs = [(target, field) for target, fields in self.excluded.items() for field in fields]
@@ -545,7 +554,8 @@ class LinearModel:
                      coefficients=self.coefficients, error_ratio=self.error_ratio,
                      excluded=np.array(pairs, dtype=np.str_).reshape(-1, 2),
                      size_class_edges=np.array(self.size_class_edges),
-                     noise_variance=np.array(self.noise_variance))
+                     noise_variance=np.array(self.noise_variance),
+                     calibrated_households=np.array(self.calibrated_households))
 
     @classmethod
     def load(cls, path: str | Path) -> LinearModel:
@@ -555,7 +565,9 @@ class LinearModel:
                 excluded[target] = excluded.get(target, ()) + (field,)
             return cls(tuple(data["names"].tolist()), tuple(data["targets"].tolist()),
                        data["coefficients"], data["error_ratio"], excluded,
-                       tuple(data["size_class_edges"].tolist()), float(data["noise_variance"]))
+                       tuple(data["size_class_edges"].tolist()), float(data["noise_variance"]),
+                       # Files from before the rule do not have the entry.
+                       "calibrated_households" in data and bool(data["calibrated_households"]))
 
 
 def _barred_inputs(names: Sequence[str], columns: np.ndarray,
@@ -585,7 +597,8 @@ def _linear_prediction(features: Features, rows: np.ndarray,
 
 
 def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[str],
-        noise: Noise, *, min_class_cells: int = 300) -> LinearModel:
+        noise: Noise, *, min_class_cells: int = 300,
+        calibrated_households: bool = False) -> LinearModel:
     """Learn each target field from all other features, on the cells ``learn`` (bool).
 
     One ridge regression per size class and target.  ``own`` are the published
@@ -600,6 +613,11 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
 
     The error ratios are measured on the learning cells themselves, which is
     accurate only for many cells; a warning is logged below 100,000.
+
+    With ``calibrated_households`` a published household total of 3 is learned as
+    the mean of the true totals behind it, since 1 and 2 are published as 3 too.
+    Its error ratio still compares with the published 3; ``denoise_cells`` puts a
+    larger smallest error in its place.
     """
     own, learn = np.asarray(own), np.asarray(learn)
     n, k = features.expected.shape
@@ -609,6 +627,7 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
             f"got own {own.shape}, learn {learn.dtype} {learn.shape}, {len(units)} units"
         )
     names, columns = features.names, features.target_columns
+    households = names.index(HOUSEHOLDS.base) if calibrated_households else None
     # Population 0 takes a cell out of the comparison without copying the rest.
     shared = shared_groups(own, np.where(learn, features.pop, 0), units, columns, noise)
     barred = _barred_inputs(names, columns, shared)
@@ -622,10 +641,16 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
     for b in learned:
         rows = np.flatnonzero(learn & (classes == b))
         gram = np.zeros((len(names), len(names)))
+        fewer = np.zeros(len(names))
         for block in _blocks(rows):
             z = features.z[block].astype(np.float64)
             gram += z.T @ z
+            if calibrated_households:
+                three = own[block, households] == 3
+                fewer += (_HOUSEHOLDS_BEHIND_3 - 3) / features.scale[block[three], households] @ z[three]
         gram_ridge = gram + (20 + 0.002 * len(rows)) * np.eye(len(names))
+        if calibrated_households:  # below, this column is only the right-hand side of its own regression
+            gram[:, households] += fewer
         for j, c in enumerate(columns):
             use = np.flatnonzero(~barred[b, j])
             coefficients[b, j, use] = np.linalg.solve(gram_ridge[np.ix_(use, use)], gram[use, c])
@@ -669,7 +694,7 @@ def fit(features: Features, own: np.ndarray, learn: np.ndarray, units: Sequence[
             f"ratios are too optimistic, and fields that count the same group may stay undetected"
         )
     return LinearModel(names, tuple(names[c] for c in columns), coefficients, error_ratio,
-                       excluded, SIZE_CLASS_EDGES, noise.variance)
+                       excluded, SIZE_CLASS_EDGES, noise.variance, calibrated_households)
 
 
 def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndarray]:
@@ -721,8 +746,8 @@ def predict(model: LinearModel, features: Features) -> tuple[np.ndarray, np.ndar
 _COMPARISON_MIN_POP = 30  # smaller cells are left out of the hidden-value comparison
 
 
-def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.ndarray,
-                       pop: np.ndarray, noise: Noise, *,
+def hidden_value_error(prediction: np.ndarray, variance: np.ndarray, own: np.ndarray,
+                       expected: np.ndarray, pop: np.ndarray, noise: Noise, *,
                        fields: Sequence[str] = tuple(t.base for t in TARGETS)) -> pd.DataFrame:
     """Error variance of predictions, measured against the published values left out of them.
 
@@ -731,20 +756,20 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
     mean squared difference is the error variance plus the noise variance.  This
     is a close approximation: a small trace of the noise reaches the prediction
     through the local profile (see ``predict``).
-    ``remaining_variance`` is what is left once the published value is combined
-    with the prediction.  Uses cells with at least 30 inhabitants and an
-    expected count of at least 8.
+    ``remaining_variance`` is the error variance of the estimate, i.e. of the mean
+    of prediction and published value with the weights that ``combine`` takes from
+    ``variance`` (see ``applied_variance``).  Uses cells with at least 30
+    inhabitants and an expected count of at least 8.
 
     Raises SharedNoiseError if an error variance from 150 cells or more is
     negative: then the prediction follows the noise of the hidden value.
     """
-    prediction, own, expected = np.asarray(prediction), np.asarray(own), np.asarray(expected)
-    pop = np.asarray(pop)
+    prediction, variance, own, expected, pop = map(np.asarray, (prediction, variance, own, expected, pop))
     shape = (len(pop), len(fields))
-    if not prediction.shape == own.shape == expected.shape == shape:
+    if not prediction.shape == variance.shape == own.shape == expected.shape == shape:
         raise ValueError(
             f"hidden_value_error: expected the shape {shape} (cells, fields), got prediction "
-            f"{prediction.shape}, own {own.shape}, expected {expected.shape}"
+            f"{prediction.shape}, variance {variance.shape}, own {own.shape}, expected {expected.shape}"
         )
     finite = np.isfinite(prediction)
     if not finite.all():
@@ -755,9 +780,13 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
     for j, field in enumerate(fields):
         q = (pop >= _COMPARISON_MIN_POP) & (expected[:, j] >= 8)
         n = int(np.count_nonzero(q))
-        v = np.mean((prediction[q, j] - _counts(own[q, j])) ** 2) - nv if n else np.nan
-        # A variance estimated from few cells can fall below 0.
-        remaining = max(v, 0.0) * nv / (max(v, 0.0) + nv) if n else np.nan
+        v = remaining = np.nan
+        if n:
+            squared = (prediction[q, j] - _counts(own[q, j])) ** 2
+            v = np.mean(squared) - nv
+            weight = nv / (variance[q, j].astype(np.float64) + nv)  # of the prediction
+            # A variance estimated from few cells can fall below 0.
+            remaining = max(np.mean(weight ** 2 * (squared - nv)), 0.0) + np.mean((1 - weight) ** 2) * nv
         rows.append((field, n, v, remaining))
     table = pd.DataFrame(rows, columns=["field", "n", "error_variance", "remaining_variance"])
     alarm = table[(table["n"] >= 150) & (table["error_variance"] < 0)]
@@ -773,19 +802,25 @@ def hidden_value_error(prediction: np.ndarray, own: np.ndarray, expected: np.nda
 _POSTERIOR_BLOCK = 500_000  # values below gauss_from combined at a time (25 true values each)
 
 
+def applied_variance(prediction: np.ndarray, variance: np.ndarray,
+                     smallest_error: float | np.ndarray = 0.1) -> np.ndarray:
+    """Error variance used for a prediction: at least 0.05 + ``smallest_error`` * prediction."""
+    return np.maximum(variance, 0.05 + smallest_error * np.asarray(prediction, dtype=np.float64))
+
+
 def combine(prediction: np.ndarray, variance: np.ndarray, published: np.ndarray,
             noise: Noise) -> np.ndarray:
     """Best estimate from a prediction and the published value, same shape as both.
 
-    The error variance is at least 0.05 + 0.1 * prediction.  From ``gauss_from``
-    on, the two are averaged with the inverse of their variances as weights.
+    ``variance`` is the error variance of the prediction (see ``applied_variance``).
+    From ``gauss_from`` on, the two are averaged with the inverse of their variances
+    as weights.
     Smaller published values, and unpublished ones (0), are noisy in an uneven
     way: there the result is the mean over the possible true values, weighted by
     the exact noise table and a normal curve around the prediction.
     """
     prediction = np.asarray(prediction, dtype=np.float64)
     published = _counts(published)
-    variance = np.maximum(variance, 0.05 + 0.1 * prediction)
     out = ((prediction / variance + published / noise.variance)
            / (1 / variance + 1 / noise.variance))
 
@@ -880,7 +915,8 @@ def _km_position(ids: pd.Series) -> np.ndarray:
 
 def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
                   learn_share: float, seed: int, model: LinearModel | None = None,
-                  exclude_from_learning: np.ndarray | None = None) -> DenoiseResult:
+                  exclude_from_learning: np.ndarray | None = None,
+                  calibrated_households: bool = True) -> DenoiseResult:
     """Denoise the target fields of all 100 m cells.
 
     ``cells`` and ``parents`` (km squares) carry the columns of the merge stage
@@ -896,6 +932,13 @@ def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
     published values, with 0 for unpublished ones.  Household sizes and total
     are not made to add up here.
 
+    ``calibrated_households`` corrects the household total.  Its prediction is
+    compared with the published number, whose noise other fields of a small cell
+    carry and whose very presence their gaps reveal, so the measured error comes
+    out far too small: the rule sets a larger one.  A published 3 is learned as the
+    households behind it (see ``fit``), and only a 3 goes through the noise table,
+    which yields too many households for a published 4 or 5.
+
     The hidden values of the report are out of sample: they are those of
     ``exclude_from_learning`` if given, else those of the squares not drawn.
     """
@@ -903,6 +946,11 @@ def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
         raise ValueError(
             f"denoise_cells: the model was learned with the noise variance "
             f"{model.noise_variance}, not {noise.variance}"
+        )
+    if model is not None and model.calibrated_households != calibrated_households:
+        raise ValueError(
+            f"denoise_cells: the model was learned with calibrated_households = "
+            f"{model.calibrated_households}, not {calibrated_households}"
         )
     n = len(cells)
     if exclude_from_learning is not None:
@@ -948,7 +996,8 @@ def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
         rows = np.flatnonzero(learn)
         learned = len(rows)
         own, features = published_and_features(rows)
-        model = fit(features, own, np.ones(learned, dtype=bool), [f.unit for f in COUNT_FIELDS], noise)
+        model = fit(features, own, np.ones(learned, dtype=bool), [f.unit for f in COUNT_FIELDS], noise,
+                    calibrated_households=calibrated_households)
         del own, features
 
     values = np.empty((n, len(TARGETS)))
@@ -957,21 +1006,28 @@ def denoise_cells(cells: pd.DataFrame, parents: pd.DataFrame, noise: Noise, *,
     ten_year = slice(0, len(TEN_YEAR))
     five_class = slice(ten_year.stop, ten_year.stop + len(FIVE_CLASS))
     household_fields = slice(five_class.stop, len(TARGETS))  # sizes, then the total
+    smallest_error = np.full(len(TARGETS), 0.1)
+    if calibrated_households:
+        smallest_error[-1] = _HOUSEHOLDS_ERROR
     compared, mixed_cells = [], 0
     predicted_rows = np.flatnonzero(predicted)
     for start in range(0, len(predicted_rows), _PREDICTION_BLOCK):
         rows = predicted_rows[start:start + _PREDICTION_BLOCK]
         own, features = published_and_features(rows)
         prediction, variance = predict(model, features)
+        variance = applied_variance(prediction, variance, smallest_error)
         own = own[:, features.target_columns]
         expected = features.expected[:, features.target_columns]
         del features
 
         keep = hidden[rows] & (pop[rows] >= _COMPARISON_MIN_POP)
-        compared.append([a[keep].astype(np.float32) for a in (prediction, own, expected)]
+        compared.append([a[keep].astype(np.float32) for a in (prediction, variance, own, expected)]
                         + [pop[rows][keep]])
 
         estimate = combine(prediction, variance, own, noise)
+        if calibrated_households:
+            estimate[:, -1] = combine(prediction[:, -1], variance[:, -1], own[:, -1],
+                                      replace(noise, gauss_from=_HOUSEHOLDS_GAUSS_FROM))
         households = _counts(own[:, -1])
         mixed = np.zeros(len(rows), dtype=bool)
         for table in (ten_year, five_class):

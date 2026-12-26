@@ -31,7 +31,6 @@ for single changes.
   stages, unless another run with denoising has already filled this folder. `config_demo.toml` now requires such a national
   run with denoising, for example of `config_denoise.toml`. `config_mid_controls.toml` remains the run without denoising, for
   comparisons. `config.example.toml` derives the vacant dwellings, too.
-- **Known limit:** denoising gives cells with few households too many of them ([docs/METHOD.md](docs/METHOD.md#known-limits)).
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
 
@@ -103,7 +102,9 @@ switches of the next sections restore the former fit of their own tables, not a 
   (`[run] consistency_report`, default `true`).
 - **New file names:** the values change, so the national profiles `config_mid_controls.toml` and `config_denoise.toml` write new
   names, and the old names stay with the old files: `v6_midctrl` and `v6_midctrl_dn` with this change, `v7_midctrl` and
-  `v7_midctrl_dn` since the [rules for small cells](#small-cells-homes-shared-household-groups-and-expected-owners-change).
+  `v7_midctrl_dn` since the [rules for small cells](#small-cells-homes-shared-household-groups-and-expected-owners-change), and
+  `v8_midctrl_dn` since the [rule for the number of households](#number-of-households-changes-with-denoising). Files without
+  denoising do not change with the last one.
 
 ### Ages change
 
@@ -217,6 +218,21 @@ reasons and numbers: [docs/METHOD.md](docs/METHOD.md#rules-for-small-cells-and-h
 - **Tools:** `tools/check_municipalities.py` compares a finished 100 m file with the municipal tables of the census, and
   `tools/small_cell_constants.py` measures the constants of the new rules again
   ([docs/METHOD.md](docs/METHOD.md#9-checks-from-outside-and-constants)).
+
+### Number of households changes with denoising
+
+- **New switch** `[denoise] calibrated_households`, `true` by default. The denoising moved households into small cells: a published 3,
+  which is too high on average, was raised further. The number of households now follows a rule of its own. Rule, reason and
+  numbers: [docs/METHOD.md](docs/METHOD.md#household-total).
+- Only the household tables, the owners and the renters of files with denoising change. The ages and all files without denoising
+  stay. With `false`, the columns of the former denoising result bit by bit.
+- **Existing files:** `config_denoise.toml` writes `v8_midctrl_dn`. Work files of the former denoising count as computed with other
+  settings and are computed again. A stored model (`model_path`) of the former denoising needs `calibrated_households = false`.
+- **Report of the denoising:** the remaining variance in `denoise_report_<tag>.json` and in `tools/denoise_check.py` now follows
+  from the weights that the estimate uses in each cell, so that it also shows this rule. Before, it assumed one common, best weight
+  for all cells. The values of all fields change, most of them become smaller. The estimates stay. Reports written before this change
+  hold the former definition, also the one of the first build of `v8_midctrl_dn` on 25 December 2026.
+- `tools/small_cell_constants.py` also measures how many households stand behind a published number.
 
 ### `tenure` and `vacancy` can run again
 

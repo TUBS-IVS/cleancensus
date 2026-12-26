@@ -115,7 +115,7 @@ With `[denoise] enabled`, all files are written into `data/work_denoise/`, and t
 |---|---|
 | `09_denoise_100m.parquet` | `GITTER_ID_100m` and the 21 corrected fields under their original names, i.e. both age tables, the household sizes and the number of households. The values are fractions and are read by later stages. The columns that change as a result are listed in [METHOD.md](METHOD.md#use-in-the-fits) |
 | `09_denoise_model.npz` | The learned regressions (coefficients, error ratios, excluded fields), which can be used again through `model_path` |
-| `09_denoise_report.json` | Parameters of the run, numbers of cells, error and remaining variance of the hidden values, excluded fields, small cells that keep half of the published ages; no values of single cells |
+| `09_denoise_report.json` | Parameters of the run, numbers of cells, error variance of the prediction (`error_variance`) and of the estimate (`remaining_variance`) from the [hidden values](METHOD.md#measurement-and-acceptance), excluded fields, small cells that keep half of the published ages; no values of single cells |
 
 After `extend_100m` has written the 100 m file, the model and the report are copied to `outputs_dir` as
 `denoise_model_<version_tag>.npz` and `denoise_report_<version_tag>.json` (with `_SUBSET` for a subset), even if the stage `denoise`
@@ -309,7 +309,7 @@ The report is read by the column `guaranteed`:
 
 - **`true`:** A value of `at_least_one` above 0 or the status `error` causes a warning in the log, one per topic and level. It
   indicates a defect, unless the log also reports that the [raking](METHOD.md#raking-rake_to_margins) of this topic stopped at its
-  limit with a deviation of the same size. In the finished national files (`v7_midctrl` and `v7_midctrl_dn`), this concerns five
+  limit with a deviation of the same size. In the finished national files (`v7_midctrl` and `v8_midctrl_dn`), this concerns five
   classes of the heating fuel (`Energietraeger`) and one class of the floor area
   (`Wohnflaeche`) at 1 km, each in one or two squares and by at most 3.9 dwellings.
   A `fail` with smaller deviations only is no defect, since it results from 32-bit numbers and from the fit, which meets the sums
@@ -340,7 +340,8 @@ At the end of a run, `run_manifest_<version_tag>.json` is written if `write_mani
 `config_resolved` contains `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, the ten switches of
 [`[harmonize]`](CONFIG.md#harmonize), `consistency_report`, `mode`, `ars_prefixes`, `sanity` and `stages`. With `[denoise] enabled`,
 the block `denoise` is added. It contains the values with which the output was computed (`noise_sd`, `noise_max_shift`, `learn_share`,
-`seed`, `model_path`) and is read from `denoise_report_<version_tag>.json`, or from `09_denoise_report.json` if this file is missing.
+`seed`, `model_path`, `calibrated_households`) and is read from `denoise_report_<version_tag>.json`, or from `09_denoise_report.json`
+if this file is missing.
 If the configuration contains other values, which is possible with `--from sanity`, they are added as `config_values_not_used`. If the
 report is missing or contains no parameters, the block consists of `parameters_unknown` with the reason and of `config_values`.
 

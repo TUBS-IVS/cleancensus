@@ -139,7 +139,7 @@ def _manifest(tmp_path, monkeypatch, body, report=None, kept=None):
 
 def _in_config(tmp_path):
     return {"noise_sd": 1.385, "noise_max_shift": 4, "learn_share": 0.09, "seed": 5,
-            "model_path": str((tmp_path / "m/model.npz").resolve())}
+            "model_path": str((tmp_path / "m/model.npz").resolve()), "calibrated_households": True}
 
 
 def test_manifest_has_no_denoise_block_when_the_switch_is_off(tmp_path, monkeypatch):

@@ -34,6 +34,8 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `pipeline` | Stages and dependencies | `REGISTRY` in `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell: standard, and the weight of dwellings, buildings by type, owners and renters | `TrustBlend` in `cleancensus/harmonization.py`, `SPEC_EXPECTED` in `cleancensus/tenure.py` |
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
+| `small-cells` | Households per cell of the national files `v6_midctrl_dn` and `v8_midctrl_dn` minus the expected number, by the published number, as in the [method description](../../docs/METHOD.md#household-total) | `tables/small_cells.json` |
+| `estimate` | Example of a cell with 3 published households whose other tables point to 4 | `combine` in `cleancensus/denoise.py` |
 | `card-*` | Symbols without data | – |
 
 All numbers of the figures are listed in [`facts.json`](../../docs/assets/readme/facts.json). The harmonized numbers of `square`,

@@ -31,7 +31,7 @@ transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
 > [!IMPORTANT]
 > The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
 > have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
-> version tags before `v7_midctrl`.
+> version tags before `v7_midctrl`, and with denoising all tags before `v8_midctrl_dn`.
 
 <p align="center">
   <picture>
@@ -205,8 +205,8 @@ the regression, the error amounts to 2.41 years on average. With the regression,
 decreases in each of the 400 districts of Germany.
 
 This improvement applies to the average and not to every cell. For 66 % of the residents, the mean age of their cell moves closer
-to the published value, and for the others, it moves away from it. The check only covers the ages. The number of households is
-estimated too high in cells with few households ([known limits](docs/METHOD.md#known-limits)).
+to the published value, and for the others, it moves away from it. The check only covers the ages. The number of households follows
+a rule of its own, since the regression alone would move households from large to small cells ([method](docs/METHOD.md#household-total)).
 
 The regression is part of every run from the raw data. With `enabled = false` in the section
 [`[denoise]`](docs/CONFIG.md#denoise), the files are computed without it. The noise model and further results are described in the
@@ -292,14 +292,30 @@ Saxony.
   row ([method](docs/METHOD.md#shared-household-groups)).
 - **Homes:** The file did not show where residents live outside private households. The new column
   `Pers_ausserhalb_HH_100m-Gitter` estimates them per cell ([method](docs/METHOD.md#residents-outside-private-households)).
+- **Households with the regression:** The [regression](#regression-against-the-census-noise) moved households from large to small
+  cells. The number of households now follows a rule of its own ([method](docs/METHOD.md#household-total)).
 - **Ages:** The published table with eleven fine age groups had been lost when the data source was changed. It is used again for
   the squares of 10 km and 1 km.
 - **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
   The national share of the age is used instead.
 
-All corrections except the last one can be switched off individually ([`[harmonize]`](docs/CONFIG.md#harmonize)). The
-[changelog](CHANGELOG.md) lists the changed columns and the stages that have to be computed again, and the
-[design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/small-cells-phone.svg">
+    <img src="docs/assets/readme/small-cells.svg" width="100%" alt="Animated bar chart with the difference between the households per cell and their expected number in the previous and in this version, by the published number of households. None: −1.30 and +0.03; 3: +0.89 and +0.18; 4: +0.48 and +0.02; 5–6: +0.34 and −0.03; 7–9: +0.22 and +0.02; 10–14: +0.09 and −0.05; 15–29: +0.02 and −0.06; 30+: +0.02 and −0.06. Households in a wrong class of cells: 730,000 and 95,000.">
+  </picture>
+  <br><b>Figure 10.</b> Households per cell of 100 m compared with the expected number, by the published number of households.
+</p>
+
+The corrections of the cells without a household count and of the households with the regression act on the same numbers, and
+Figure 10 shows their joint effect on the national file. The expected number was measured on the squares of 1 km. In the previous
+version (`v6_midctrl_dn`), cells without a published number held 1.3 households too few on average, and cells with a
+published 3 held 0.9 too many. In total, 730,000 of the 40.2 million households were in a class of cells where they do
+not belong. In this version (`v8_midctrl_dn`), it is 95,000.
+
+All corrections except the last one can be switched off individually ([`[harmonize]`](docs/CONFIG.md#harmonize),
+[`[denoise]`](docs/CONFIG.md#denoise)). The [changelog](CHANGELOG.md) lists the changed columns and the stages that have to be
+computed again, and the [design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
 
 ### Limits
 
@@ -325,7 +341,7 @@ The following maps are drawn from the national file `v7_midctrl`, i.e. without d
 
 ![Two maps of Germany at 100 m: population density and share of households that own their home](docs/assets/hero_grids.png)
 
-<p align="center"><b>Figure 10.</b> Population density and home ownership in Germany.</p>
+<p align="center"><b>Figure 11.</b> Population density and home ownership in Germany.</p>
 
 In this file, 44 % of all households own their home.
 
@@ -346,7 +362,7 @@ In this file, 44 % of all households own their home.
   </tr>
 </table>
 
-<p align="center"><b>Figure 11.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
+<p align="center"><b>Figure 12.</b> Six attributes of the 100 m cells in a window of 50 × 50 km around Braunschweig.</p>
 
 The frame marks the extent of the city of Braunschweig, and the scale bar corresponds to 10 km. The vacancy map shows the
 published rates of the cells, and cells without a rate remain empty. Other regions are drawn with
@@ -359,7 +375,7 @@ The share of men is only a rough estimate in small municipalities
 
 ![Two maps of Germany in squares of 5 km: vacant dwellings and average household size](docs/assets/gallery/attribute_gallery_macro.png)
 
-<p align="center"><b>Figure 12.</b> Vacant dwellings and average household size in Germany.</p>
+<p align="center"><b>Figure 13.</b> Vacant dwellings and average household size in Germany.</p>
 
 In this file, 4.3 % of all dwellings are vacant. Vacancy is higher in the east of Germany (6.2 % including Berlin) than in the west
 (3.8 %). The largest households are found in the northwest and in rural Bavaria, and the smallest ones in the large cities, on the
@@ -386,7 +402,7 @@ uv run cleancensus --config config_denoise.toml                  # national run
 
 | File | Content | Version tag |
 |---|---|---|
-| `config_denoise.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v7_midctrl_dn` |
+| `config_denoise.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v8_midctrl_dn` |
 | `config_mid_controls.toml` | The same content without the [regression against the census noise](#regression-against-the-census-noise), for comparisons | `v7_midctrl` |
 | `config_full.toml` | All 14 additional topics | `v3_full_dn` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2_dn` |
@@ -400,10 +416,14 @@ A national run with all 14 additional topics took 14.7 min on average (three run
 30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
 15 December 2026, i.e. before the corrections of this version.
 
-The current national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
+The national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
 virtual Linux server with 64 cores, which ran many other programs at the same time. A complete run took 76 min without and 84 min
 with denoising, and its largest process used at most 50 GB. With fewer other programs, the former files took 44 min the day before.
 These measurements are therefore not comparable with the ones above.
+
+On Linux, a process keeps part of the memory that it no longer needs. The environment variables `ARROW_DEFAULT_MEMORY_POOL=system`,
+`MALLOC_ARENA_MAX=4`, `MALLOC_MMAP_THRESHOLD_=262144` and `MALLOC_TRIM_THRESHOLD_=262144` return it at once. With them, the largest
+process for `v8_midctrl_dn` used 37 GB on the same server, from the stage `gender` on. They do not change the results.
 
 About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 

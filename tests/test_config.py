@@ -468,7 +468,7 @@ def test_section_must_be_a_table(tmp_path):
     ("harmonize", "residents_outside_households"), ("harmonize", "shared_household_groups"),
     ("harmonize", "expected_owners"),
     ("run", "write_manifest"), ("run", "consistency_report"), ("stages", "merge"), ("stages", "extend"),
-    ("denoise", "enabled"),
+    ("denoise", "enabled"), ("denoise", "calibrated_households"),
 ])
 @pytest.mark.parametrize("value", ['"false"', "0"])
 def test_switches_must_be_real_booleans(tmp_path, section, key, value):
@@ -533,6 +533,12 @@ def test_denoise_uses_its_own_work_dir(tmp_path):
     assert cfg.denoise.noise_sd == 1.385
 
 
+def test_household_total_is_calibrated_unless_switched_off(tmp_path):
+    assert load_config(_write(tmp_path, "")).denoise.calibrated_households is True
+    off = load_config(_write(tmp_path, "[denoise]\ncalibrated_households = false\n")).denoise
+    assert off.calibrated_households is False and off.parameters()["calibrated_households"] is False
+
+
 def test_denoise_needs_a_marked_version_tag(tmp_path):
     with pytest.raises(ValueError, match="_dn"):
         load_config(_write(tmp_path, '[data]\nversion_tag = "v3"\n[denoise]\nenabled = true\n'))
@@ -567,7 +573,8 @@ def test_shipped_configs_switch_everything_on(path):
 
 def test_the_two_mid_configs_differ_only_in_the_denoising():
     with_it, without = (load_config(REPO / name) for name in ("config_denoise.toml", "config_mid_controls.toml"))
-    assert with_it.version_tag == without.version_tag + "_dn"
+    # The numbers of the tags can differ: the rule for the household total only changed the file with denoising.
+    assert [cfg.version_tag.split("_", 1)[1] for cfg in (with_it, without)] == ["midctrl_dn", "midctrl"]
     assert replace(with_it, version_tag=without.version_tag, denoise=without.denoise) == without
 
 

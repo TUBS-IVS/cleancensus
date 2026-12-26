@@ -83,7 +83,7 @@ def run_denoise(cfg) -> None:
     model = LinearModel.load(d.model_path) if d.model_path is not None else None
     noise = Noise(sd=d.noise_sd, max_shift=d.noise_max_shift)
     result = denoise_cells(cells, parents, noise, learn_share=d.learn_share, seed=d.seed,
-                           model=model)
+                           model=model, calibrated_households=d.calibrated_households)
     del cells, parents
 
     # All three files count for denoise_complete: write under temporary names, rename last.
@@ -123,7 +123,9 @@ def keep_with_outputs(cfg) -> None:
 
 def _parameters(report: Path) -> dict:
     """The parameters a report names; empty in reports of older runs."""
-    return json.loads(report.read_text(encoding="utf-8")).get("parameters", {})
+    named = json.loads(report.read_text(encoding="utf-8")).get("parameters", {})
+    # Runs from before the rule for the household total do not name it: they were made without it.
+    return {"calibrated_households": False, **named} if named else {}
 
 
 def denoise_mismatch(cfg) -> str | None:

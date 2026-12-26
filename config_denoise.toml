@@ -13,7 +13,7 @@
 
 [data]
 # denoised files are marked by the ending "_dn"
-version_tag = "v7_midctrl_dn"
+version_tag = "v8_midctrl_dn"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]

@@ -618,7 +618,8 @@ def run(raw: Path, out: Path) -> int:
         result = denoise_cells(
             cells, parents, noise,
             learn_share=d.learn_share, seed=d.seed,
-            exclude_from_learning=np.asarray(in_box(x, y, EXCLUDED_AREA)))
+            exclude_from_learning=np.asarray(in_box(x, y, EXCLUDED_AREA)),
+            calibrated_households=d.calibrated_households)
     except SharedNoiseError as error:
         print(f"denoise_check: FAILED, shared noise: {error}", file=sys.stderr)
         return 1
