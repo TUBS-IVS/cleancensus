@@ -64,6 +64,12 @@ def read_controls(path):
 
 
 def run(cells_path, parents_path, controls_path, raw, output):
+    sources = {path.resolve() for path in (cells_path, parents_path, controls_path)}
+    destinations = {level: output / f"household_targets_{level}.parquet"
+                    for level in ("100m", "1km")}
+    for path in destinations.values():
+        if path.resolve() in sources:
+            raise ValueError(f"Report would overwrite an input: {path}")
     controls = read_controls(controls_path)
     cells = pd.read_parquet(cells_path, columns=[CELL, PARENT, *TARGETS, ROOMS[CELL]])
     cells = cells.loc[cells[CELL].isin(controls[CELL])]
@@ -75,7 +81,7 @@ def run(cells_path, parents_path, controls_path, raw, output):
 
     output.mkdir(parents=True, exist_ok=True)
     for level, frame in [("100m", audit.rename(columns={CELL: "ZENSUS100m"})), ("1km", squares)]:
-        with replacing(output / f"household_targets_{level}.parquet") as path:
+        with replacing(destinations[level]) as path:
             frame.to_parquet(path, index=False)
         print(level, len(frame), "rows,", frame.observed_population.count(), "populations,",
               frame.filter(regex=r"^observed_size_\d$").count().sum(), "sizes,",

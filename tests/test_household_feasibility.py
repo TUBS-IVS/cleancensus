@@ -157,3 +157,43 @@ def test_square_household_sum_preserves_cell_precision():
     assert float(square.target_households) == 64 + float(cells.loc[1, HH_ADJ])
     assert square.target_class_sum - square.target_households == square.target_class_gap == 0
     pd.testing.assert_series_equal(audit.target_households, cells[HH_ADJ], check_names=False)
+
+
+def test_unsigned_source_and_controls_can_have_negative_gaps(tmp_path):
+    from cleancensus.household_feasibility import add_rounded_targets
+    from tools.check_household_feasibility import read_controls
+
+    cells = targets()
+    cells[HH_ADJ] = [3, 0]
+    cells[SIZE_COLS[-1]] = [1, 0]
+    cells = cells.astype({name: "uint16" for name in [POP, HH_ADJ, *SIZE_COLS]})
+    path = tmp_path / "controls.parquet"
+    integer_controls(cells, cells[CELL].tolist()).astype("uint16").to_parquet(path)
+    audit = audit_household_targets(cells, published([0] * 6))
+    row = add_rounded_targets(audit, read_controls(path)).iloc[0]
+    assert row.rounded_class_gap == row.target_class_gap == -2
+    assert row.rounded_min_persons_gap == -3 and row.target_min_persons_gap == -4
+
+
+@pytest.mark.parametrize("level", ["100m", "1km"])
+def test_rejects_input_collisions_before_writing_either_report(tmp_path, level):
+    from tools.check_household_feasibility import run
+
+    controls = tmp_path / f"household_targets_{level}.parquet"
+    controls.write_bytes(b"untouched")
+    with pytest.raises(ValueError, match="overwrite"):
+        run(tmp_path / "cells", tmp_path / "parents", controls, tmp_path, tmp_path)
+    assert controls.read_bytes() == b"untouched"
+    assert list(tmp_path.iterdir()) == [controls]
+
+
+def test_unused_square_category_is_not_an_observation():
+    from cleancensus.household_feasibility import ROOMS, summarize_squares
+
+    cells = targets()
+    cells[PARENT] = pd.Categorical(["X", "Y"])
+    audit = audit_household_targets(cells.iloc[:1], published([0] * 6))
+    parents = pd.DataFrame({PARENT: ["X", "Y"], ROOMS[PARENT]: [3, 4]})
+    observed = published([0] * 6).rename(columns={CELL: PARENT})
+    observed[PARENT] = "X"
+    assert summarize_squares(audit, parents, observed)[PARENT].tolist() == ["X"]

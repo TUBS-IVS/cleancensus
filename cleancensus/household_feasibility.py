@@ -37,6 +37,11 @@ def _check_keys(frame, key):
 
 def _class_totals(frame, prefix):
     # The last class is open. Six is its minimum, never a ceiling.
+    # Counts may be unsigned in parquet, but gaps can be negative.
+    for field in ("population", "households", *(f"size_{i}" for i in SIZES)):
+        name = f"{prefix}_{field}"
+        if pd.api.types.is_unsigned_integer_dtype(frame[name]):
+            frame[name] = frame[name].astype("Int64")
     sizes = frame[[f"{prefix}_size_{i}" for i in SIZES]]
     frame[f"{prefix}_class_sum"] = sizes.sum(axis=1, min_count=1)
     frame[f"{prefix}_min_persons"] = sizes.mul(list(SIZES)).sum(axis=1, min_count=1)
@@ -106,7 +111,7 @@ def summarize_squares(audit, parents, observed):
     """
     _check_keys(parents, PARENT)
     # Sum households at the same precision as class totals and their differences.
-    groups = audit.astype({"target_households": "float64"}).groupby(PARENT)
+    groups = audit.astype({"target_households": "float64"}).groupby(PARENT, observed=True)
     totals = groups[audit.filter(regex="^(target|rounded)_").columns.tolist()].sum()
     totals["cells"] = groups.size()
     additive = ["observed_population", "observed_households", "observed_class_sum",
