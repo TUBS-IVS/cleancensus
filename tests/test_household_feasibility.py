@@ -92,7 +92,8 @@ def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path):
     for level, offset, households in [("100m", 50, 2), ("1km", 500, 5)]:
         folder = tmp_path / level
         folder.mkdir()
-        values = published([0, 0, 0, 0, 0, 2]).drop(columns=CELL)
+        # A z22 null in a size row represents the source table's published dash.
+        values = published([None, 0, 0, 0, 0, 2]).drop(columns=CELL)
         values["households_0"] = households
         for name in values:
             pd.DataFrame({"x": 2000 + offset, "y": 1000 + offset,
@@ -113,6 +114,7 @@ def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path):
     assert exported.loc[ids[0], "observed_size_1"] == 0
     square, = pd.read_parquet(tmp_path / "out/household_targets_1km.parquet").itertuples()
     assert square.observed_households == 5 and square.households_over_dwellings
+    assert square.observed_size_1 == 0 and square.observed_bound == "complete"
     assert square.cell_observed_households == 2 and square.cell_observed_missing_sizes == 6
     assert square.cell_observed_min_persons == 12 and square.cell_observed_bound == "partial"
     assert square.target_population == 10.5 and square.rounded_population == 9

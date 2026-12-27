@@ -78,8 +78,9 @@ def _attach_observations(frame, observed, key):
 def audit_household_targets(cells: pd.DataFrame, observed: pd.DataFrame) -> pd.DataFrame:
     """Join finished 100 m cells to sparse z22 values keyed by GITTER_ID_100m.
 
-    Input observation columns are the z22 parquet stems in RAW. Missing
-    source rows remain unknown. Use observed_* .notna() as the mask.
+    Input observation columns use the z22 parquet stems in RAW. Decode
+    size dashes to published zeros before aligning the rows. Missing source
+    rows remain unknown. Use observed_* .notna() as the mask.
     """
     _check_keys(cells, CELL)
     if cells[PARENT].isna().any():

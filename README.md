@@ -490,6 +490,8 @@ require 15 people. The other classes are unknown. Counting the 6+ class at six g
 
 The optional [household audit](tools/check_household_feasibility.py) compares published counts,
 harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
+In the six size classes, a dash in the source is a published zero. The census may have changed
+the count for confidentiality. A missing row stays blank.
 It writes two separate Parquet reports and leaves all targets unchanged. Run
 `python -m tools.check_household_feasibility --help` for the inputs.
 

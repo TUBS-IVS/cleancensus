@@ -8,6 +8,8 @@ Use target_* for harmonized, unrounded values, rounded_* for integer
 controls and observed_* for z22 at the file's own resolution. Each
 observed value is available exactly where it is non-null. The 1 km
 file also reports sums of the selected 100 m observations separately.
+In the six size classes a dash is a published zero, possibly changed
+for confidentiality. Only an absent source row stays unknown.
 """
 
 import argparse
@@ -43,6 +45,10 @@ def read_observations(root, level, ids):
         values = table.set_index(["x", "y"])["value"]
         if not values.index.is_unique:
             raise ValueError(f"duplicate coordinates in {path}")
+        if name.startswith("household_size_group_"):
+            # The official household size workbook defines a dash as zero as
+            # released. z22 stores it as null on an existing coordinate row.
+            values = values.astype("float64").fillna(0)
         result[name] = values.reindex(index).to_numpy()
     return result
 
