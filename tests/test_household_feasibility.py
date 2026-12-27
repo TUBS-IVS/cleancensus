@@ -115,6 +115,7 @@ def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path):
     square, = pd.read_parquet(tmp_path / "out/household_targets_1km.parquet").itertuples()
     assert square.observed_households == 5 and square.households_over_dwellings
     assert square.observed_size_1 == 0 and square.observed_bound == "complete"
+    assert square.cells == 2 and square.excluded_input_cells == 1
     assert square.cell_observed_households == 2 and square.cell_observed_missing_sizes == 6
     assert square.cell_observed_min_persons == 12 and square.cell_observed_bound == "partial"
     assert square.target_population == 10.5 and square.rounded_population == 9

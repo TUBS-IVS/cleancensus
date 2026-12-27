@@ -492,6 +492,8 @@ The optional [household audit](tools/check_household_feasibility.py) compares pu
 harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
 In the six size classes, a dash in the source is a published zero. The census may have changed
 the count for confidentiality. A missing row stays blank.
+Before comparing cell sums with a full square, check `excluded_input_cells` for input cells
+outside the control selection.
 It writes two separate Parquet reports and leaves all targets unchanged. Run
 `python -m tools.check_household_feasibility --help` for the inputs.
 

@@ -8,6 +8,8 @@ Use target_* for harmonized, unrounded values, rounded_* for integer
 controls and observed_* for z22 at the file's own resolution. Each
 observed value is available exactly where it is non-null. The 1 km
 file also reports sums of the selected 100 m observations separately.
+excluded_input_cells counts supplied cells omitted by the control selection
+in each square. Source coverage refers only to the selected cells.
 In the six size classes a dash is a published zero, possibly changed
 for confidentiality. Only an absent source row stays unknown.
 """
@@ -78,12 +80,14 @@ def run(cells_path, parents_path, controls_path, raw, output):
             raise ValueError(f"Report would overwrite an input: {path}")
     controls = read_controls(controls_path)
     cells = pd.read_parquet(cells_path, columns=[CELL, PARENT, *TARGETS, ROOMS[CELL]])
+    available = cells.groupby(PARENT, observed=True).size()
     cells = cells.loc[cells[CELL].isin(controls[CELL])]
     observed = read_observations(raw, "100m", cells[CELL])
     audit = add_rounded_targets(audit_household_targets(cells, observed), controls)
     parents = pd.read_parquet(parents_path, columns=[PARENT, ROOMS[PARENT]])
     published = read_observations(raw, "1km", audit[PARENT].drop_duplicates())
     squares = summarize_squares(audit, parents, published)
+    squares["excluded_input_cells"] = squares[PARENT].map(available).astype("int64") - squares.cells
 
     output.mkdir(parents=True, exist_ok=True)
     for level, frame in [("100m", audit.rename(columns={CELL: "ZENSUS100m"})), ("1km", squares)]:
