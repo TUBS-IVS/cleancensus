@@ -103,7 +103,8 @@ def summarize_squares(audit, parents, observed):
     observations before grouping so a single gap survives aggregation.
     """
     _check_keys(parents, PARENT)
-    groups = audit.groupby(PARENT)
+    # Sum households at the same precision as class totals and their differences.
+    groups = audit.astype({"target_households": "float64"}).groupby(PARENT)
     totals = groups[audit.filter(regex="^(target|rounded)_").columns.tolist()].sum()
     totals["cells"] = groups.size()
     additive = ["observed_population", "observed_households", "observed_class_sum",

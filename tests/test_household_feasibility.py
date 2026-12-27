@@ -139,3 +139,21 @@ def test_invalid_age_counts_cannot_cancel_out_in_population(tmp_path):
     data.to_parquet(tmp_path / "controls.parquet")
     with pytest.raises(ValueError, match="nonnegative"):
         read_controls(tmp_path / "controls.parquet")
+
+
+def test_square_household_sum_preserves_cell_precision():
+    from cleancensus.household_feasibility import ROOMS, summarize_squares
+
+    cells = targets()
+    cells[HH_ADJ] = pd.Series([64, 0.1], dtype="float32")
+    cells[SIZE_COLS[-1]] = cells[HH_ADJ].astype("float64")
+    audit = audit_household_targets(cells, published([0] * 6))
+    parents = pd.DataFrame({PARENT: ["X"], ROOMS[PARENT]: [65]})
+    observed = published([0] * 6).rename(columns={CELL: PARENT})
+    observed[PARENT] = "X"
+
+    square = summarize_squares(audit, parents, observed).iloc[0]
+
+    assert float(square.target_households) == 64 + float(cells.loc[1, HH_ADJ])
+    assert square.target_class_sum - square.target_households == square.target_class_gap == 0
+    pd.testing.assert_series_equal(audit.target_households, cells[HH_ADJ], check_names=False)
