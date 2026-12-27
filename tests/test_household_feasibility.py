@@ -3,8 +3,8 @@
 import pandas as pd
 import pytest
 
-from cleancensus.household_feasibility import audit_household_targets
-from cleancensus.residence_split import CELL, HH_ADJ, PARENT, POP, SIZE_COLS
+from cleancensus.household_feasibility import CELL, PARENT, audit_household_targets
+from cleancensus.plausibility import HH_ADJ, POP, SIZE_COLS
 from cleancensus.vacancy import DWG_ADJ_100
 
 

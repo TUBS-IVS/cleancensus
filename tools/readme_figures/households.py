@@ -20,6 +20,49 @@ BEFORE = "#5a6896"  # previous version, as in the figure of the corrections
 DOT = 10_000  # households per moving dot
 
 
+def household_bound(width: int) -> tuple[str, dict]:
+    """Count the residents of the known households in a fictional 100 m cell."""
+    sizes = [2, 2, 2, 3, 3, 3]
+    population = 14
+    minimum = sum(sizes)
+    step = (width - 100) / minimum
+    pitch = (width - 64) / len(sizes)
+    radius = min(16, pitch / 8)
+    title = "How many people do the known households need?"
+    desc = "Three pairs and three groups of three already need 15 people. The cell lists 14 residents."
+    body = [kit.text("One example cell", 32, 49, 30, kit.TEXT, 500),
+            kit.text("100 m", width - 32, 49, 26, kit.MUTED, anchor="end")]
+    style = ""
+    index = 0
+    for k, size in enumerate(sizes):
+        middle = 32 + (k + .5) * pitch
+        body.append(f'<rect x="{kit.num(middle - pitch / 2 + 5)}" y="82" width="{kit.num(pitch - 10)}"'
+                    f' height="80" rx="14" fill="{kit.PANEL}" stroke="{kit.LINE}" stroke-width="2"/>')
+        for j in range(size):
+            x = middle + (j - (size - 1) / 2) * radius * 2.25
+            end = 50 + (index + .5) * step
+            color = kit.PUBLISHED if index < population else kit.PINK
+            body.append(f'<circle cx="{kit.num(x)}" cy="122" r="{kit.num(radius)}" fill="{kit.PUBLISHED}"/>')
+            # The destination stays visible with motion disabled and between cycles.
+            body.append(f'<circle cx="{kit.num(end)}" cy="269" r="{kit.num(radius)}" fill="{color}"/>')
+            start = 6 + 2 * index
+            style += kit.loop(f"person{index}",
+                              f"0%,{start}%{{transform:translate({kit.num(x - end)}px,-147px);opacity:0}}"
+                              f"{start + 2}%{{opacity:1}}{start + 18}%,86%{{transform:none;opacity:1}}"
+                              "95%,100%{opacity:0}", "6s ease-in-out")
+            body.append(f'<g class="motion person{index}"><circle cx="{kit.num(end)}" cy="269"'
+                        f' r="{kit.num(radius)}" fill="{color}" stroke="{kit.TEXT}" stroke-width="3"/></g>')
+            index += 1
+    boundary = 50 + population * step
+    body.extend([kit.text("3 households of 2", 32 + pitch * 1.5, 202, 26, kit.MUTED, 500, "middle"),
+                 kit.text("3 households of 3", 32 + pitch * 4.5, 202, 26, kit.MUTED, 500, "middle"),
+                 f'<path d="M50 302H{kit.num(boundary)}" stroke="{kit.PUBLISHED}" stroke-width="4"/>',
+                 kit.text(f"{population} residents listed", 50, 349, 27, kit.PUBLISHED, 500),
+                 kit.text(f"At least {minimum} needed", width - 50, 349, 27, kit.PINK, 500, "end")])
+    return kit.document(width, 383, title, desc, style, body), {
+        "illustrative_household_sizes": sizes, "residents": population, "minimum": minimum}
+
+
 def _signed(value: float, digits: int) -> str:
     return f"{value:+.{digits}f}".replace("-", "−") if round(value, digits) else "0"
 

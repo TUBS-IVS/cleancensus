@@ -18,9 +18,11 @@ import pandas as pd
 
 from cleancensus.atomic import replacing
 from cleancensus.household_feasibility import (
-    RAW, ROOMS, TARGETS, add_rounded_targets, audit_household_targets, summarize_squares,
+    CELL, PARENT, RAW, ROOMS, TARGETS, add_rounded_targets, audit_household_targets, summarize_squares,
 )
-from cleancensus.residence_split import CELL, CONTROL_AGES, PARENT, POP
+from cleancensus.plausibility import POP
+
+CONTROL_AGES = (0, 10, 15, 18, 20, 30, 40, 50, 60, 70, 80)
 
 
 def read_observations(root, level, ids):

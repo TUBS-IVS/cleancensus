@@ -36,6 +36,7 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
 | `small-cells` | Households per cell of the national files `v6_midctrl_dn` and `v8_midctrl_dn` minus the expected number, by the published number, as in the [method description](../../docs/METHOD.md#household-total) | `tables/small_cells.json` |
 | `estimate` | Example of a cell with 3 published households whose other tables point to 4 | `combine` in `cleancensus/denoise.py` |
+| `household-bound` | Illustrative lower bound from only two known size classes in one cell | Invented counts in `households.household_bound` |
 | `card-*` | Symbols without data | – |
 
 All numbers of the figures are listed in [`facts.json`](../../docs/assets/readme/facts.json). The harmonized numbers of `square`,

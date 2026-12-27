@@ -10,9 +10,11 @@ With incomplete observations only a proven shortage is reported.
 import numpy as np
 import pandas as pd
 
-from cleancensus.residence_split import CELL, HH_ADJ, PARENT, POP, SIZE_COLS
+from cleancensus.plausibility import HH_ADJ, POP, SIZE_COLS
 from cleancensus.vacancy import DWG_ADJ_1, DWG_ADJ_100
 
+CELL = "GITTER_ID_100m"
+PARENT = "GITTER_ID_1km"
 SIZES = range(1, 7)
 RAW = {
     "population_0": "observed_population",

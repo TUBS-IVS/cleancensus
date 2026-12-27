@@ -347,5 +347,17 @@
    3.763,
    3.288
   ]
+ },
+ "household-bound": {
+  "illustrative_household_sizes": [
+   2,
+   2,
+   2,
+   3,
+   3,
+   3
+  ],
+  "residents": 14,
+  "minimum": 15
  }
 }
