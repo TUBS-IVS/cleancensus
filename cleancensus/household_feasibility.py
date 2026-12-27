@@ -2,7 +2,8 @@
 
 Observed values come exclusively from the named z22 tables. A null means
 unpublished, including when a harmonized value exists. The archived room
-table total is a separate diagnostic and may itself contain filled zeros.
+table total is a separate diagnostic. A zero may be filled, so the
+comparison is unknown unless the dwelling total is positive.
 Gaps are class sum minus households and minimum persons minus population.
 With incomplete observations only a proven shortage is reported.
 """
@@ -69,9 +70,8 @@ def _attach_observations(frame, observed, key):
         if (result[col] < 0).any() or np.isinf(result[col]).any():
             raise ValueError(f"Invalid {col}")
     _class_totals(result, "observed")
-    result["households_over_dwellings"] = result.observed_households.gt(
-        result.room_table_dwellings.astype("Float64")
-    )
+    dwellings = result.room_table_dwellings.astype("Float64")
+    result["households_over_dwellings"] = result.observed_households.gt(dwellings.where(dwellings > 0))
     return result
 
 

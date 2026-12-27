@@ -12,11 +12,11 @@ file also reports sums of the selected 100 m observations separately.
 
 import argparse
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
 
-from cleancensus.atomic import replacing
 from cleancensus.household_feasibility import (
     CELL, PARENT, RAW, ROOMS, TARGETS, add_rounded_targets, audit_household_targets, summarize_squares,
 )
@@ -81,11 +81,14 @@ def run(cells_path, parents_path, controls_path, raw, output):
 
     output.mkdir(parents=True, exist_ok=True)
     for level, frame in [("100m", audit.rename(columns={CELL: "ZENSUS100m"})), ("1km", squares)]:
-        with replacing(destinations[level]) as path:
+        # Stage on the same filesystem without sharing a predictable filename with inputs.
+        with TemporaryDirectory(dir=output) as staging:
+            path = Path(staging) / destinations[level].name
             frame.to_parquet(path, index=False)
+            path.replace(destinations[level])
         print(level, len(frame), "rows,", frame.observed_population.count(), "populations,",
               frame.filter(regex=r"^observed_size_\d$").count().sum(), "sizes,",
-              frame.households_over_dwellings.sum(), "household counts above room table totals")
+              frame.households_over_dwellings.sum(), "household counts above positive room table totals")
 
 
 if __name__ == "__main__":

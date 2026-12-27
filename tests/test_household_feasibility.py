@@ -100,7 +100,11 @@ def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path):
 
     args = (tmp_path / "cells.parquet", tmp_path / "parents.parquet",
             tmp_path / "controls.parquet", tmp_path, tmp_path / "out")
+    args[-1].mkdir()
+    staging = args[-1] / "household_targets_100m.tmp.parquet"
+    staging.write_bytes(b"existing file")
     run(*args)
+    assert staging.read_bytes() == b"existing file"
     exported = pd.read_parquet(tmp_path / "out/household_targets_100m.parquet").set_index("ZENSUS100m")
     assert set(exported.index) == set(ids)
     assert exported.loc[ids[0], "rounded_population"] == 9
@@ -197,3 +201,11 @@ def test_unused_square_category_is_not_an_observation():
     observed = published([0] * 6).rename(columns={CELL: PARENT})
     observed[PARENT] = "X"
     assert summarize_squares(audit, parents, observed)[PARENT].tolist() == ["X"]
+
+
+def test_filled_dwelling_zero_does_not_prove_a_conflict():
+    cells = targets()
+    cells[DWG_ADJ_100.removesuffix("_adj")] = 0
+    result = audit_household_targets(cells, published([0, 0, 0, 0, 0, 2]))
+    assert result.loc[0, "room_table_dwellings"] == 0
+    assert pd.isna(result.loc[0, "households_over_dwellings"])
