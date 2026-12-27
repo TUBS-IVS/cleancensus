@@ -72,7 +72,7 @@ def integer_controls(cells, ids):
     return controls
 
 
-def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path):
+def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path, monkeypatch):
     from tools.check_household_feasibility import run
 
     cells = targets()
@@ -122,6 +122,23 @@ def test_export_scopes_by_controls_and_keeps_parent_evidence_separate(tmp_path):
 
     assert square.observed_class_gap == -3 and square.rounded_min_persons_gap == 3
 
+    controls.iloc[:, 0] = 4
+    controls.to_parquet(args[2])
+    files = [args[-1] / f"household_targets_{level}.parquet" for level in ("100m", "1km")]
+    original = [p.read_bytes() for p in files]
+    write = pd.DataFrame.to_parquet
+
+    def fail_second(frame, path, **kwargs):
+        if path.name == files[1].name:
+            raise OSError("second report")
+        write(frame, path, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pd.DataFrame, "to_parquet", fail_second)
+        with pytest.raises(OSError, match="second report"):
+            run(*args)
+    assert [p.read_bytes() for p in files] == original
+
     path = tmp_path / "100m/population_0.parquet"
     pd.concat([pd.read_parquet(path)] * 2).to_parquet(path)
     with pytest.raises(ValueError, match="duplicate"):
@@ -148,12 +165,14 @@ def test_invalid_age_counts_cannot_cancel_out_in_population(tmp_path):
         read_controls(tmp_path / "controls.parquet")
 
 
-def test_square_household_sum_preserves_cell_precision():
+@pytest.mark.parametrize("dtype", ["float64", "float32"])
+def test_square_household_sum_preserves_cell_precision(dtype):
     from cleancensus.household_feasibility import ROOMS, summarize_squares
 
     cells = targets()
     cells[HH_ADJ] = pd.Series([64, 0.1], dtype="float32")
-    cells[SIZE_COLS[-1]] = cells[HH_ADJ].astype("float64")
+    cells[SIZE_COLS[-1]] = cells[HH_ADJ]
+    cells[SIZE_COLS] = cells[SIZE_COLS].astype(dtype)
     audit = audit_household_targets(cells, published([0] * 6))
     parents = pd.DataFrame({PARENT: ["X"], ROOMS[PARENT]: [65]})
     observed = published([0] * 6).rename(columns={CELL: PARENT})

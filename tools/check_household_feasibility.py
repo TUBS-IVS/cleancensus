@@ -15,6 +15,7 @@ for confidentiality. Only an absent source row stays unknown.
 """
 
 import argparse
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -90,12 +91,26 @@ def run(cells_path, parents_path, controls_path, raw, output):
     squares["excluded_input_cells"] = squares[PARENT].map(available).astype("int64") - squares.cells
 
     output.mkdir(parents=True, exist_ok=True)
-    for level, frame in [("100m", audit.rename(columns={CELL: "ZENSUS100m"})), ("1km", squares)]:
-        # Stage on the same filesystem without sharing a predictable filename with inputs.
-        with TemporaryDirectory(dir=output) as staging:
-            path = Path(staging) / destinations[level].name
-            frame.to_parquet(path, index=False)
-            path.replace(destinations[level])
+    reports = {"100m": audit.rename(columns={CELL: "ZENSUS100m"}), "1km": squares}
+    # Finish both writes first. Restore the first report if the second rename fails.
+    with TemporaryDirectory(dir=output) as staging:
+        temp = Path(staging)
+        first, second = destinations["100m"], destinations["1km"]
+        for level, frame in reports.items():
+            frame.to_parquet(temp / destinations[level].name, index=False)
+        backup = temp / "previous.parquet"
+        if first.is_file():
+            shutil.copyfile(first, backup)
+        (temp / first.name).replace(first)
+        try:
+            (temp / second.name).replace(second)
+        except OSError:
+            if backup.exists():
+                backup.replace(first)
+            else:
+                first.unlink()
+            raise
+    for level, frame in reports.items():
         print(level, len(frame), "rows,", frame.observed_population.count(), "populations,",
               frame.filter(regex=r"^observed_size_\d$").count().sum(), "sizes,",
               frame.households_over_dwellings.sum(), "household counts above positive room table totals")

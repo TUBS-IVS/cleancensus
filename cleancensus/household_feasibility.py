@@ -44,6 +44,8 @@ def _class_totals(frame, prefix):
         if pd.api.types.is_unsigned_integer_dtype(frame[name]):
             frame[name] = frame[name].astype("Int64")
     sizes = frame[[f"{prefix}_size_{i}" for i in SIZES]]
+    if prefix == "target":
+        sizes = sizes.astype("float64")
     frame[f"{prefix}_class_sum"] = sizes.sum(axis=1, min_count=1)
     frame[f"{prefix}_min_persons"] = sizes.mul(list(SIZES)).sum(axis=1, min_count=1)
     complete = sizes.notna().all(axis=1)
@@ -111,8 +113,8 @@ def summarize_squares(audit, parents, observed):
     observations before grouping so a single gap survives aggregation.
     """
     _check_keys(parents, PARENT)
-    # Sum households at the same precision as class totals and their differences.
-    groups = audit.astype({"target_households": "float64"}).groupby(PARENT, observed=True)
+    precision = {col: "float64" for col in audit if col.startswith("target_")}
+    groups = audit.astype(precision).groupby(PARENT, observed=True)
     totals = groups[audit.filter(regex="^(target|rounded)_").columns.tolist()].sum()
     totals["cells"] = groups.size()
     additive = ["observed_population", "observed_households", "observed_class_sum",
