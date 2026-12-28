@@ -1,8 +1,6 @@
-# National MiD control run with every feature switched on. config_mid_controls.toml is the same without denoising.
-# The IPF steps for ages and household tables use denoised cell values; the published age
-# tables and household totals stay raw. All intermediates go to work_denoise/, never to work/.
-# Method: docs/METHOD.md (Denoising). Keys: docs/CONFIG.md ([denoise]), which also gives the
-# memory a national run needs. Acceptance on raw data: python -m tools.denoise_check.
+# National residual correction of the complete v8.1 AB90 output.
+# Keep v8.1, its manifest and its reports in data/outputs. Only independent
+# 100 m categories outside the reporting tolerance can change.
 #
 # Harmonization scope = the MiD-controllable topics plus the building table:
 #   Whg_Gebaeudetyp   -> building_type control (MiD haustyp)
@@ -13,7 +11,8 @@
 
 [data]
 # denoised files are marked by the ending "_dn"
-version_tag = "v8_midctrl_dn"
+version_tag = "v9_ab90_midctrl_dn"
+ab90_reference = "v8.1_midctrl_dn"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]

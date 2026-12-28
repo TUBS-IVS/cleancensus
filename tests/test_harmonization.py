@@ -7,8 +7,10 @@ import pytest
 
 from cleancensus.harmonization import (
     TrustBlend, TopicSpec, rake_to_margins, make_child_totals_adj,
-    downscale_topic, downscale_topics_parallel, impute_orphan_rows_100m,
+    build_topic_specs_for_level, downscale_topic, downscale_topics_parallel, impute_orphan_rows_100m,
 )
+from cleancensus.stages import DOWNSCALE_KW
+from cleancensus.topics import build_new_topic_specs
 
 
 def test_rake_to_margins_hits_both_margins():
@@ -116,6 +118,60 @@ def test_ipf_that_stops_at_its_limit_warns_once_per_topic(caplog, monkeypatch, w
 def test_ipf_that_converges_does_not_warn(caplog, monkeypatch):
     assert _warnings_of_five_parents(caplog, monkeypatch, rake_max_iter=1000,
                                       max_workers=1)[0] == []
+
+
+@pytest.mark.parametrize("topic", [
+    "Familienstand", "Energietraeger", "Heizungsart", "Raeume", "Wohnflaeche",
+    "Geb_Gebaeudetyp", "Geb_AnzahlWohnungen", "Geb_Baujahr", "Geb_Energietraeger",
+    "Whg_Gebaeudetyp", "Whg_Heizungsart", "Pers_Staatsangehoerigkeit",
+    "Pers_ZahlStaatsang", "Pers_Religion", "Fam_Groesse", "Fam_TypNachKindern",
+])
+def test_sparse_independent_tables_meet_both_margins_after_ipf_runs_out(topic):
+    # Two large cells each report a single category. After 1,000 iterations
+    # almost three cases are still in the second category instead of the first.
+    catalog = build_topic_specs_for_level("100m") + build_new_topic_specs("100m", tiers=(1, 2, 3))
+    spec = next(s for s in catalog if s.name == topic)
+    parent = pd.DataFrame(0.0, index=[0], columns=spec.parent_cat_cols)
+    parent["PID"] = "P"
+    parent.loc[0, spec.parent_cat_cols[:2]] = [303., 297.]
+    child = pd.DataFrame(0.0, index=range(3), columns=spec.child_cat_cols)
+    child["PID"] = "P"
+    child[spec.child_row_total_col] = [300., 300., 0.]
+    child.loc[0, spec.child_cat_cols[0]] = 300.
+    child.loc[1, spec.child_cat_cols[1]] = 300.
+
+    fitted = downscale_topic(parent, child, parent_id_col="PID", child_parent_id_col="PID",
+                             spec=spec, **DOWNSCALE_KW).to_numpy()
+    np.testing.assert_allclose(fitted.sum(axis=0)[:2], [303., 297.], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(fitted.sum(axis=1), [300., 300., 0.], atol=1e-10, rtol=0)
+    assert (fitted >= 0).all() and not fitted[2].any() and not fitted[:, 2:].any()
+    # The 100 m stage writes float32. Keep the local mix except for the required transfer.
+    stored = fitted.astype(np.float32).astype(float)
+    np.testing.assert_allclose(stored[:2, :2], [[300., 0.], [3., 297.]], atol=1e-5, rtol=1e-6)
+
+
+def test_residuals_move_only_surpluses_and_leave_good_squares_alone(caplog, monkeypatch):
+    spec = next(s for s in build_topic_specs_for_level("100m") if s.name == "Energietraeger")
+    parent = pd.DataFrame(0.0, index=range(2), columns=spec.parent_cat_cols)
+    parent["PID"] = ["A", "B"]
+    parent.loc[0, spec.parent_cat_cols[:4]] = [97., 94., 103., 106.]
+    parent.loc[1, spec.parent_cat_cols[:4]] = [100.00001, 99.99999, 100., 100.]
+    child = pd.DataFrame(0.0, index=range(8), columns=spec.child_cat_cols)
+    child["PID"] = ["A"] * 4 + ["B"] * 4
+    child[spec.child_row_total_col] = 100.
+    child[spec.child_cat_cols[:4]] = np.tile(np.eye(4) * 100., (2, 1))
+
+    monkeypatch.setattr(logging.getLogger("cleancensus"), "propagate", True)
+    result = downscale_topics_parallel(
+        parent, child, parent_id_col="PID", child_parent_id_col="PID", specs=[spec],
+        max_workers=1, n_chunks=2, rake_max_iter=1,
+    )[spec.name].to_numpy()
+    # A has two surpluses. Each row gives up only its excess and splits it 1:2.
+    np.testing.assert_allclose(result[:4, :4], [[97., 0., 1., 2.], [0., 94., 2., 4.],
+                                               [0., 0., 100., 0.], [0., 0., 0., 100.]], atol=1e-8)
+    # B also hit the limit, but its error is below the report tolerance.
+    np.testing.assert_allclose(result[4:, :4], np.eye(4) * 100., rtol=0, atol=1e-8)
+    assert "rebalanced 1" in caplog.text
 
 
 def test_impute_orphan_rows_scales_signal_to_total():

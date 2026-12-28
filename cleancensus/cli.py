@@ -131,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             "config_file": str(cfg.config_path),
             "config_resolved": {
                 "version_tag": cfg.version_tag,
+                **({"ab90_reference": cfg.ab90_reference} if cfg.ab90_reference else {}),
                 "topics": cfg.topics,
                 "derived_vacancy": cfg.derived_vacancy,
                 "derived_tenure": cfg.derived_tenure,

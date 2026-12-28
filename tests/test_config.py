@@ -563,7 +563,7 @@ def test_denoise_needs_the_raw_to_prepared_stages(tmp_path):
 
 @pytest.mark.parametrize("path", sorted(REPO.glob("config*.toml")), ids=lambda p: p.name)
 def test_shipped_configs_switch_everything_on(path):
-    """All but one: config_mid_controls.toml is config_denoise.toml without denoising, for comparisons."""
+    """Only the comparative config_mid_controls.toml disables denoising on a full run."""
     cfg = load_config(path)
     from_raw = all(cfg.stages[s] for s in RAW_TO_PREPARED)
     denoised = from_raw and path.name != "config_mid_controls.toml"
@@ -572,7 +572,7 @@ def test_shipped_configs_switch_everything_on(path):
 
 
 def test_the_two_mid_configs_differ_only_in_the_denoising():
-    with_it, without = (load_config(REPO / name) for name in ("config_denoise.toml", "config_mid_controls.toml"))
+    with_it, without = (load_config(REPO / name) for name in ("config_v8.toml", "config_mid_controls.toml"))
     # The numbers of the tags can differ: the rule for the household total only changed the file with denoising.
     assert [cfg.version_tag.split("_", 1)[1] for cfg in (with_it, without)] == ["midctrl_dn", "midctrl"]
     assert replace(with_it, version_tag=without.version_tag, denoise=without.denoise) == without

@@ -3,6 +3,8 @@
 Every run is described by one TOML file, which is passed with `--config`:
 
 ```bash
+uv run cleancensus --config config_v8.toml                  # once, if the retained reference is absent
+uv run cleancensus --config config_v81.toml                 # AB90, if the v8.1 release is absent
 uv run cleancensus --config config_denoise.toml --dry-run   # shows the plan without computing anything
 uv run cleancensus --config config_denoise.toml
 ```
@@ -11,8 +13,8 @@ The files that are part of the repository are listed in the [README](../README.m
 as a template. Relative paths refer to the folder of the configuration file. An unknown section or key stops the run with a list of
 the valid ones, so that typing errors are noticed. Switches must be `true` or `false` without quotes.
 
-All corrections and derived values are switched on by default if the stages of the run allow them, and each of them has its own
-switch. For example, prepared input files cannot be [denoised](#denoise).
+The [national release chain](RELEASES.md) fixes the settings used for the reference. For other profiles,
+the stages determine which features are available. For example, prepared input files cannot be [denoised](#denoise).
 
 | Section | Content |
 |---|---|
@@ -63,6 +65,7 @@ script that calls `run_pipeline` directly has to place this call inside an `if _
 | `inputs_dir` | `"data/inputs"` | Folder of the [prepared input files](DATA.md#prepared-input-files) |
 | `outputs_dir` | `"data/outputs"` | Folder of the results. It is created if it does not exist |
 | `version_tag` | `"v2"` | Last part of the names of the output files, which distinguishes the runs. It should contain neither spaces nor slashes |
+| `ab90_reference` | unset | Input tag of the [national AB90 adjustment](#national-household-adjustment) or [v9 residual correction](#national-residual-correction). Each accepts only its direct predecessor |
 | `destatis_raw_dir` | `data/raw/destatis/` | Folder of the [supplementary archives](DATA.md#supplementary-tables), which `tools/download_raw_data.sh` fills. If the key is set and the folder contains none of the archives, `merge` stops |
 | `vg250_gpkg_path` | `data/raw/vg250/DE_VG250.gpkg` | Municipal boundaries for the stage `gemeinde` (VG250 of the BKG, 1 January 2022, EPSG:25832) |
 | `gemeinde_age_csv_path` | `data/raw/genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` | Age and sex per municipality for the stage `gender` ([table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027)) |
@@ -220,8 +223,9 @@ be switched off.
 if its `version_tag` does not end in `_dn`, so that existing files are not overwritten. Either the ending is added, or the former
 result is kept with `enabled = false`.
 
-**Folder.** All intermediate files are written into `data/work_denoise/` instead of `data/work/`, so that no file without denoising is
-overwritten. All tags with `_dn` share this folder. The stage `denoise` only counts as finished if its report contains exactly the
+**Folder.** The v8 reference isolates its original fit in `data/work_denoise/v8_reference/`.
+Other denoised raw-data runs write into `data/work_denoise/` instead of `data/work/`, so that no file without denoising is
+overwritten. The stage `denoise` only counts as finished if its report contains exactly the
 values of the configuration. With other values, a run computes `denoise` and all stages behind it again, i.e. `ages_100m`, `gemeinde`,
 `gender`, `topics8_100m`, `aggs`, `regiostar`, `extend_100m`, `tenure` and `vacancy`. Alternating between two tags with different
 values therefore requires a new calculation each time.
@@ -252,6 +256,61 @@ unchanged.
 `uv run python -m tools.denoise_check` tests the procedure on the raw data.
 
 ---
+
+## National household adjustment
+
+AB90 reads the two finished v8 grids, their successful run manifest, consistency report, denoising report and model
+from `outputs_dir`. Keep the original Destatis archives in `destatis_raw_dir`. If the v8 intermediate 10 km
+table is missing, AB90 reads the four national controls from those archives before processing the grid.
+The settings of the reference run must match the v8.1 profile. A missing reference stops the run before it
+changes the output. Use `config_v8.toml` for the reference and `config_v81.toml` for v8.1.
+The adjustment runs with national scope, `sanity = "fail"`, a consistency report and a manifest.
+
+Within each municipality's part of a 1 km square, the six household sizes imply a minimum number of residents.
+The open class counts as six. For each cell, only the positive part of this minimum minus residents contributes to
+the deficit. AB90 finds the largest attainable reduction of the sum and requires 90% of it. It then keeps the total
+absolute deviation from plausible published counts at or below its v8 value wherever possible. Otherwise it allows
+only the extra deviation required to meet the quota. Finally it minimizes total absolute changes to the 21 entries
+of the four linked household tables. A published row qualifies when positive household and population totals are
+available, the reported counts sum to the household total and the minimum fits the population. Missing entries
+remain unknown. Explicit zeros are observations.
+
+Cell population, household totals, links across tables and each class total in the municipal part of the square
+are fixed. Cells with missing municipal keys remain unchanged. The solver limits pre-existing cell conflicts,
+including the minimum under-65 and senior demand. The 1 km file is copied unchanged. A lower deficit measures
+consistency under these assumptions. It does not establish household locations or correct for different
+residence definitions.
+
+The two steps are `ab90` and `sanity`. Restart with the same command to reuse completed blocks after an
+interruption. The usual `CLEANCENSUS_MAX_WORKERS` limit applies. A completed v8.1 output requires `--force` to
+rebuild, which skips the block cache and leaves the v8 reference in place. Both grids and the reports are
+staged until the checks pass. The saved deficit must be lower than v8, with no loss of coverage or increase
+in material discrepancies among the guaranteed consistency rules.
+
+On the national grid of 3,148,482 cells the minimum deficit fell from 3,537,067 to 1,086,515 person equivalents.
+The number of cells with a deficit above five fell from 172,115 to 33,396. The 258 cells without a municipality key
+kept their v8 values. The exported 1 km grid was byte-identical to v8. Aggregate changes in the six size classes
+amounted to 4.74% of households, measured as half the sum of absolute changes divided by the v8 count. For the
+open class of six or more people the share was 31.47%. Keep the reference available for sensitivity analyses.
+
+## National residual correction
+
+The production file [config_denoise.toml](../config_denoise.toml) sets `ab90_reference = "v8.1_midctrl_dn"`
+and `version_tag = "v9_ab90_midctrl_dn"`. As for v8.1, the settings in the reference manifest must match.
+Keep both grids, the manifest, consistency report, denoising report and model from the same reference run
+in `outputs_dir`. Keep the original Destatis archives available for the national checks.
+
+1. `residuals` scans all comparable squares in each independent table of the profile. It corrects only
+   squares outside the [report tolerance](DATA.md#consistency-report) and copies the 1 km file unchanged.
+2. `sanity` checks the staged files, including all independent category sums. A lost comparison, a new material
+   discrepancy in a guaranteed rule or an unresolved independent category residual blocks publication.
+
+Use `--from residuals` to specify the first step explicitly. An existing v9 grid requires `--force` to
+rebuild. The reference stays in place. The earlier experimental tag `v9_midctrl_dn` is a different dataset.
+
+The general raw-data profiles use the final adjustment during the 100 m fit. When upgrading an earlier
+full-catalog run, recompute from `topics8_100m` with `--force` in a separate output directory or use a
+fresh workspace. Older cached tables can predate the change. The archived v8 profile retains its original fit.
 
 ## Examples
 

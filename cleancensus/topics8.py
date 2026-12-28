@@ -4,8 +4,8 @@ Port of notebooks_archive/other_binned_data.ipynb (cell 1 main block + cell 2 or
 with the happyorphans imputation run INLINE after the 100m downscale instead of as a
 separate second pass.
 
-Numerics are IDENTICAL to the notebook. Reuses harmonization.py machinery and
-stages.DOWNSCALE_KW; do not re-tune.
+Reuses harmonization.py and stages.DOWNSCALE_KW. The 100 m fit also balances
+residuals for independent topics if the final rake hits its limit.
 
 Topics (8):
     Familienstand, Energietraeger, Heizungsart, Haushaltsgroesse,
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus.atomic import replacing
-from cleancensus.config import DenoiseConfig
+from cleancensus.config import DenoiseConfig, V8
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
     TrustBlend,
@@ -198,6 +198,8 @@ def run_topics8_100m(
 
     # Build needed columns for 100m
     topics_100m = build_topic_specs_for_level("100m")
+    if getattr(cfg, "version_tag", None) == V8:
+        topics_100m = [replace(s, balance_residuals=False) for s in topics_100m]
     needed_cols_100 = {"GITTER_ID_1km", "GITTER_ID_100m"}
     for spec in topics_100m:
         needed_cols_100.add(spec.child_row_total_col)

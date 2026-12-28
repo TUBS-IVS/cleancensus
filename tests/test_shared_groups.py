@@ -202,6 +202,40 @@ def test_living_arrangement_inside_the_household_sizes():
     assert (living >= 0).all(axis=None)
 
 
+def test_balancing_rooms_preserves_household_groups_and_both_person_hierarchies():
+    # Force residuals in one mixed batch. Reallocating the senior counts on
+    # their own would put mixed households in a cell with only singles.
+    parents = pd.DataFrame({"GITTER_ID_1km": ["A"]})
+    cells = pd.DataFrame({"GITTER_ID_1km": ["A", "A"]})
+    senior = _spec("HH_Seniorenstatus")
+    citizenship = _spec("Pers_StaatsangGruppen")
+    linked = [SIZE, LIVING, FAMILY, senior, BIRTH, citizenship]
+    for spec in [ROOMS, *linked]:
+        parents[spec.parent_cat_cols] = 0.
+        cells[spec.child_cat_cols] = 0.
+        cells[spec.child_row_total_col] = 300.
+        parents.loc[0, spec.parent_cat_cols[:2]] = [297., 303.]
+        cells.loc[0, spec.child_cat_cols[0]] = 300.
+        cells.loc[1, spec.child_cat_cols[1]] = 300.
+    for spec in (BIRTH, citizenship):
+        parents.loc[0, spec.parent_cat_cols[2:4]] = [152., 151.]
+        cells.loc[1, spec.child_cat_cols[2:4]] = [150., 150.]
+
+    before = _fit(parents, cells, [replace(s, balance_residuals=False) for s in linked],
+                  rake_max_iter=1)
+    after = _fit(parents, cells, [ROOMS, *linked], rake_max_iter=1)
+    np.testing.assert_allclose(after[ROOMS.name].sum().iloc[:2], [297., 303.], rtol=0, atol=1e-8)
+    for spec in linked:
+        assert_bitwise_equal(after[spec.name], before[spec.name], spec.name)
+    assert after[senior.name].iloc[0, 1] < 1e-6
+    for spec in (LIVING, FAMILY):
+        np.testing.assert_array_equal(after[spec.name].iloc[:, 0], after[SIZE.name].iloc[:, 0])
+    for spec in (BIRTH, citizenship):
+        counts = after[spec.name].to_numpy()
+        np.testing.assert_allclose(counts[:, :2].sum(axis=1), 300., atol=1e-8)
+        np.testing.assert_allclose(counts[:, 2:].sum(axis=1), counts[:, 1], atol=1e-8)
+
+
 def test_square_gives_the_shares_and_the_cells_the_sum():
     parents, cells = _parents(), _cells()
     result = _fit(parents, cells, [SIZE, LIVING])

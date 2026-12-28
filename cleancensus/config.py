@@ -7,6 +7,11 @@ from pathlib import Path
 
 from cleancensus import names
 
+V8 = "v8_midctrl_dn"
+V81 = "v8.1_midctrl_dn"
+V9 = "v9_ab90_midctrl_dn"
+REFERENCES = {V81: V8, V9: V81}
+
 
 @dataclass(frozen=True)
 class DenoiseConfig:
@@ -94,6 +99,8 @@ class Config:
     expected_owners: bool = True
     # [run] write the consistency report at the end of sanity.
     consistency_report: bool = True
+    # Completed national input for the AB90 release chain.
+    ab90_reference: str | None = None
 
     # canonical input file names — prefer new clean names, fall back to legacy names.
     @property
@@ -157,6 +164,8 @@ class Config:
         """Directory for chained intermediate artifacts of the full raw->prepared pipeline
         (S1..S8). Each producer stage reads its predecessor's output here and writes its own.
         Defaults to a sibling of inputs_dir so it is gitignored under data/."""
+        if self.version_tag == V8:
+            return self.inputs_dir.parent / "work_denoise" / "v8_reference"
         return self.inputs_dir.parent / ("work_denoise" if self.denoise.enabled else "work")
 
     @property
@@ -231,7 +240,7 @@ PRODUCER_STAGES = (
 # Every section and key a config may contain. load_config refuses anything else, so a
 # misspelled key cannot be ignored.
 KNOWN_KEYS = {
-    "data": ("inputs_dir", "outputs_dir", "version_tag", "destatis_raw_dir",
+    "data": ("inputs_dir", "outputs_dir", "version_tag", "destatis_raw_dir", "ab90_reference",
              "regionaltabellen_xlsx", "regiostar_ref", "regiostar_sheet",
              "vg250_gpkg_path", "gemeinde_age_csv_path"),
     "harmonize": ("topics", "tiers", "derived_tenure", "derived_vacancy", "two_level_topics",
@@ -411,11 +420,19 @@ def load_config(path: str | Path) -> Config:
     version_tag = str(data.get("version_tag", "v2"))
     stages = _resolve_stages(raw.get("stages", {}))
     denoise = _resolve_denoise(raw.get("denoise", {}), repo_root, version_tag, stages)
+    reference = data.get("ab90_reference")
+    if reference is not None or version_tag in REFERENCES:
+        if version_tag not in REFERENCES or reference != REFERENCES[version_tag]:
+            raise ValueError(f"Expected {V8} -> {V81} or {V81} -> {V9}")
+        if (mode != "national" or sanity != "fail" or not run.get("consistency_report", True)
+                or not run.get("write_manifest", True)):
+            raise ValueError("AB90 requires national mode, sanity=fail, consistency report and manifest")
 
     return Config(
         inputs_dir=inputs_dir,
         outputs_dir=outputs_dir,
         version_tag=version_tag,
+        ab90_reference=reference,
         topics=_resolve_topics(harmonize),
         # default: on, unless extend is off, whose files they add their columns to
         derived_tenure=bool(harmonize.get("derived_tenure", stages["extend"])),

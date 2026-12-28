@@ -996,6 +996,15 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
 
     action in {"run", "skip-disabled", "skip-cached", "planned"}.
     """
+    if getattr(cfg, "ab90_reference", None) is not None:
+        from cleancensus.config import V9
+        step = "residuals" if cfg.version_tag == V9 else "ab90"
+        if from_stage not in (None, step) or registry is not None:
+            raise ValueError(f"Start from the finished reference with --from {step}")
+        return [
+            dict(name=step, action="run", desc=f"Apply {step} to {cfg.ab90_reference}"),
+            dict(name="sanity", action="run", desc="Check staged outputs against the reference"),
+        ]
     registry = REGISTRY if registry is None else tuple(registry)
     stage_names = tuple(s.name for s in registry)
     if from_stage is not None:
@@ -1239,6 +1248,11 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     any concurrently running stages have finished.
     """
     from cleancensus.progress import format_duration, load_stage_timings, save_stage_timings
+
+    if getattr(cfg, "ab90_reference", None) is not None:
+        from cleancensus.ab90_release import build
+        plan(cfg, force=force, from_stage=from_stage, registry=registry)
+        return build(cfg, force=force), 0
 
     if registry is None:
         check_extend_inputs(cfg)

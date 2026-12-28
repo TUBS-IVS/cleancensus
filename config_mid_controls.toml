@@ -1,4 +1,4 @@
-# config_denoise.toml without the denoising, for comparisons.
+# MiD controls without denoising. Fresh fits balance residuals on independent tables.
 #
 # MiD/quaSIM control harmonization scope = the MiD-controllable topics plus the building table.
 # The minimal set the eqasim-bs popsim_mid control catalog needs harmonized to _adj:
