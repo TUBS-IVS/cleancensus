@@ -36,6 +36,21 @@ def test_reference_and_limits(tmp_path):
     assert not list(tmp_path.glob("*.parquet"))
 
 
+def test_archived_v8_uses_the_original_national_controls(tmp_path, monkeypatch):
+    from cleancensus import destatis_csv
+    from cleancensus.topics import build_new_topic_specs
+
+    cfg = replace(candidate(), inputs_dir=tmp_path / "inputs")
+    columns = [s.child_row_total_col.replace("_1km-", "_10km-")
+               for s in build_new_topic_specs("1km", names=cfg.topics)]
+    raw = pd.DataFrame([[2, 4, 3, 3]], columns=columns)
+    monkeypatch.setattr(destatis_csv, "merge_destatis_tables", lambda *args, **kwargs: raw)
+    pd.testing.assert_frame_equal(release._national_controls(cfg), raw)
+    raw.pop(columns[-1])
+    with pytest.raises(ValueError, match="10 km control"):
+        release._national_controls(cfg)
+
+
 def test_reconcile_preserves_cells_with_no_ars_and_both_sides_of_border(tmp_path):
     # A and B have room to exchange, C is in the next municipality.
     # D and E must not exchange values even though both lack an ARS.

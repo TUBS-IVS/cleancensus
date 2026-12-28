@@ -15,7 +15,23 @@ from cleancensus import households as h, names, parallel
 from cleancensus.ab90_grid import log, solve_grid
 from cleancensus.denoise_stage import kept_files
 from cleancensus.sanity import run_sanity
-from cleancensus.stages import fit_metadata, read_fit
+from cleancensus.stages import fit_metadata, load_frame, read_fit
+from cleancensus.topics import build_new_topic_specs
+
+
+def _national_controls(cfg):
+    """Resolve the four original 10 km totals before writing a national grid."""
+    if cfg.resolved_path_10.is_file():
+        frame = load_frame(cfg.resolved_path_10)
+    else:
+        # Archived v8 releases need not retain the intermediate age tables.
+        from cleancensus.destatis_csv import merge_destatis_tables
+        frame = merge_destatis_tables("10km", cfg.destatis_raw_dir, max_workers=1)
+    for spec in build_new_topic_specs("1km", names=cfg.topics):
+        column = spec.child_row_total_col.replace("_1km-Gitter", "_10km-Gitter")
+        if frame is None or column not in frame or not pd.to_numeric(frame[column]).sum() > 0:
+            raise ValueError(f"Missing national 10 km control for {spec.name}")
+    return frame
 
 
 def _reference(cfg):
@@ -107,6 +123,7 @@ def build(cfg, *, force=False):
     if not force and (cfg.out_100.exists() or cfg.out_1.exists()):
         raise FileExistsError("v8.1 already exists. Use --force to rebuild v8.1 only")
     start = time.monotonic()
+    controls = _national_controls(base)
     with TemporaryDirectory(dir=cfg.outputs_dir, prefix="ab90-") as directory:
         staged = replace(cfg, outputs_dir=Path(directory))
         values = solve_grid(base.out_100, cfg.destatis_raw_dir, parallel.default_workers(),
@@ -117,7 +134,7 @@ def build(cfg, *, force=False):
         for src, dst in zip(kept_files(base), kept_files(staged)):
             shutil.copyfile(src, dst)
         middle = time.monotonic()
-        if run_sanity(staged):
+        if run_sanity(staged, national_controls=controls):
             raise ValueError("AB90 sanity checks failed")
         check_reports(base, staged)
         for path in [*kept_files(staged), staged.outputs_dir / names.consistency(cfg.version_tag),

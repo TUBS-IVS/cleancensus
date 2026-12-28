@@ -59,7 +59,7 @@ def _check_squares(cfg, path_100, available, check, tol=0.1):
               f"max|d|={gap.max():.4f} squares>{tol}={wrong}")
 
 
-def run_sanity(cfg) -> int:
+def run_sanity(cfg, *, national_controls=None) -> int:
     """Run invariant checks on the extended 100m file.
 
     Returns 0 on full pass, otherwise the total failure count.
@@ -179,7 +179,9 @@ def run_sanity(cfg) -> int:
     # 3) global mass: 100m adj sum vs 10km raw national sum per topic (within 2%)
     #    SKIPPED in subset mode — the subset sum will never match the national 10km total.
     if cfg.mode == "national":
-        df10 = load_frame(cfg.resolved_path_10).reset_index(drop=False)
+        df10 = national_controls
+        if df10 is None:
+            df10 = load_frame(cfg.resolved_path_10).reset_index(drop=False)
         for s in build_new_topic_specs("1km", names=cfg.topics):
             adj_col = adj_of(s.name)
             if adj_col not in df.columns:

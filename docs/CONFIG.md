@@ -257,7 +257,9 @@ unchanged.
 ## National household adjustment
 
 AB90 reads the two finished v8 grids, their successful run manifest, consistency report, denoising report and model
-from `outputs_dir`. Keep the original Destatis household size archive in `destatis_raw_dir`. The settings of the
+from `outputs_dir`. Keep the original Destatis archives in `destatis_raw_dir`. If the v8 intermediate 10 km
+table is missing, AB90 reads the four national controls from those archives before processing the grid.
+The settings of the
 reference run must match the v8.1 profile. A missing reference stops the run before it changes the output.
 The adjustment runs with national scope, `sanity = "fail"`, a consistency report and a manifest.
 
