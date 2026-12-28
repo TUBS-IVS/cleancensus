@@ -1,0 +1,364 @@
+"""Exercise the annual CLI with local, versioned inputs and both output grids."""
+
+import json
+
+import pandas as pd
+import pytest
+
+from cleancensus import households as production
+from cleancensus.config import V8, V81, V9
+from cleancensus.estimation import __main__ as cli
+from cleancensus.estimation.households import (
+    ARS, BANDS, CELL, CODES, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
+    SENIOR, SIZE, sha256,
+)
+from cleancensus.estimation.population import AGES
+from cleancensus.stages import write_frame
+from test_estimation_year import DISTRICTS, _keys, _tables
+
+
+CITY, OTHER = "031010000000", "031020000000"
+FREE = "031519501501"
+NEW = "CRS3035RES100mN3172300E4366800"
+FIT = {"ab90_reference": V8, "residual_reference": V81}
+
+
+def _raw(study, national=False):
+    root = study / "results/update-2025"
+    raw = root / "annual/raw/2025"
+    raw.mkdir(parents=True)
+    for name, data in _tables(national=national).items():
+        (raw / name).write_bytes(data)
+    return root
+
+
+def _run(study, method, name, *options):
+    out = study / name
+    cli.main(["--study", str(study), "--year", "2025", "--region", "zgb",
+              "--method", method, "--out", str(out), *options])
+    return out, json.loads((out / "manifest.json").read_text())
+
+
+def _manifest(s01):
+    (s01 / "manifest.json").write_text(json.dumps({
+        "source": "fixture", "geography": "fixture",
+        "outputs_sha256": {file.name: sha256(file) for file in s01.iterdir()
+                           if file.name != "manifest.json"},
+    }))
+
+
+def test_national_controls_without_a_grid(tmp_path, capsys):
+    root = _raw(tmp_path, national=True)
+    args = ["--study", str(tmp_path), "--year", "2025", "--region", "de"]
+    cli.main([*args, "--controls-only"])
+    folder, = (root / "annual/2025/de").iterdir()
+    assert str(folder) in capsys.readouterr().out
+    assert pd.read_csv(folder / "municipalities.csv").residents_2025_12_31.sum() == 800
+    with pytest.raises(SystemExit):
+        cli.main([*args, "--method", "fixed", "--out", str(tmp_path / "de")])
+    assert "controls-only" in capsys.readouterr().err
+    assert not (tmp_path / "de").exists()
+
+
+@pytest.fixture
+def study(tmp_path):
+    from test_estimation_territory import A, annual, change
+
+    root = _raw(tmp_path)
+    territory = root / "territory"
+    territory.mkdir()
+    for year in range(2022, 2026):
+        annual(territory, year, change(f"01.07.{year}", A, A, 4))
+    inputs = tmp_path / "results/inputs"
+    s01 = tmp_path / "results/S01"
+    inputs.mkdir()
+    s01.mkdir()
+    keys = [_keys(d)[0] for d in DISTRICTS]
+    ars = keys + [CITY, CITY, FREE, FREE, "032410011011"]
+    cells = pd.DataFrame(0., index=range(len(ars)), columns=[*AGES, *SIZE, *LIVING, *FAMILY, *SENIOR])
+    cells[CELL] = list("abcdefghijklm")
+    cells[ARS] = ars
+    cells[PARENT] = cells[CELL]
+    cells[POP] = cells[RESIDENTS] = cells["M_AGE_25"] = 10.
+    cells[OUTSIDE] = 0.
+    cells[HH_ADJ_100] = cells[SIZE[0]] = cells[LIVING[0]] = cells[FAMILY[0]] = cells[SENIOR[2]] = 10.
+    write_frame(cells, inputs / "v9_100m_complete.parquet", FIT)
+    cells[[PARENT, POP]].rename(columns={POP: "POP_TOTAL_1km_adj"}).to_parquet(
+        inputs / "v9_1km_complete.parquet")
+    totals = [30] + [10] * 7
+    pd.DataFrame(dict(ars=keys, groups=0, sex="all", complete=True, date="2022-05-15",
+                      total=totals, private=totals, private_2081=totals, difference=0)).to_csv(
+        s01 / "universe_audit.csv", index=False)
+    pd.DataFrame(dict(ars=[*keys, FREE], cells=[3, *([1] * 7), 2], crossing_cells=0,
+                      published_population=[*totals, 20], harmonized=[*totals, 20],
+                      regional_population=[*totals, 0],
+                      area_type=["Stadt"] * 8 + ["Gemeindefreies Gebiet"])).to_csv(
+        s01 / "geography.csv", index=False)
+    rates = pd.MultiIndex.from_product([keys, ["male", "female"], BANDS, CODES],
+                                       names=["ars", "sex", "lower_age", "size_code"]).to_frame(index=False)
+    rates["persons"] = rates.size_code.eq("PERSON01").astype(int)
+    rates.to_parquet(s01 / "private_size.parquet")
+    _manifest(s01)
+    return tmp_path
+
+
+@pytest.mark.parametrize("invalid", ["date", "grid", "old_audit", "parent"])
+def test_territory_evidence_must_match_the_actual_study_inventory(study, invalid):
+    results = study / "results"
+    manifest = results / "update-2025/territory/sources.json"
+    digest = sha256(results / "inputs/v9_100m_complete.parquet")
+    version = "v8" if invalid == "old_audit" else "v9"
+    hashes = {f"../../inputs/{version}_100m_complete.parquet": "wrong" if invalid == "grid" else digest}
+    if invalid == "parent":
+        hashes["../../inputs/v9_1km_complete.parquet"] = "wrong"
+    manifest.write_text(json.dumps({
+        "date": "2024-12-31" if invalid == "date" else "2025-12-31",
+        "sha256": {},
+        "audit_sha256": hashes,
+    }))
+    with pytest.raises(ValueError, match="Territorial"):
+        _run(study, "fixed", "mismatched")
+    assert not (study / "mismatched").exists()
+
+
+@pytest.mark.parametrize("fit", [{}, {"ab90_reference": V8}, {"residual_reference": V81},
+                                 {"ab90_reference": V8, "residual_reference": V8}])
+def test_v9_filename_alone_does_not_establish_production_lineage(study, fit):
+    path = study / "results/inputs/v9_100m_complete.parquet"
+    write_frame(pd.read_parquet(path), path, fit)
+    with pytest.raises(ValueError, match=V9):
+        _run(study, "fixed", "mislabeled")
+    assert not (study / "mislabeled").exists()
+
+
+@pytest.mark.parametrize("invalid", ["national_file", "sha256"])
+def test_parent_must_match_the_production_extract_report(study, invalid):
+    inputs = study / "results/inputs"
+    report = {}
+    for level in ("100m", "1km"):
+        path = inputs / f"v9_{level}_complete.parquet"
+        report[level] = {"national_file": f"zensus2022_grid_{level}_de_{V9}.parquet",
+                         "file": path.name, "sha256": sha256(path)}
+    report["1km"][invalid] = f"zensus2022_grid_1km_de_{V8}.parquet" if invalid == "national_file" else "wrong"
+    (inputs / "extract.json").write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="Extract report.*1km"):
+        _run(study, "fixed", "mixed")
+    assert not (study / "mixed").exists()
+
+
+@pytest.mark.parametrize("invalid", ["missing", "nan", "negative", "wrong_sum"])
+def test_invalid_ab90_categories_fail_before_calibration(study, invalid):
+    path = study / "results/inputs/v9_100m_complete.parquet"
+    frame = pd.read_parquet(path)
+    if invalid == "missing":
+        frame = frame.drop(columns=SENIOR[1])
+    else:
+        frame.loc[0, SIZE[1]] = {"nan": float("nan"), "negative": -1., "wrong_sum": 1.}[invalid]
+    write_frame(frame, path, FIT)
+    with pytest.raises(ValueError, match="Missing v9|Invalid AB90"):
+        _run(study, "fixed", "invalid")
+    assert not (study / "invalid").exists()
+
+
+def test_production_ab90_sizes_seed_local_shares_with_fixed_s01_margins(study):
+    assert SIZE + LIVING + FAMILY + SENIOR == production._CATEGORIES
+    results = study / "results"
+    grid = results / "inputs/v9_100m_complete.parquet"
+    frame = pd.read_parquet(grid)
+    # Three identical population profiles. Only the last two cells contain pairs.
+    cols = [HH_ADJ_100, *SIZE[:2], *LIVING[:2], *FAMILY[:2], SENIOR[2]]
+    frame.loc[frame[CELL].isin(["i", "j"]), cols] = [5, 0, 5, 0, 5, 0, 5, 5]
+    write_frame(frame, grid, FIT)
+    s01 = results / "S01"
+    rates = pd.read_parquet(s01 / "private_size.parquet")
+    rates.loc[rates.ars.eq(CITY) & rates.size_code.eq("PERSON02"), "persons"] = 1
+    rates.to_parquet(s01 / "private_size.parquet", index=False)
+    _manifest(s01)
+    (results / "update-2025/territory/sources.json").write_text(json.dumps({
+        "date": "2025-12-31", "sha256": {}, "audit_sha256": {"../../inputs/" + grid.name: sha256(grid)},
+    }))
+    out, _ = _run(study, "fixed", "prior")
+    cells = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL).loc[["a", "i", "j"]]
+    assert cells["reference_2022_" + SIZE[0]].tolist() == [10, 0, 0]
+    assert cells.loc["a", SIZE[0]] > cells.loc["i", SIZE[0]] > 0
+    assert cells[SIZE[0]].sum() == pytest.approx(25)
+    assert cells[SIZE[1]].sum() == pytest.approx(12.5)
+
+
+@pytest.mark.parametrize("method", ["fixed", "cohort"])
+def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
+    territory = study / "results/update-2025/territory"
+    pd.DataFrame([dict(source="gazette", level="Gemeinde", old=FREE, new=CITY, kind=2, name="City",
+                       legal="2024-03-01", effective="2024-03-01")]).to_csv(
+        territory / "supplement.csv", index=False)
+    proof = pd.DataFrame([dict(cell_id="k", effective="2024-03-01", ars=CITY, source="map")])
+    proof.to_csv(territory / "evidence.csv", index=False)
+    out, info = _run(study, method, "first")
+    assert info["baseline_version"] == "v9_ab90_midctrl_dn"
+    for level in ("100m", "1km"):
+        key = f"inputs/v9_{level}_complete.parquet"
+        assert info["inputs_sha256"][key] == sha256(study / "results" / key)
+    balance = pd.read_csv(out / "balance.csv")
+    assert {"residents_v9", "outside_v9", "households_v9", "minimum_gap_v9",
+            "open_size_residual_v9", "open_size_households_v9"} <= set(balance)
+    assert not any(c.endswith("_v8") for c in balance)
+    assert info["release_status"] == "draft"
+    assert info["territory_status"] == "unresolved"
+    assert "unresolved_territory" in info["release_blockers"]
+    assert info["control_count"] == 272 and info["max_abs_error"] < 1e-6
+    assert info["population"]["residents"] == pytest.approx(400)
+    assert info["coverage"]["unassigned_cells_2022"] == 1
+    assert info["coverage"]["context_cells_2022"] == 1
+    for name in ("supplement.csv", "evidence.csv"):
+        assert info["inputs_sha256"][f"update-2025/territory/{name}"] == sha256(territory / name)
+    excluded = pd.read_parquet(out / "excluded_2022.parquet")
+    assert set(excluded[CELL]) == {"l", "m"}
+    frame = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
+    assert frame.index.is_unique and set(frame.index) == set("abcdefghijk")
+    assert frame.loc["k", ARS] == CITY and frame.loc["k", POP] == pytest.approx(12.5)
+    assert frame.method.unique().tolist() == [method]
+    assert pd.read_csv(out / "territory_unresolved.csv").cell_id.tolist() == ["l"]
+    free = pd.read_csv(out / "unincorporated.csv", dtype={"ars": str}).iloc[0]
+    assert free.ars == FREE and free.cells == 2 and free.transferred == free.unassigned == 1
+    for name, digest in info["outputs_sha256"].items():
+        assert sha256(out / name) == digest
+    repeat, replay = _run(study, method, "repeat")
+    assert info["inputs_sha256"] == replay["inputs_sha256"]
+    pd.testing.assert_frame_equal(frame, pd.read_parquet(repeat / "cells_100m.parquet").set_index(CELL))
+    with pytest.raises(FileExistsError):
+        _run(study, method, "first")
+
+
+def test_partial_boundary_does_not_remove_or_double_existing_cells(study):
+    from test_estimation_territory import annual, change
+
+    folder = study / "results/update-2025/territory"
+    annual(folder, 2024, change("01.03.2024", CITY, OTHER, 2),
+           change("01.03.2024", CITY, CITY, 2))
+    out, info = _run(study, "fixed", "draft")
+    unresolved = pd.read_csv(out / "territory_unresolved.csv")
+    assert set(unresolved.cell_id) == {"a", "i", "j"}
+    assert info["release_status"] == "draft"
+    frame = pd.read_parquet(out / "cells_100m.parquet")
+    assert frame.loc[frame[ARS].eq(CITY), POP].tolist() == pytest.approx([50 / 3] * 3)
+    assert frame[POP].sum() == pytest.approx(400)
+    balance = pd.read_csv(out / "balance.csv", dtype={"ars": str}).set_index("ars")
+    assert pd.isna(balance.loc[CITY, "s01_2022_total"])
+
+
+@pytest.mark.parametrize("kind", [1, 2], ids=["merger", "partial_transfer"])
+def test_only_complete_mergers_pool_absolute_members_before_calculating_shares(study, kind):
+    from test_estimation_territory import annual, change
+
+    first, second = "031015401001", "031015401002"
+    folder = study / "results/update-2025/territory"
+    annual(folder, 2024, change("01.03.2024", first, CITY, kind),
+           change("01.03.2024", second, CITY, 1))
+    if kind == 2:
+        # A map can place every observed cell without proving a complete merger.
+        pd.DataFrame([dict(cell_id="a", effective="2024-03-01", ars=CITY, source="map")]).to_csv(
+            folder / "evidence.csv", index=False)
+    path = study / "results/inputs/v9_100m_complete.parquet"
+    frame = pd.read_parquet(path)
+    changing = frame[CELL].isin(["a", "i", "j"])
+    frame.loc[changing, ARS] = [first, second, second]
+    frame.loc[changing, [HH_ADJ_100, SIZE[0], SIZE[1], LIVING[0], LIVING[1],
+                         FAMILY[0], FAMILY[1], SENIOR[2]]] = [6, 2, 4, 2, 4, 2, 4, 6]
+    write_frame(frame, path, FIT)
+    s01 = study / "results/S01"
+    for name in ("geography.csv", "universe_audit.csv"):
+        path = s01 / name
+        data = pd.read_csv(path, dtype={"ars": str})
+        original = data.loc[data.ars.eq(CITY)]
+        counts = (["regional_population", "harmonized", "published_population"]
+                  if name == "geography.csv" else ["total", "private", "private_2081"])
+        merged = pd.concat([original.assign(ars=first), original.assign(ars=second)], ignore_index=True)
+        if name == "geography.csv":
+            merged["cells"] = [1, 2]
+        for column in counts:
+            merged[column] = [10, 20]
+        pd.concat([data.loc[data.ars.ne(CITY)], merged]).to_csv(path, index=False)
+    rates = pd.read_parquet(s01 / "private_size.parquet")
+    old = rates.loc[rates.ars.eq(CITY)]
+    pairs = old.assign(ars=second, persons=3 * old.size_code.eq("PERSON02").astype(int))
+    pd.concat([rates.loc[rates.ars.ne(CITY)], old.assign(ars=first), pairs]).to_parquet(
+        s01 / "private_size.parquet", index=False)
+    _manifest(s01)
+    out, info = _run(study, "fixed", "merger")
+    assert info["coverage"]["transferred_cells"] == 3
+    balance = pd.read_csv(out / "balance.csv", dtype={"ars": str}).set_index("ars")
+    assert balance.loc[CITY, "target"] == 50
+    cells = pd.read_parquet(out / "cells_100m.parquet")
+    city = cells.loc[cells[ARS].eq(CITY)]
+    assert set(city[CELL]) == {"a", "i", "j"}
+    if kind == 1:
+        assert balance.loc[CITY, "s01_2022_total"] == 30
+        assert city[SIZE[0]].sum() == pytest.approx(12.5)
+        assert city[SIZE[1]].sum() == pytest.approx(18.75)
+    else:
+        assert pd.isna(balance.loc[CITY, "s01_2022_total"])
+        assert city[SIZE[0]].sum() == pytest.approx(0)
+        assert city[SIZE[1]].sum() == pytest.approx(25)
+
+
+def _buildings(study, before, after):
+    spatial = study / "results/update-2025/spatial"
+    spatial.mkdir()
+    for year, volumes in [(2022, before), (2025, after)]:
+        buildings = pd.DataFrame(dict(ars=CITY, cell_id=list(volumes), year=year,
+                                      residential_volume=list(volumes.values())))
+        if year == 2025:
+            buildings["confirmed"] = True
+            buildings["demolished"] = buildings.residential_volume.eq(0)
+            buildings["residents_per_m3"] = 1.
+        buildings.to_parquet(spatial / f"buildings_{year}.parquet")
+    return spatial
+
+
+def test_capacity_retains_new_cells_and_keeps_demolitions_empty_even_for_missing_cohorts(study):
+    _buildings(study, {"a": 10, "i": 10, "j": 10, NEW: 0}, {"a": 0, "i": 20, NEW: 10})
+    out, info = _run(study, "capacity", "capacity")
+    cells = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
+    assert info["method"] == "capacity" and info["max_abs_error"] < 1e-6
+    assert cells.loc["a", POP] == 0
+    assert cells.loc["i", POP] > cells.loc["j", POP] > 0
+    assert cells.loc[NEW, POP] > 0 and cells.loc[NEW, POP] == cells.loc[NEW, "unresolved"]
+    assert cells.loc[NEW, PARENT] == "CRS3035RES1000mN3172000E4366000"
+    assert not cells.loc[NEW, "complete_parent"]
+    assert info["release_status"] == "draft"
+    assert cells.loc["a", "reference_2022_" + POP] == 10
+    assert cells[POP].sum() == pytest.approx(400)
+    assert info["spatial"]["capacity"]["unknown"] == 1
+
+
+def test_estip_blends_the_difference_from_capacity_without_reaging(study):
+    folder = _buildings(study, {"a": 10, "i": 10, "j": 10}, {"a": 0, "i": 10, "j": 10})
+    baseline = pd.DataFrame(dict(ars=CITY, cell_id=["a", "i", "j"], year=2023,
+                                 residents=[20., 10., 10.], method="capacity"))
+    baseline.to_parquet(folder / "capacity_2023.parquet")
+    for year, counts in [(2023, [0., 10., 10.]), (2025, [20., 20., 0.])]:
+        baseline.drop(columns="method").assign(year=year, source="estip", residents=counts).to_parquet(
+            folder / f"estip_{year}.parquet")
+    out, info = _run(study, "estip", "estip", "--alpha", "0.5")
+    frame = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
+    assert info["method"] == "estip" and info["spatial"]["alpha"] == 0.5
+    assert frame.loc[["a", "i", "j"], POP].tolist() == pytest.approx([0, 37.5, 12.5])
+    assert frame.loc["i", "M_AGE_29"] > 0
+    assert frame.loc["b", POP] == pytest.approx(50)
+    assert info["max_abs_error"] < 1e-6
+
+
+def test_missing_or_unmatched_spatial_data_cannot_be_substituted(study):
+    with pytest.raises(FileNotFoundError, match="buildings_2022"):
+        _run(study, "capacity", "missing")
+    folder = _buildings(study, {"a": 10}, {"a": 10})
+    with pytest.raises(FileNotFoundError, match="2023"):
+        _run(study, "estip", "missing", "--alpha", "0.25")
+    path = folder / "buildings_2025.parquet"
+    pd.read_parquet(path).assign(year=2024).to_parquet(path)
+    with pytest.raises(ValueError, match="2025"):
+        _run(study, "capacity", "wrong")
+    pd.read_parquet(path).assign(year=2025, ars=OTHER).to_parquet(path)
+    with pytest.raises(ValueError, match="ARS"):
+        _run(study, "capacity", "wrong")
+    assert not (study / "wrong").exists() and not (study / "missing").exists()

@@ -154,6 +154,65 @@ fell from 59.30 persons per district with cohorts to 54.44 when mapped changes i
 were constrained by changes in building footprints. Excluding three districts with boundary issues
 reduced the relative gain from 8.20 % to 4.39 %. Results also varied by time window.
 
-Other trials used a local model inspired by EstIP, ExtraTrees and XGBoost. Modelled building occupancy
-and the 2025 household structure still need independent validation. These are regional experiments.
-The national release contains no annual projections, individual household records or building assignments.
+Other trials used a local model inspired by EstIP, ExtraTrees and XGBoost. The city data cannot
+establish occupancy at individual buildings. The national census release contains no annual
+projections, individual household records or building assignments.
+
+### Regional update for 31 December 2025
+
+We repeated the two regional estimates with the production grids identified above. Both use the
+same 113 municipal populations by age group and sex. The cohort calculation ages the census
+population before matching those totals. The fixed calculation retains the local shares within
+each municipal age and sex group. Neither introduces new housing locations.
+
+Both estimates account for 1,133,421 residents in 43,533 cells. The population by single year of age
+and sex is unchanged in every cell relative to the first experiment for each method. The revised
+household profiles redistribute households within municipalities. They have little effect on municipal
+totals because the fit still uses the census membership rates by household size, age and sex.
+
+The city checks reuse the same districts and are a repeat measurement. After scaling both sources
+to the same city population in each year, the mean absolute error in population change is 59.30
+residents per district for cohorts and 72.95 for fixed shares. The building adjustment above remains
+a separate sensitivity test.
+
+For private households, the cohort estimate for Braunschweig is 135,295 compared with 145,644 in
+the city's HHGEN estimate. HHGEN includes secondary residences and applies its own rules to
+institutions. The estimated share of one-person households rises by 0.07 percentage points from
+year-end 2022 to 2025, compared with 0.98 points in HHGEN. Across the 39 districts the mean absolute
+error in this share is 5.29 points in 2025 and 1.52 points for the change. Weighting districts by
+their 2022 household count gives a 2025 error of 4.08 points.
+
+Both grids remain **research estimates**. The territorial audit leaves one unresolved boundary
+assignment among 65 cells in unincorporated areas. These cells and 62 neighbouring cells are
+accounted for separately. Of 2,394 kilometre squares, 36 cover only part of the original footprint.
+The cohort estimate leaves 25.67 residents without a residential classification in 74 cells.
+These weights are included in the population total.
+
+### Running the regional estimator
+
+Use the prepared study directory. Its input tables and regional data are external to this repository.
+Replace `../study-v9` with that directory and choose an empty output directory for each run.
+
+```sh
+uv run python -m cleancensus.estimation --study ../study-v9 --year 2025 --region zgb --method cohort --out ../study-v9/results/update-2025/cohort
+uv run python -m cleancensus.estimation --study ../study-v9 --year 2025 --region zgb --method fixed --out ../study-v9/results/update-2025/fixed
+```
+
+The study root contains the following files under `results/`.
+
+* `inputs/v9_100m_complete.parquet` and `inputs/v9_1km_complete.parquet` are regional extracts
+  from the two production files. Preserve the Parquet fit metadata and include all children of
+  intersected kilometre squares. When present, `inputs/extract.json` records the national filenames,
+  local filenames and local SHA-256 digests under `100m` and `1km`.
+* `S01/` contains the census-based municipal inventory (`geography.csv`), population definitions
+  (`universe_audit.csv`), household membership counts (`private_size.parquet`) and their
+  checksums (`manifest.json`).
+* `update-2025/` contains `municipalities.csv`, `age_sex.csv` and `sources.json`. The
+  `territory/` subdirectory holds annual change lists from `2022.xlsx` through `2025.xlsx`,
+  regional amendments in `supplement.csv`, dated cell assignments in `evidence.csv` and the
+  source checksums in `sources.json`. Repeat the boundary audit when the input grid changes.
+
+Read `manifest.json` before using `cells_100m.parquet` or `cells_1km.parquet`. A `draft` status
+blocks release even if the municipal controls match. Check `balance.csv`, `controls.csv` and
+`territory_unresolved.csv` for details. Counts are fractional estimates. Fields starting with
+`reference_2022_` describe the census date. National runs support only `--controls-only`.
