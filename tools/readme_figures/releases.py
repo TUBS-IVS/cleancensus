@@ -22,6 +22,23 @@ def head(width, title, subtitle):
     ]
 
 
+def _highlight(index, x, y, dx, dy):
+    """Sweep a light across a fitted bar while leaving both endpoints fixed."""
+    return path(
+        f"M{num(x)} {num(y)}l{num(dx)} {num(dy)}", kit.TEXT, 4,
+        f'class="motion sweep" pathLength="100" style="animation-delay:{index * 0.4:.1f}s"',
+    )
+
+
+SWEEP = loop(
+    "sweep",
+    "0%{stroke-dashoffset:20;opacity:0}5%{opacity:.85}22%{opacity:.85}"
+    "28%,100%{stroke-dashoffset:-100;opacity:0}",
+    "7s ease-in-out",
+    "stroke-dasharray:20 110;",
+)
+
+
 def national(entries, topics, width):
     """Compare category sums across the national grid, with a separate axis for each pair."""
     groups = [(row["topic"], row["lines"], row["harmonized"]) for row in entries]
@@ -33,7 +50,7 @@ def national(entries, topics, width):
     gap = 20
     w = (width - 72 - (cols - 1) * gap) / cols
     h = 230
-    style = ""
+    style = SWEEP
     desc = []
     facts = {}
     for i, (name, lines, after) in enumerate(groups):
@@ -52,16 +69,10 @@ def national(entries, topics, width):
         for j, (v, color) in enumerate(((before, kit.PUBLISHED), (after, kit.RESTORED))):
             line = y + 110 + 57 * j
             body.append(box(x + 22, line, run, 22, kit.LINE))
-            bar = box(x + 22, line, run * v / max(before, after), 22, color)
+            length = run * v / max(before, after)
+            bar = box(x + 22, line, length, 22, color)
             if j:
-                pct = 10 + 2 * i
-                style += loop(
-                    f"bar{i}",
-                    f"0%,{pct}%{{transform:scaleX({before / after:.6f})}}{pct + 27}%,88%{{transform:none}}100%{{transform:scaleX({before / after:.6f})}}",
-                    "7s ease-in-out",
-                    f"transform-origin:{num(x + 22)}px 0;",
-                )
-                bar = f'<g class="bar{i}">{bar}</g>'
+                bar += _highlight(i, x + 25, line + 11, length - 6, 0)
             body.extend([bar, text(f"{v / 1e6:.2f}", x + w - 21, line + 21, 28, color, 500, "end")])
     return document(
         width, top + ((len(groups) + cols - 1) // cols) * (h + gap) + 16, title, " ".join(desc), style, body
@@ -79,7 +90,7 @@ def small_cells(entries, width):
     pitch = (right - left) / len(bins)
     tall = 305
     zero = top + tall + 65
-    style = ""
+    style = SWEEP
     desc = []
     for tick in (0, 25, 50, 75, 100):
         y = zero - tick * tall / 100
@@ -98,14 +109,7 @@ def small_cells(entries, width):
             h = tall * amount / total
             bar = box(x, zero - h, w, h, color, 3)
             if j:
-                pct = 10 + i * 2
-                style += loop(
-                    f"size{i}",
-                    f"0%,{pct}%{{transform:scaleY({raw / fit:.5f})}}{pct + 30}%,90%{{transform:none}}100%{{transform:scaleY({raw / fit:.5f})}}",
-                    "7s ease-in-out",
-                    f"transform-origin:0 {zero}px;",
-                )
-                bar = f'<g class="size{i}">{bar}</g>'
+                bar += _highlight(i, x + w / 2, zero - 3, 0, 6 - h)
             body.append(bar)
             if wide:
                 body.append(

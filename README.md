@@ -444,11 +444,16 @@ git clone https://github.com/TUBS-IVS/cleancensus.git
 cd cleancensus
 uv sync                                                          # Python 3.13 and all packages
 bash tools/download_raw_data.sh                                  # census archives, municipal boundaries, RegioStaR
-uv run python tools/verify_raw_data.py                           # lists missing or damaged files
 ```
 
-Complete the [manual data export](#getting-the-data) before the first run. Then follow the
-[three national commands and dry run](docs/CONFIG.md#configuration) in order. The first run builds the base grids.
+Export [GENESIS table 1000A-2027 at the municipal level](#getting-the-data) and put the CSV in `data/raw/genesis/`.
+Then verify the downloaded archives, municipal boundaries, RegioStaR workbook and CSV.
+
+```bash
+uv run python tools/verify_raw_data.py
+```
+
+Follow the [three national commands and dry run](docs/CONFIG.md#configuration) in order. The first run builds the base grids.
 The next reconciles the household tables. The last balances independent categories and checks both grids.
 Keep the completed grids, their reports and the original Destatis archives for subsequent steps.
 
@@ -494,7 +499,9 @@ that computes them again. All settings and options are described in [`docs/CONFI
 
 ## Output files
 
-The files are written to `data/outputs/` and carry the version tag of the configuration.
+The files are written to `data/outputs/`. For the finished national grids, use the same `<tag>` in both filenames.
+It is the `version_tag` in the [final profile](config_denoise.toml). The [file digests](docs/RELEASES.md#identifying-the-release)
+identify the checked national files.
 
 | File | Content |
 |---|---|
@@ -559,7 +566,7 @@ We compare the published classes with the published population, then the fitted 
 <picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.08% after harmonization."></picture>
 
 The published breakdown can omit households, so the blue bars show only conflicts visible in the published data.
-Each cell in the right panel also appears in the left panel. The percentages describe contradictions between tables.
+Cells short by more than five people also count towards the threshold of more than one person. The percentages describe contradictions between tables.
 They do not measure how many residents were missed or how accurately individual households were located.
 
 Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **33,396 cells**.
@@ -613,7 +620,7 @@ names of the archives must not be changed. Table no. 5 is exported by hand, sinc
 login. Before the CSV file is downloaded, the regional level has to be set to *Gemeinden* under *Anpassen*, because the default
 export only contains the federal states.
 
-`tools/verify_raw_data.py` checks all files before a run. A stage stops if its file is missing. Of the archives of no. 2, only the
+`tools/verify_raw_data.py` checks inputs 2 through 5 before a run. A stage stops if its file is missing. Of the archives of no. 2, only the
 one with the fine age groups stops the first stage. Any other missing archive causes a warning there, and the run stops later when
 a topic needs its columns. Further details are given in [`docs/RAW_DOWNLOAD.md`](docs/RAW_DOWNLOAD.md).
 

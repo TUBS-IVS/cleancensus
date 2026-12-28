@@ -13,7 +13,8 @@ uv run python -m tools.readme_figures extract --raw data/raw              # raw 
 uv run python -m tools.readme_figures extract-regression --raw data/raw   # tables of the regression, about an hour
 ```
 
-The first command only needs the small tables in [`tables`](tables). It has to be run again if these tables, the stages or the
+The first command uses [`tables`](tables) and the [national category checks](../../docs/results/v9/residuals.csv).
+Run it again if these tables, the stages or the
 weights of the pipeline change, which `tests/test_readme_figures.py` checks. The second command needs the
 [raw data](../../README.md#getting-the-data) no. 1, 2 and 4. The third one also needs no. 5 and about 6 GB of memory, and it has to be
 run again if the estimate of the stage `denoise` or the fit of the ages changes.

@@ -223,3 +223,10 @@ def test_the_national_diagram_covers_the_configured_topics():
             file = FIGURES / f"{name}{suffix}.svg"
             assert file.name in readme
             assert file.read_text(encoding="utf-8") == figures()[name](width)[0]
+
+
+@pytest.mark.parametrize("name", ["small-cells", "corrections"])
+def test_bar_lengths_always_match_the_displayed_numbers(name):
+    svg, _ = figures()[name](kit.WIDE)
+    assert 'class="motion sweep"' in svg
+    assert "scaleX(" not in svg and "scaleY(" not in svg
