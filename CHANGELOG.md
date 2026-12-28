@@ -11,10 +11,17 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
+## [v8.1] — National household reconciliation, 2026-12-28
+
+`config_denoise.toml` now builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-household-adjustment).
+Keep the completed `v8_midctrl_dn` files, reports and manifest. On a fresh installation first build that reference
+with `config_v8.toml`, which retains the previous national profile. The v8.1 data release leaves population and
+household totals per cell and the entire 1 km file unchanged. Only the 21 household categories at 100 m can change.
+
 ## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
 To get all new values at once, fetch the new raw archive (`bash tools/download_raw_data.sh`) and run a config with all
-`[stages]` on, such as `config_denoise.toml`, with `--from merge --force`. The sections below name the shorter way
+`[stages]` on, such as `config_v8.toml`, with `--from merge --force` in a separate output directory. The sections below name the shorter way
 for single changes.
 
 ### Every feature is on by default

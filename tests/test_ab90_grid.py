@@ -17,11 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def candidate():
-    return load_config(ROOT / "config_v81.toml")
+    return load_config(ROOT / "config_denoise.toml")
 
 
 def test_reference_and_limits(tmp_path):
     cfg = candidate()
+    original = load_config(ROOT / "config_v8.toml")
+    assert cfg.ab90_reference == original.version_tag == "v8_midctrl_dn"
+    assert cfg.version_tag == "v8.1_midctrl_dn"
+    assert replace(cfg, version_tag=original.version_tag, ab90_reference=None) == original
     assert [s["name"] for s in plan(cfg)] == ["ab90", "sanity"]
     with pytest.raises(ValueError, match="ab90"):
         plan(cfg, from_stage="tenure")

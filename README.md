@@ -390,8 +390,9 @@ cd cleancensus
 uv sync                                                          # Python 3.13 and all packages
 bash tools/download_raw_data.sh                                  # census archives, municipal boundaries, RegioStaR
 uv run python tools/verify_raw_data.py                           # lists missing or damaged files
-uv run cleancensus --config config_denoise.toml --dry-run        # shows the plan without computing anything
-uv run cleancensus --config config_denoise.toml                  # national run
+uv run cleancensus --config config_v8.toml                       # once, if the national v8 reference is absent
+uv run cleancensus --config config_denoise.toml --dry-run        # show the v8.1 plan
+uv run cleancensus --config config_denoise.toml                  # national AB90 adjustment and checks
 ```
 
 1. **Installation:** The environment is managed with [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -402,7 +403,8 @@ uv run cleancensus --config config_denoise.toml                  # national run
 
 | File | Content | Version tag |
 |---|---|---|
-| `config_denoise.toml` | National file for the population synthesis in eqasim-bs: buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v8_midctrl_dn` |
+| `config_denoise.toml` | National production profile. [AB90](docs/CONFIG.md#national-household-adjustment) reconciles the household tables of v8 within each municipality and 1 km square | `v8.1_midctrl_dn` |
+| `config_v8.toml` | Retained national reference for v8.1. Buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v8_midctrl_dn` |
 | `config_mid_controls.toml` | The same content without the [regression against the census noise](#regression-against-the-census-noise), for comparisons | `v7_midctrl` |
 | `config_full.toml` | All 14 additional topics | `v3_full_dn` |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2_dn` |
