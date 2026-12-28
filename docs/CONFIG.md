@@ -63,6 +63,7 @@ script that calls `run_pipeline` directly has to place this call inside an `if _
 | `inputs_dir` | `"data/inputs"` | Folder of the [prepared input files](DATA.md#prepared-input-files) |
 | `outputs_dir` | `"data/outputs"` | Folder of the results. It is created if it does not exist |
 | `version_tag` | `"v2"` | Last part of the names of the output files, which distinguishes the runs. It should contain neither spaces nor slashes |
+| `ab90_reference` | unset | Use the completed national `v8_midctrl_dn` files for the [AB90 adjustment](#national-household-adjustment). The output tag must be `v8.1_midctrl_dn` |
 | `destatis_raw_dir` | `data/raw/destatis/` | Folder of the [supplementary archives](DATA.md#supplementary-tables), which `tools/download_raw_data.sh` fills. If the key is set and the folder contains none of the archives, `merge` stops |
 | `vg250_gpkg_path` | `data/raw/vg250/DE_VG250.gpkg` | Municipal boundaries for the stage `gemeinde` (VG250 of the BKG, 1 January 2022, EPSG:25832) |
 | `gemeinde_age_csv_path` | `data/raw/genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` | Age and sex per municipality for the stage `gender` ([table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027)) |
@@ -252,6 +253,34 @@ unchanged.
 `uv run python -m tools.denoise_check` tests the procedure on the raw data.
 
 ---
+
+## National household adjustment
+
+AB90 reads the two finished v8 grids, their successful run manifest, consistency report, denoising report and model
+from `outputs_dir`. Keep the original Destatis household size archive in `destatis_raw_dir`. The settings of the
+reference run must match the v8.1 profile. A missing reference stops the run before it changes the output.
+The adjustment runs with national scope, `sanity = "fail"`, a consistency report and a manifest.
+
+Within each municipality's part of a 1 km square, the six household sizes imply a minimum number of residents.
+The open class counts as six. For each cell, only the positive part of this minimum minus residents contributes to
+the deficit. AB90 finds the largest attainable reduction of the sum and requires 90% of it. It then keeps the total
+absolute deviation from plausible published counts at or below its v8 value wherever possible. Otherwise it allows
+only the extra deviation required to meet the quota. Finally it minimizes total absolute changes to the 21 entries
+of the four linked household tables. A published row qualifies when positive household and population totals are
+available, the reported counts sum to the household total and the minimum fits the population. Missing entries
+remain unknown. Explicit zeros are observations.
+
+Cell population, household totals, links across tables and each class total in the municipal part of the square
+are fixed. Cells with missing municipal keys remain unchanged. The solver limits pre-existing cell conflicts,
+including the minimum under-65 and senior demand. The 1 km file is copied unchanged. A lower deficit measures
+consistency under these assumptions. It does not establish household locations or correct for different
+residence definitions.
+
+The two steps are `ab90` and `sanity`. Restart with the same command to reuse completed blocks after an
+interruption. The usual `CLEANCENSUS_MAX_WORKERS` limit applies. A completed v8.1 output requires `--force` to
+rebuild, which skips the block cache and leaves the v8 reference in place. Both grids and the reports are
+staged until the checks pass. The saved deficit must be lower than v8, with no loss of coverage or increase
+in material discrepancies among the guaranteed consistency rules.
 
 ## Examples
 
