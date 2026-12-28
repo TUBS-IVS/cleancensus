@@ -5,7 +5,7 @@ with the happyorphans imputation run INLINE after the 100m downscale instead of 
 separate second pass.
 
 Reuses harmonization.py and stages.DOWNSCALE_KW. The 100 m fit also balances
-residuals for heating fuel and floor area if the final rake hits its limit.
+residuals for independent topics if the final rake hits its limit.
 
 Topics (8):
     Familienstand, Energietraeger, Heizungsart, Haushaltsgroesse,

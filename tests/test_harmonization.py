@@ -10,6 +10,7 @@ from cleancensus.harmonization import (
     build_topic_specs_for_level, downscale_topic, downscale_topics_parallel, impute_orphan_rows_100m,
 )
 from cleancensus.stages import DOWNSCALE_KW
+from cleancensus.topics import build_new_topic_specs
 
 
 def test_rake_to_margins_hits_both_margins():
@@ -119,11 +120,17 @@ def test_ipf_that_converges_does_not_warn(caplog, monkeypatch):
                                       max_workers=1)[0] == []
 
 
-@pytest.mark.parametrize("topic", ["Energietraeger", "Wohnflaeche"])
-def test_sparse_dwellings_meet_both_margins_after_ipf_runs_out(topic):
+@pytest.mark.parametrize("topic", [
+    "Familienstand", "Energietraeger", "Heizungsart", "Raeume", "Wohnflaeche",
+    "Geb_Gebaeudetyp", "Geb_AnzahlWohnungen", "Geb_Baujahr", "Geb_Energietraeger",
+    "Whg_Gebaeudetyp", "Whg_Heizungsart", "Pers_Staatsangehoerigkeit",
+    "Pers_ZahlStaatsang", "Pers_Religion", "Fam_Groesse", "Fam_TypNachKindern",
+])
+def test_sparse_independent_tables_meet_both_margins_after_ipf_runs_out(topic):
     # Two large cells each report a single category. After 1,000 iterations
-    # almost three dwellings are still in the second category instead of the first.
-    spec = next(s for s in build_topic_specs_for_level("100m") if s.name == topic)
+    # almost three cases are still in the second category instead of the first.
+    catalog = build_topic_specs_for_level("100m") + build_new_topic_specs("100m", tiers=(1, 2, 3))
+    spec = next(s for s in catalog if s.name == topic)
     parent = pd.DataFrame(0.0, index=[0], columns=spec.parent_cat_cols)
     parent["PID"] = "P"
     parent.loc[0, spec.parent_cat_cols[:2]] = [303., 297.]

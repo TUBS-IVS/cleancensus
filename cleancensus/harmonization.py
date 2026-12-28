@@ -938,7 +938,11 @@ def build_topic_specs_for_level(level: str) -> List[TopicSpec]:
             child_row_total_col=child_total,
             alpha=alpha,
             blend=blend,
-            balance_residuals=level == "100m" and name in ("Energietraeger", "Wohnflaeche"),
+            # Size and living arrangement share household counts. Country of
+            # birth has a second fit within the foreign-born group.
+            balance_residuals=level == "100m" and name in (
+                "Familienstand", "Energietraeger", "Heizungsart", "Raeume", "Wohnflaeche",
+            ),
         )
 
     specs = [

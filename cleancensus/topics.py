@@ -143,6 +143,15 @@ DEFAULT_TIERS = (1, 2)
 # Everything else in RAW_TOPICS is an opt-in catalog (--topics).
 MID_CONTROLLABLE_DEFAULT = ("Whg_Gebaeudetyp", "HH_Seniorenstatus")
 
+# A transfer within one row is safe only for disjoint categories. Family
+# type and senior status also depend on household size and age. Citizenship
+# groups include a subtotal whose breakdown is fitted separately.
+_INDEPENDENT_TOPICS = {
+    "Geb_Gebaeudetyp", "Geb_AnzahlWohnungen", "Geb_Baujahr", "Geb_Energietraeger",
+    "Whg_Gebaeudetyp", "Whg_Heizungsart", "Pers_Staatsangehoerigkeit",
+    "Pers_ZahlStaatsang", "Pers_Religion", "Fam_Groesse", "Fam_TypNachKindern",
+}
+
 
 def build_new_topic_specs(level: str, tiers=DEFAULT_TIERS, names=None, *,
                           full_weight_dwelling_types: bool = False,
@@ -184,5 +193,6 @@ def build_new_topic_specs(level: str, tiers=DEFAULT_TIERS, names=None, *,
                 name=name, parent_cat_cols=parent_cols, child_cat_cols=child_cols,
                 child_row_total_col=child_total, alpha=alpha,
                 blend=BLEND_OWN if name in own_values else BLEND_STD,
+                balance_residuals=level == "100m" and name in _INDEPENDENT_TOPICS,
             ))
     return specs

@@ -364,11 +364,17 @@ which the raking determines anyway.
 Since the rows are scaled last, the totals of the children are met except for rounding. A category can still miss its
 parent total when the final rake reaches its limit, especially when large cells each report a single category.
 
-For heating fuel (`Energietraeger`) and floor area (`Wohnflaeche`), the 100 m fit checks these squares against the
+For the 16 independent topics, including optional ones, the 100 m fit checks these squares against the
 [report tolerance](DATA.md#consistency-report). If any category exceeds it, the fit removes the surplus of each
 overrepresented category in proportion to its counts across the cells. Each cell redistributes the amount removed
 from it among the remaining categories in proportion to their shortfalls in the square. This moves only the excess,
 preserves the cell totals and leaves categories absent from the square at zero.
+
+The 10 km to 1 km fit uses no such adjustment. At 100 m, six topics are excluded because moving counts within a
+single table could break other constraints. `Geburtsland` and `Pers_StaatsangGruppen` contain subtotals.
+`Haushaltsgroesse`, `Lebensform` and `HH_Familientyp` share household groups. `HH_Seniorenstatus` depends on the
+ages and sizes of households. For example, a mixed-age household needs at least two people, so it cannot be
+assigned to a cell with only one-person households.
 
 The warning for the iteration limit reports how many parents reached it, how many were adjusted and the largest
 remaining deviation before storage. A run stops if a row misses its total by more than 0.02 %. It also stops if the totals
