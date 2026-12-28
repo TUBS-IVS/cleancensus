@@ -311,7 +311,9 @@ The report is read by the column `guaranteed`:
   indicates a defect, unless the log also reports that the [raking](METHOD.md#raking-rake_to_margins) of this topic stopped at its
   limit with a deviation of the same size. In the finished national files (`v7_midctrl` and `v8_midctrl_dn`), this concerns five
   classes of the heating fuel (`Energietraeger`) and one class of the floor area
-  (`Wohnflaeche`) at 1 km, each in one or two squares and by at most 3.9 dwellings.
+  (`Wohnflaeche`) at 1 km, each in one or two squares and by at most 3.9 dwellings. These files predate the
+  [final adjustment](METHOD.md#raking-rake_to_margins) in the 100 m fit. For new fits of these two topics,
+  investigate any remaining warning in the consistency report.
   A `fail` with smaller deviations only is no defect, since it results from 32-bit numbers and from the fit, which meets the sums
   of the categories approximately. The rules `singles`, `couples`, `single_parents` and `multi_person_without_nuclear_family` are
   guaranteed with `shared_household_groups`: the household tables of the run then agree in these groups

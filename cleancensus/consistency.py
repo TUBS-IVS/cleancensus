@@ -10,7 +10,11 @@ import pyarrow.parquet as pq
 from cleancensus import names
 from cleancensus.ages_stage import age_cols, make_fiveclass_bins, make_tenyear_bins
 from cleancensus.atomic import replacing
-from cleancensus.harmonization import build_topic_specs_for_level
+from cleancensus.harmonization import (
+    CONSISTENCY_ATOL as _ATOL,
+    CONSISTENCY_RTOL as _RTOL,
+    build_topic_specs_for_level,
+)
 from cleancensus.hierarchy import HIERARCHICAL_TOPICS
 from cleancensus.logsetup import get_logger
 from cleancensus.tenure import SPEC as TENURE
@@ -21,8 +25,6 @@ from cleancensus.vacancy import SPEC as VACANCY
 log = get_logger("consistency")
 
 _LEVELS = ("100m", "1km", "10km")
-_ATOL = 1e-5
-_RTOL = 1e-6
 
 
 @lru_cache(maxsize=3)

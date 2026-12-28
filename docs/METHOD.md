@@ -361,10 +361,19 @@ Figure 2 shows the raking for a small square. For the sake of clarity, it starts
 damped passes. The resulting table is the same, since the passes lead to the targets except for factors of whole rows and columns,
 which the raking determines anyway.
 
-Since the rows are scaled last, the totals of the children are met exactly except for rounding, whereas the sums of the categories
-are met approximately. If the raking stops at its limit, a warning in the log names the number of parents and the largest
-remaining deviation. A run stops if a row misses its total by more than 0.02 %. It also stops if the totals of the children and the
-categories of the parent differ by more than 0.01 % in sum before the fit, since the raking has no solution in this case.
+Since the rows are scaled last, the totals of the children are met except for rounding. A category can still miss its
+parent total when the final rake reaches its limit, especially when large cells each report a single category.
+
+For heating fuel (`Energietraeger`) and floor area (`Wohnflaeche`), the 100 m fit checks these squares against the
+[report tolerance](DATA.md#consistency-report). If any category exceeds it, the fit removes the surplus of each
+overrepresented category in proportion to its counts across the cells. Each cell redistributes the amount removed
+from it among the remaining categories in proportion to their shortfalls in the square. This moves only the excess,
+preserves the cell totals and leaves categories absent from the square at zero.
+
+The warning for the iteration limit reports how many parents reached it, how many were adjusted and the largest
+remaining deviation before storage. A run stops if a row misses its total by more than 0.02 %. It also stops if the totals
+of the children and the categories of the parent differ by more than 0.01 % in sum before the fit, since the raking has
+no solution in this case.
 
 ### Two-level topics
 

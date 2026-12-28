@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Verbatim extraction of notebooks_archive/other_binned_data.ipynb cell 1 (machinery only).
-Do NOT edit logic here; this is the reference implementation already used
-for the 8 existing harmonized topics. Driver: extend_topics.py
+Based on notebooks_archive/other_binned_data.ipynb cell 1 (machinery only).
 Generic hierarchical downscaling for NON-AGE categorical vectors.
 
 Core idea (per topic):
@@ -30,6 +28,10 @@ from cleancensus.logsetup import get_logger
 from cleancensus.progress import progress_iter
 
 log = get_logger("harmonize")
+
+# The fit and the consistency report must agree on which margins need attention.
+CONSISTENCY_ATOL = 1e-5
+CONSISTENCY_RTOL = 1e-6
 
 # ---------------------------------------------------------------------
 # 0) Trust blending (central, easy-to-tune)
@@ -103,6 +105,28 @@ def rake_to_margins(X: np.ndarray,
             np.allclose(X.sum(axis=1), row_targets, rtol=1e-12, atol=1e-12)):
             return True
     return False
+
+
+def _balance_residuals(X: np.ndarray, targets: np.ndarray, topic: str, pid: str) -> bool:
+    """Move excess within each row, preserving its total and all zero-target columns."""
+    totals = X.sum(axis=0)
+    if np.allclose(totals, targets, atol=CONSISTENCY_ATOL, rtol=CONSISTENCY_RTOL):
+        return False
+
+    surplus = totals > targets
+    deficit = np.maximum(targets - totals, 0.0)
+    if not surplus.any() or not deficit.any() or (targets < 0).any():
+        raise ValueError(f"[{topic}] Incompatible category margins for parent {pid}")
+
+    # Remove the same fraction from each entry of a surplus column. Each row
+    # gives exactly that mass to the short columns in proportion to their gaps.
+    fractions = (totals[surplus] - targets[surplus]) / totals[surplus]
+    removed = X[:, surplus] * fractions
+    X[:, surplus] -= removed
+    X += np.outer(removed.sum(axis=1), deficit / deficit.sum())
+    if (X < 0).any() or not np.allclose(X.sum(axis=0), targets, atol=CONSISTENCY_ATOL, rtol=CONSISTENCY_RTOL):
+        raise ValueError(f"[{topic}] Could not balance category margins for parent {pid}")
+    return True
 
 
 
@@ -179,6 +203,7 @@ class TopicSpec:
       - blend (TrustBlend) for row weights w_i,
       - own_weight_col: a child column with a weight per row. Where it is > 0, it replaces
         w_i of that row (the own values of the row count that much). NaN counts as 0.
+      - balance_residuals: correct category margins outside the report tolerance after the last rake.
     """
     name: str
     parent_cat_cols: List[str]
@@ -187,6 +212,7 @@ class TopicSpec:
     alpha: float = 0.85
     blend: TrustBlend = field(default_factory=TrustBlend)
     own_weight_col: Optional[str] = None
+    balance_residuals: bool = False
 
 
 def _assert_topic_columns(parent_df, child_df, parent_id_col, child_parent_id_col, spec: TopicSpec) -> None:
@@ -263,9 +289,8 @@ def downscale_topic(
 # Parent groups are independent: each reads only its own child rows and its parent
 # vector and writes only its own rows. A topic is therefore split into contiguous,
 # cost-balanced chunks of parents, and all (topic, chunk) tasks share one process pool.
-# The per-parent arithmetic (_downscale_groups) is the original loop body, unchanged;
-# results are bitwise identical to the sequential loop for any worker/chunk count
-# (tests/test_topic_chunk_equivalence.py, against a frozen copy of the original).
+# Sequential and parallel runs share _downscale_groups, including the final
+# residual correction for topics that request it.
 
 _PARENT_OVERHEAD_ROWS = 16   # chunk balancing: fixed per-parent cost, in "rows"
 
@@ -296,6 +321,7 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw, own=None):
     rescaled_counter = 0
     max_rescale_rel = 0.0
     not_converged = 0
+    rebalanced = 0
     max_margin_error = 0.0
     for k in tqdm(range(len(pids)), total=len(pids), disable=not kw["verbose"]):
         pid = pids[k]
@@ -373,6 +399,8 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw, own=None):
             if zero_cols.any():
                 X[:, zero_cols] = 0.0
 
+        if not converged and spec.balance_residuals:
+            rebalanced += _balance_residuals(X, p, spec.name, pid)
         X_out[a:b, :] = X
 
         calc_rows = X.sum(axis=1)
@@ -407,7 +435,7 @@ def _downscale_groups(spec, pids, starts, L, t_all, P, has_p, kw, own=None):
 
     counters = dict(parent_sum_0=parent_sum_0_counter, rescaled=rescaled_counter,
                     max_rescale_rel=max_rescale_rel, diff=diffcouter,
-                    not_converged=not_converged, max_margin_error=max_margin_error)
+                    not_converged=not_converged, rebalanced=rebalanced, max_margin_error=max_margin_error)
     return X_out, counters
 
 
@@ -419,6 +447,7 @@ def _merge_counters(parts: List[dict]) -> dict:
         max_rescale_rel=max([0.0] + [c["max_rescale_rel"] for c in parts]),
         diff=sum(c["diff"] for c in parts),
         not_converged=sum(c["not_converged"] for c in parts),
+        rebalanced=sum(c["rebalanced"] for c in parts),
         max_margin_error=max([0.0] + [c["max_margin_error"] for c in parts]),
     )
 
@@ -624,9 +653,9 @@ def downscale_topics_parallel(
         if c["not_converged"]:
             log.warning(
                 "%s (%s): IPF stopped at its limit of %d iterations in %d of %d parents, "
-                "largest remaining margin error %.3g",
+                "rebalanced %d, largest remaining margin error %.3g",
                 spec.name, spec.child_row_total_col, kw["rake_max_iter"], c["not_converged"],
-                n_parents[ti], c["max_margin_error"])
+                n_parents[ti], c["rebalanced"], c["max_margin_error"])
         results[spec.name] = pd.DataFrame(outs.pop(ti), index=child_df.index,
                                           columns=spec.child_cat_cols)
         if _log_progress and len(specs) > 1:
@@ -909,6 +938,7 @@ def build_topic_specs_for_level(level: str) -> List[TopicSpec]:
             child_row_total_col=child_total,
             alpha=alpha,
             blend=blend,
+            balance_residuals=level == "100m" and name in ("Energietraeger", "Wohnflaeche"),
         )
 
     specs = [

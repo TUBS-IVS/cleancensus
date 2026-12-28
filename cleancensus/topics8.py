@@ -4,8 +4,8 @@ Port of notebooks_archive/other_binned_data.ipynb (cell 1 main block + cell 2 or
 with the happyorphans imputation run INLINE after the 100m downscale instead of as a
 separate second pass.
 
-Numerics are IDENTICAL to the notebook. Reuses harmonization.py machinery and
-stages.DOWNSCALE_KW; do not re-tune.
+Reuses harmonization.py and stages.DOWNSCALE_KW. The 100 m fit also balances
+residuals for heating fuel and floor area if the final rake hits its limit.
 
 Topics (8):
     Familienstand, Energietraeger, Heizungsart, Haushaltsgroesse,
