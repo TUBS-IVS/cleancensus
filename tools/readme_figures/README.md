@@ -30,14 +30,15 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `ipf` | Households with and without seniors in a square kilometer with three inhabited cells, all with published households: published numbers and the sums to be met | `tables/ipf.json` |
 | `regression` | One cell of 100 m that is not used for learning: census numbers, coefficients and estimates of the regression | `tables/regression.json` |
 | `mean-age` | Residents by the error of the calculated mean age of their cell, in classes of half a year | `tables/mean_age.json` |
-| `corrections` | Values before and after the corrections, copied from the design notes named in the table | `tables/corrections.json` |
-| `pipeline` | Stages and dependencies | `REGISTRY` in `cleancensus/pipeline.py` |
+| `corrections` | Published and fitted sums across six 100 m breakdowns | `tables/topics.json` and `tables/corrections.json` |
+| `pipeline` | Initial dependencies and the two final adjustments with their checks | `REGISTRY` and the national branch of `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell: standard, and the weight of dwellings, buildings by type, owners and renters | `TrustBlend` in `cleancensus/harmonization.py`, `SPEC_EXPECTED` in `cleancensus/tenure.py` |
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
-| `small-cells` | Households per cell of the national files `v6_midctrl_dn` and `v8_midctrl_dn` minus the expected number, by the published number, as in the [method description](../../docs/METHOD.md#household-total) | `tables/small_cells.json` |
+| `small-cells` | Share of published household totals represented by size categories in each group | `tables/small_cells.json` |
 | `estimate` | Example of a cell with 3 published households whose other tables point to 4 | `combine` in `cleancensus/denoise.py` |
-| `household-gain` | National minimum population shortfall and count of cells above five people, v8 versus v8.1 and v9 | [National releases](../../docs/RELEASES.md), `tables/releases.json` |
-| `fuel-transfer` | 55 cells in the square with the largest heating fuel discrepancy. The two bands show the amount assigned to gas and the rest | [Heating fuels](../../docs/RELEASES.md#heating-fuels), `tables/releases.json` |
+| `household-gain` | Minimum person shortfall above one and five on the same cells | [National household estimates](../../docs/RELEASES.md#household-estimates), `tables/releases.json` |
+| `fuel-transfer` | Coverage of the Bochum square and the national check of heating fuel counts | [Heating fuels](../../docs/RELEASES.md#heating-fuels), `tables/releases.json` and [category checks](../../docs/results/v9/residuals.csv) |
+| `household-mix` | Synthetic two-cell example with fixed totals | Verified against the [solver](../../cleancensus/ab90.py) in [the figure tests](../../tests/test_readme_figures.py) |
 | `household-bound` | Illustrative lower bound from only two known size classes in one cell | Invented counts in `households.household_bound` |
 | `card-*` | Symbols without data | – |
 
@@ -63,6 +64,17 @@ next to Berlin. The two colors divide each column in proportion to the numbers. 
 root.
 For the two tables with subgroups, country of birth and groups of citizenships, `visible` only counts Germany and abroad, because
 the subgroups would count the same persons again.
+
+## National counts used in the figures
+
+The national results tables are recorded summaries of the [checked grids](../../docs/RELEASES.md#identifying-the-release).
+Drawing uses these summaries and requires no large inputs. The raw extraction command only rebuilds the published tables.
+To check the summaries, join published 100 m categories to the output by grid position and use the following definitions.
+
+- For each topic in `corrections.json`, sum its fitted categories over the national 100 m grid. The published side sums the categories in `topics.json`.
+- For `small_cells.json`, group by positive published household total. Store the number of cells, the mean published total and the mean of the six size classes summed per cell on each side. Both bars divide by the same published mean. Figures use ratios of group totals.
+- For `above_one` and `above_five`, also require a positive published population. Weight the six size counts by 1 through 6, subtract the population and count strict exceedances. Use the published population with visible categories and `POP_TOTAL_100m_adj` with fitted categories. Each pair is ordered published, then harmonized.
+- In `releases.json`, the 10 lines of `coverage` run north to south, with cells west to east. An asterisk marks a row in the output square. Fuel pairs give the fitted sum just before and after the last balancing step. The national figures come from the `national` row for `Energietraeger`.
 
 ## Licenses
 

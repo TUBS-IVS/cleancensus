@@ -1,7 +1,51 @@
-{
- "source": "docs/METHOD.md#household-total",
- "files": {"before": "v6_midctrl_dn", "now": "v8_midctrl_dn"},
- "cells": {"none": 548116, "3": 459011, "4": 212381, "5–6": 297769, "7–9": 368845, "10–14": 431243, "15–29": 482405, "30+": 305607},
- "before": {"none": -1.3012, "3": 0.8867, "4": 0.4794, "5–6": 0.3383, "7–9": 0.2152, "10–14": 0.0898, "15–29": 0.0238, "30+": 0.023},
- "now": {"none": 0.0341, "3": 0.1815, "4": 0.0206, "5–6": -0.0296, "7–9": 0.017, "10–14": -0.0479, "15–29": -0.0615, "30+": -0.0608}
-}
+[
+ {
+  "group": "3",
+  "cells": 459011,
+  "published_mean": 3,
+  "visible_mean": 1.43773,
+  "harmonized_mean": 2.89745
+ },
+ {
+  "group": "4",
+  "cells": 212381,
+  "published_mean": 4,
+  "visible_mean": 2.3749,
+  "harmonized_mean": 4.06658
+ },
+ {
+  "group": "5–6",
+  "cells": 297769,
+  "published_mean": 5.459937,
+  "visible_mean": 4.24499,
+  "harmonized_mean": 5.43933
+ },
+ {
+  "group": "7–9",
+  "cells": 368845,
+  "published_mean": 7.969776,
+  "visible_mean": 7.04623,
+  "harmonized_mean": 7.84973
+ },
+ {
+  "group": "10–14",
+  "cells": 431243,
+  "published_mean": 11.791992,
+  "visible_mean": 11.4172,
+  "harmonized_mean": 11.69813
+ },
+ {
+  "group": "15–29",
+  "cells": 482405,
+  "published_mean": 20.169615,
+  "visible_mean": 19.95316,
+  "harmonized_mean": 20.10114
+ },
+ {
+  "group": "30+",
+  "cells": 305607,
+  "published_mean": 58.926739,
+  "visible_mean": 58.81556,
+  "harmonized_mean": 58.8939
+ }
+]

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from cleancensus.pipeline import REGISTRY
 from tools.readme_figures import svgkit as kit
+from tools.readme_figures.svgkit import box, lock, loop, mid, path, point, text
 
 SECONDS = 12.0
 FAMILIES = {"tables": ("Census tables", kit.PUBLISHED), "persons": ("Persons", kit.RESTORED), "topics": ("Topics", kit.PINK),
@@ -46,7 +47,7 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
     if set(STAGES) != set(registry):
         raise ValueError(f"stages without a place in the figure: {sorted(set(registry) ^ set(STAGES))}")
     wide = width == kit.WIDE
-    picture, bar = (432, 74) if wide else (1300, 166)
+    picture, bar = (710, 74) if wide else (1844, 166)
     at = {name: place[2 if wide else 3] for name, place in STAGES.items()}
     order = {name: i / len(registry) * SECONDS * 0.62 for i, name in enumerate(registry)}
     lanes = [("Squares of 1 km", (232, 36, 914, 142), (1122, 142)), ("Cells of 100 m", (232, 236, 914, 152), (1122, 268))]
@@ -75,6 +76,8 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
         top = y - 18 - 24 * len(words) if free or name.endswith("_1km") else y + 48
         body.append(kit.lines(words, x, top, 21, anchor="middle", spacing=1.15) if wide else
                     kit.text(" ".join(words), x - 34 if free else x + 34, y + 9, 25, anchor="end" if free else "start"))
+    css, final_steps = _adjustments(wide)
+    body.extend(final_steps)
     body.append(f'<rect y="{picture}" width="{width}" height="{bar}" fill="{kit.PANEL}"/>')
     x, y = 48.0 if wide else 36.0, picture + 46
     for i, (family, (words, color)) in enumerate(FAMILIES.items()):
@@ -84,12 +87,10 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
                     + (f'fill="none" stroke="{color}" stroke-width="3"/>' if family == "denoise" else f'fill="{color}"/>')
                     + kit.text(words, x + 30, y, 25))
         x = x + 30 + kit.text_width(words, 25) + 42 if wide else 370.0
-    css = kit.loop("f", "0%,2%{stroke-dashoffset:100;opacity:0}4%{opacity:1}14%{stroke-dashoffset:0;opacity:1}"
-                        "22%,100%{stroke-dashoffset:-100;opacity:0}", f"{kit.num(SECONDS)}s linear", "stroke-dasharray:100 100;")
-    css += kit.loop("o", "0%,3%{opacity:0}6%{opacity:1}60%{opacity:.45}100%{opacity:0}", f"{kit.num(SECONDS)}s linear")
-    description = "Stages of a run in the order of the work: " + ", ".join(" ".join(place[0]).lower() for place in STAGES.values())
+    description = ("The 1 km and 100 m fits feed two final adjustments. Four linked tables keep residents and households "
+                   "fixed per cell. Seven independent tables keep cell totals fixed while matching each square. Checks follow each step.")
     return (kit.document(width, picture + bar, "Stages of a run", description, css, body),
-            {"stages": len(registry), "links": len(links)})
+            {"initial_stages": len(registry), "links": len(links), "final_steps": ["ab90", "sanity", "residuals", "sanity"]})
 
 
 def _link(a: tuple[float, float], b: tuple[float, float], wide: bool) -> str:
@@ -101,3 +102,120 @@ def _link(a: tuple[float, float], b: tuple[float, float], wide: bool) -> str:
         return f"M{x0} {y0}C{middle} {y0} {middle} {y1} {x1} {y1}"
     middle = kit.num((y0 + y1) / 2)
     return f"M{x0} {y0}C{x0} {middle} {x1} {middle} {x1} {y1}"
+
+
+def _adjustments(wide: bool) -> tuple[str, list[str]]:
+    """Continue the two grid lanes through the two national adjustments and their checks."""
+    css = loop(
+        "f",
+        "0%{stroke-dashoffset:100;opacity:0}1%{opacity:1}6%{stroke-dashoffset:0;opacity:1}11%,100%{stroke-dashoffset:-100;opacity:0}",
+        "16s linear",
+        "stroke-dasharray:100 100;",
+    )
+    css += loop("o", "0%,100%{opacity:0}3%{opacity:1}12%{opacity:.42}37%{opacity:0}", "16s ease-in-out")
+    body = []
+    if wide:
+        route = [
+            "M1224 214Q1250 214 1250 246V381Q1250 420 1211 420H123Q83 420 83 460V510",
+            "M83 510H555",
+            "M555 510H711",
+            "M711 510H1183",
+        ]
+        nodes = [(83, 510), (555, 510), (711, 510), (1183, 510)]
+    else:
+        route = [
+            "M250 1244V1255Q250 1280 225 1280H99Q70 1280 70 1310V1350",
+            "M70 1350V1515",
+            "M70 1515V1604",
+            "M70 1604V1769",
+        ]
+        nodes = [(70, 1350), (70, 1515), (70, 1604), (70, 1769)]
+    badges = []
+    for i, (d, start, dur) in enumerate(zip(route, [46, 57, 70, 75], [11, 13, 5, 14])):
+        color = kit.TEXT if i % 2 == 0 else kit.PINK
+        body.append(path(d, "#3a4a80", 3))
+        css += loop(
+            f"run{i}",
+            f"0%,{start}%{{stroke-dashoffset:100;opacity:0}}{start + 1}%{{opacity:1}}{start + dur}%{{stroke-dashoffset:0;opacity:1}}{start + dur + 4}%,100%{{stroke-dashoffset:-100;opacity:0}}",
+            "16s ease-in-out",
+            "stroke-dasharray:100 100;",
+        )
+        body.append(path(d, color, 4, f'pathLength="100" class="motion run{i}"'))
+        x, y = nodes[i]
+        t = start + dur
+        color = kit.PINK if i % 2 == 0 else "#ffffff"
+        css += loop(
+            f"pop{i}",
+            f"0%,{t - 2}%{{opacity:0;transform:scale(.6)}}{t + 1}%{{opacity:1;transform:scale(1.15)}}{t + 9}%,100%{{opacity:0;transform:scale(1)}}",
+            "16s ease-out",
+            f"transform-origin:{x}px {y}px;",
+        )
+        badges.extend(
+            [
+                point(x, y, 25, color, 'fill-opacity=".10"'),
+                point(x, y, 28, color, f'fill-opacity=".38" class="motion pop{i}"'),
+                point(x, y, 13, color),
+            ]
+        )
+        if i % 2:
+            badges.append(path(f"M{x - 6} {y}l4 4 8 -9", kit.BACKGROUND, 2.9))
+            body.append(mid("Check", x, y - 34, 23) if wide else text("Check", x + 43, y + 8, 25))
+    body.extend(badges)
+    if wide:
+        body.append(path("M625 502l10 8 -10 8", kit.MUTED, 3))
+        body.append(path("M704 413l-9 7 9 7", kit.MUTED, 3))
+    else:
+        body.append(path("M62 1552l8 9 8 -9", kit.MUTED, 3))
+    for j, (title, lines) in enumerate(
+        [
+            (
+                "Household mix",
+                [
+                    "4 linked tables, 21 categories",
+                    "Within a municipality and a 1 km square",
+                    "Residents and households per cell",
+                ],
+            ),
+            ("Category balance", ["7 independent tables", "Match each 1 km category total", "Total of each 100 m cell"]),
+        ]
+    ):
+        x = 45 + j * 628 if wide else 110
+        y = 538 if wide else 1372 + j * 254
+        body.append(text(title, x + 105 if wide else x, 475 if wide else y - 14, 29, kit.TEXT, 500))
+        first = x + 117 if wide else x + 116
+        body.extend(
+            [
+                text(lines[0], first, y + 28, 25, kit.PINK, 500),
+                text(lines[1], first, y + 66, 23, kit.MUTED),
+                lock(first + 10, y + 98, kit.GREEN),
+                text(lines[2], first + 32, y + 104, 23, kit.GREEN, 500),
+            ]
+        )
+        # Illustrate a local group of cells or within-cell balancing.
+        sx, sy = x + 3, y + 15
+        if not j:
+            for r in range(4):
+                for k in range(4):
+                    v = r * 4 + k
+                    left = k < (3 if r < 2 else 2)
+                    color = kit.PUBLISHED if left else kit.VIOLET
+                    body.append(box(sx + k * 24, sy + r * 24, 20, 20, color, 4, 'fill-opacity=".24"'))
+                    if left:
+                        css += loop(
+                            f"grid{v}",
+                            f"0%,{56 + v * 0.45:.1f}%{{opacity:0}}{60 + v * 0.45:.1f}%{{opacity:.95}}73%{{opacity:.4}}80%,100%{{opacity:0}}",
+                            "16s ease-in-out",
+                        )
+                        body.append(box(sx + k * 24, sy + r * 24, 20, 20, kit.PUBLISHED, 4, f'class="motion grid{v}"'))
+            body.append(path(f"M{sx + 70} {sy - 4}v50h-24v50", kit.TEXT, 2.5))
+        else:
+            for k, run in enumerate([68, 38, 53, 24]):
+                body.append(box(sx, sy + k * 24, 94, 17, kit.RESTORED, 4))
+                css += loop(
+                    f"mix{k}",
+                    f"0%,74%{{transform:scaleX({[0.55, 1.85, 0.65, 1.55][k]})}}87%,97%{{transform:scaleX(1)}}100%{{transform:scaleX({[0.55, 1.85, 0.65, 1.55][k]})}}",
+                    "16s ease-in-out",
+                    f"transform-origin:{sx}px 0;",
+                )
+                body.append(box(sx, sy + k * 24, run, 17, kit.PUBLISHED, 4, f'class="mix{k}"'))
+    return css, body

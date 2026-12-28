@@ -13,7 +13,7 @@ The files that are part of the repository are listed in the [README](../README.m
 as a template. Relative paths refer to the folder of the configuration file. An unknown section or key stops the run with a list of
 the valid ones, so that typing errors are noticed. Switches must be `true` or `false` without quotes.
 
-The [national release chain](RELEASES.md) fixes the settings used for the reference. For other profiles,
+The national build requires matching settings across the three profiles. See the [national results](RELEASES.md) for the checks and file digests. For other profiles,
 the stages determine which features are available. For example, prepared input files cannot be [denoised](#denoise).
 
 | Section | Content |
@@ -287,11 +287,7 @@ rebuild, which skips the block cache and leaves the v8 reference in place. Both 
 staged until the checks pass. The saved deficit must be lower than v8, with no loss of coverage or increase
 in material discrepancies among the guaranteed consistency rules.
 
-On the national grid of 3,148,482 cells the minimum deficit fell from 3,537,067 to 1,086,515 person equivalents.
-The number of cells with a deficit above five fell from 172,115 to 33,396. The 258 cells without a municipality key
-kept their v8 values. The exported 1 km grid was byte-identical to v8. Aggregate changes in the six size classes
-amounted to 4.74% of households, measured as half the sum of absolute changes divided by the v8 count. For the
-open class of six or more people the share was 31.47%. Keep the reference available for sensitivity analyses.
+See the [household results](RELEASES.md#household-estimates) for the national checks and limitations.
 
 ## National residual correction
 
