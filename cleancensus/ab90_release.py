@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from cleancensus import households as h, names, parallel
-from cleancensus.ab90_grid import solve_grid
+from cleancensus.ab90_grid import log, solve_grid
 from cleancensus.denoise_stage import kept_files
 from cleancensus.sanity import run_sanity
 from cleancensus.stages import fit_metadata, read_fit
@@ -72,7 +72,7 @@ def write_grid(source, target, values):
             offset += len(batch)
     if offset != len(values) or not after < before - 1e-6:
         raise ValueError("No complete improvement over v8")
-    print(f"AB90: minimum population deficit {before:.4f} -> {after:.4f}", flush=True)
+    log.info("Minimum population deficit %.4f -> %.4f", before, after)
 
 
 def check_reports(base, candidate):

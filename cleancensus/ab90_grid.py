@@ -10,8 +10,10 @@ from cleancensus import ab90, households as h, parallel
 from cleancensus.ab90_inputs import load_anchors
 from cleancensus.atomic import replacing
 from cleancensus.hidden_cells import residents_column
+from cleancensus.logsetup import get_logger
 from cleancensus.plausibility import HH_RAW
 
+log = get_logger("ab90")
 ARS = "RegionalSchlüssel_ARS"
 RAW_POP = residents_column("100m")
 _KEYS = [ARS, h._GROUP, h._CELL]
@@ -93,8 +95,8 @@ def reconcile(cells, fixed, anchors, *, workers, cache=None):
     chunks = parallel.partition_contiguous(np.diff(edges), 1 + len(order) // 7000)
     if cache is not None:
         cache.mkdir(parents=True, exist_ok=True)
-    print(f"AB90: {len(names)} square parts, {len(x)-len(order)} cells without ARS, "
-          f"{len(chunks)} blocks, {workers} workers", flush=True)
+    log.info("%d square parts, %d cells without ARS, %d blocks, %d workers",
+             len(names), len(x) - len(order), len(chunks), workers)
     with ProcessPoolExecutor(max_workers=workers, mp_context=parallel.mp_context()) as pool:
         jobs = {}
         for a, b in chunks:
@@ -105,7 +107,7 @@ def reconcile(cells, fixed, anchors, *, workers, cache=None):
         for i, job in enumerate(as_completed(jobs), start=1):
             out[jobs[job]] = job.result()
             if i == 1 or i % 10 == 0 or i == len(jobs):
-                print(f"AB90: {i}/{len(jobs)} blocks checked", flush=True)
+                log.info("%d/%d blocks checked", i, len(jobs))
     return out
 
 
@@ -123,6 +125,5 @@ def solve_grid(source, destatis_dir, workers, cache=None):
     if pos != len(cells):
         raise ValueError("Incomplete v8 age data")
     anchors = load_anchors(cells[[h._CELL, RAW_POP, HH_RAW]], destatis_dir)
-    print(f"AB90: {len(cells)} cells, {np.isfinite(anchors).sum()} anchors", flush=True)
-    y = reconcile(cells, fixed, anchors, workers=workers, cache=cache)
-    return y
+    log.info("%d cells, %d anchors", len(cells), np.isfinite(anchors).sum())
+    return reconcile(cells, fixed, anchors, workers=workers, cache=cache)
