@@ -27,7 +27,7 @@ Several rules were added after the paper. Where such a rule can be switched off,
 
 ## Overview
 
-Each topic is harmonized on its own and from coarse to fine, i.e. first from the 10 km squares to the 1 km squares and then from
+The raw-data fit proceeds from coarse to fine, first from the 10 km squares to the 1 km squares and then from
 the 1 km squares to the 100 m cells. In the following, the coarser area is called *parent*, and the finer areas inside it are
 called *children*. The calculation consists of five steps:
 
@@ -42,7 +42,9 @@ flowchart TD
 
 Steps 1 and 3 are carried out for every topic at both levels. Step 2 is only needed for the 10 km squares, since the categories of
 the 1 km squares already add up to their totals after their own fit. Step 4 is limited to the 100 m cells, and step 5
-(`run_sanity`) follows after all topics.
+(`run_sanity`) follows after all topics. The national profile then builds two releases from validated
+grids. [AB90](#household-reconciliation) reconciles linked household tables. The [v9 step](#raking-rake_to_margins)
+balances remaining discrepancies in independent categories. Each release has its own final checks.
 
 ### Rules for small cells and homes
 
@@ -381,6 +383,13 @@ remaining deviation before storage. A run stops if a row misses its total by mor
 of the children and the categories of the parent differ by more than 0.01 % in sum before the fit, since the raking has
 no solution in this case.
 
+For the archived v8.1 grid, the national v9 step starts from the saved cells. It compares all
+categories with the fitted 1 km totals using the same tolerance. It checks that the two grand totals
+agree within tolerance and scales the target vector to the stored sum before applying the same
+within-row transfer. This accounts for rounding of the archived fit. The final comparison uses the
+original 1 km targets. No part of the transfer can cross a cell boundary. Orphan cells are unchanged.
+The [national example](RELEASES.md#heating-fuels) shows a square with 55 cells.
+
 ### Two-level topics
 
 `Geburtsland` and `Pers_StaatsangGruppen` have two levels, namely Deutschland and Ausland, and four groups inside Ausland (EU27,
@@ -473,6 +482,37 @@ Three ways to share the groups were compared:
 | Average afterwards | Simple | Misses the sums of the squares |
 
 ---
+
+### Household reconciliation
+
+The national AB90 pass starts with the completed v8 grids. It treats each intersection of a municipality
+and a 1 km square separately. No household weight crosses either boundary. A cell without a municipality
+key keeps its original values. The grid uses municipal boundaries as of 1 January 2022.
+
+For cell $i$, let $h_{ik}$ be its household count in size class $k$ and $p_i$ its population.
+The shortfall is $d_i = \max(0, \sum_{k=1}^6 k h_{ik} - p_i)$. Six is the lower bound of the open class.
+An excess of residents in another cell cannot cancel a positive shortfall. In particular,
+the measure does not determine the size of the largest households.
+
+The [solver](../cleancensus/ab90.py) keeps population and household totals fixed per cell. It preserves
+the four household tables' shared groups, their class sums within the intersection and the existing
+limits on conflicts with the numbers of residents, seniors and younger people.
+
+1. **B.** Minimize the sum of shortfalls. If the starting sum is $B_0$ and the attainable minimum is
+   $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$.
+2. **A.** Keep the total absolute distance to eligible published size counts at or below its v8 value
+   when feasible. Otherwise take only the extra distance needed to meet the preceding constraint.
+3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries
+   per cell for size, living arrangement, family type and senior status. Several solutions can tie.
+
+Eligible rows have positive population and household totals. Reported sizes must add to the household total
+and their minimum demand must fit the population. Only explicit numeric entries, including numeric zeros,
+are used as anchors. The descriptive source audit records a dash as a released zero. The optimization
+deliberately gives that symbol no weight. An absent row provides no anchor.
+
+The implementation allows a numerical reserve of `1e-7` where needed and checks the solution at `1e-6`.
+These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.
+See the [national comparison](RELEASES.md) for what changed and what the objective cannot establish.
 
 ## 4. Orphan imputation (`impute_orphan_rows_100m`)
 

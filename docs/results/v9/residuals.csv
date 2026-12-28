@@ -1,0 +1,17 @@
+profile,topic,squares,corrected_squares,changed_cells,violations_before,violations_after,at_least_one_before,at_least_one_after,maximum_before,maximum_after
+national,Familienstand,211444,3,6,8,0,0,0,0.08102028421,8.517139213e-05
+national,Energietraeger,211444,43,1289,205,0,8,0,3.86059113,0.0001149195658
+national,Heizungsart,211444,0,0,0,0,0,0,1.455103325e-05,1.455103325e-05
+national,Raeume,211444,6,107,34,0,0,0,0.6228114814,5.458348997e-05
+national,Wohnflaeche,211444,5,89,64,0,1,0,1.272993755,3.109818056e-05
+national,Geb_Gebaeudetyp,211444,224,1844,449,0,0,0,0.001165600618,1.23980717e-05
+national,Whg_Gebaeudetyp,211444,827,11904,2247,0,0,0,0.09513576771,0.0002436513314
+optional,Geb_AnzahlWohnungen,211444,1,66,4,0,0,0,0.3672237535,1.156330109e-05
+optional,Geb_Baujahr,211444,0,0,0,0,0,0,9.417533875e-06,9.417533875e-06
+optional,Geb_Energietraeger,211444,0,0,0,0,0,0,1.788139343e-05,1.788139343e-05
+optional,Whg_Heizungsart,211444,80,1966,292,0,14,0,2.219360352,0.0002803384559
+optional,Pers_Staatsangehoerigkeit,211444,114,867,222,0,4,0,1.907700017,0.0001625418636
+optional,Pers_ZahlStaatsang,211444,4,18,8,0,0,0,0.04396438827,0.0001335144043
+optional,Pers_Religion,211444,27,79,63,0,0,0,0.1002925641,0.0001258850098
+optional,Fam_Groesse,211444,0,0,0,0,0,0,2.002716064e-05,2.002716064e-05
+optional,Fam_TypNachKindern,211444,0,0,0,0,0,0,1.016259193e-05,1.016259193e-05

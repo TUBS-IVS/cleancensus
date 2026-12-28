@@ -11,14 +11,29 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
+## [v9] — National category reconciliation, 2026-12-28
+
+The national [production profile](config_denoise.toml) now creates `v9_ab90_midctrl_dn` from the complete
+v8.1 release. It preserves the 1 km grid and all AB90 household estimates. At 100 m, independent category
+tables are checked against each 1 km square. Any excess is reassigned within each cell. The same correction
+is available after the final rake in fresh fits of all 16 independent tables, including the nine optional ones.
+Six linked tables stay outside this step. [Results and migration](docs/RELEASES.md)
+
+The separate household feasibility audit now distinguishes released zeros from missing observations,
+tracks partial bounds and distinguishes the selected cells of a square from the coverage of the source.
+It writes separate reports and leaves all estimates unchanged.
+
 ## [v8.1] — National household reconciliation, 2026-12-28
 
-`config_denoise.toml` now builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-household-adjustment).
+`config_v81.toml` builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-household-adjustment).
 Keep the completed `v8_midctrl_dn` files, reports and manifest. On a fresh installation first build that reference
 with `config_v8.toml`, which retains the previous national profile. The v8.1 data release leaves population and
 household totals per cell and the entire 1 km file unchanged. Only the 21 household categories at 100 m can change.
 
-## [Unreleased] — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
+## Changes through v8 — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
+
+The following entries describe the profiles at the time of each change. The former denoised reference
+is now available as `config_v8.toml`. See [Quick start](README.md#quick-start) for the current commands.
 
 To get all new values at once, fetch the new raw archive (`bash tools/download_raw_data.sh`) and run a config with all
 `[stages]` on, such as `config_v8.toml`, with `--from merge --force` in a separate output directory. The sections below name the shorter way
@@ -36,7 +51,7 @@ for single changes.
 - **Shipped configs:** `config_full.toml`, `config_tier1_2.toml`, `config_demo.toml` and `config_e2e.toml` run with denoising
   and have tags ending in `_dn`. Their intermediate files are in `data/work_denoise/`. The first national run computes all
   stages, unless another run with denoising has already filled this folder. `config_demo.toml` now requires such a national
-  run with denoising, for example of `config_denoise.toml`. `config_mid_controls.toml` remains the run without denoising, for
+  run with denoising, for example of `config_full.toml`. `config_mid_controls.toml` remains the run without denoising, for
   comparisons. `config.example.toml` derives the vacant dwellings, too.
 
 ### Building counts harmonized together with dwellings in the MiD control configuration
