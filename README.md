@@ -297,7 +297,7 @@ The base topics are part of every output file, whereas the additional topics are
 different units cannot be compared with each other. This also holds for the two groups of dwelling tables, which have different
 totals.
 
-| Unit | Germany, million | Base topics | Additional topics |
+| Unit | Published 10 km totals, millions | Base topics | Additional topics |
 |---|---:|---|---|
 | Persons | 82.71 | marital status, country of birth | German or foreign citizenship, groups of citizenships, number of citizenships, religion |
 | Households | 40.24 | household size, type of household | households with seniors, households by family type |
@@ -515,7 +515,9 @@ A run for selected districts writes the 100 m file and the reports with the suff
 Across 211,444 squares with matching cells, the seven independently fitted tables meet the numerical tolerance in every category.
 These tables cover marital status, building type, heating systems of buildings, and dwellings by fuel, rooms, floor area and building type.
 
-The linked tables for country of birth and households have 1,002 discrepancies across 28 checks. Each is smaller than one unit.
+The linked tables for country of birth and households have **986 discrepancies in 27 checks** between the two grid levels.
+Another 16 discrepancies concern the sum of country-of-birth subgroups within individual 100 m cells.
+All 1,002 discrepancies are smaller than one unit.
 Nationwide, 45 recorded cells have no matching square and cannot enter this comparison. These are unrelated to the 45 unlisted positions in the Bochum example.
 
 The initial pipeline checks the finished 100 m file. With `sanity = "fail"`, a run that violates one of the following rules ends with
@@ -573,7 +575,7 @@ It writes two separate Parquet reports and leaves all targets unchanged. Run
 
 ### Comparison with local registers
 
-In Braunschweig, the estimated share of one-person households differs from the local register by **3.89 percentage points** on average across 74 areas.
+In Braunschweig, the estimated share of one-person households differs from the local register by **3.88 percentage points** on average across 74 areas.
 In Wolfsburg the corresponding figure is **2.48 percentage points** across 41 areas.
 Both figures are mean absolute errors weighted by household counts.
 The registers refer to 31 December and 31 March 2022 respectively. Their dates and definitions differ from the census.

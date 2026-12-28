@@ -89,7 +89,9 @@ two comparisons above.
 ### Reading the checks
 
 Of 327 rules, 251 are labelled `guaranteed` and 223 of these meet their tolerance. The 28 remaining rules concern
-country of birth and four linked household tables. They contain 1,002 discrepancies, the largest about 0.5435.
+country of birth and four linked household tables. Of 1,002 discrepancies, 986 occur in 27 rules comparing the
+100 m cells with their 1 km squares. The remaining 16 concern country-of-birth subgroups within 100 m cells.
+The largest discrepancy is about 0.5435.
 The other 76 rules are diagnostics. They can compare different populations and include the minimum household
 size check above. The [report guide](DATA.md#consistency-report) explains how to interpret the flags.
 
