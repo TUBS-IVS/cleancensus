@@ -127,6 +127,12 @@ def check_private(cells):
             raise ValueError("Inconsistent household totals")
     if not (cells[SIZE[0]].eq(cells[LIVING[0]]) & cells[SIZE[0]].eq(cells[FAMILY[0]])).all():
         raise ValueError("Inconsistent singles")
+    if MINORS[0] in cells:
+        ages = [f"private_{sex}_AGE_{age}" for sex in ("M", "F") for age in range(18)]
+        counts = cells[MINORS].to_numpy(dtype=float)
+        if (not np.isfinite(counts).all() or (counts < 0).any()
+                or (counts.sum(axis=1) > cells[ages].sum(axis=1) + 1e-7).any()):
+            raise ValueError("Invalid family counts for the available private minors")
 
 
 def _matrix(cells, population):
@@ -231,6 +237,12 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
             estimate = old * _ratio(result[HH_ADJ_100].to_numpy(), cells[HH_ADJ_100].to_numpy())[:, None]
             scale = np.maximum(1, _ratio(estimate.sum(axis=1), result[cap].to_numpy()))
             result[cols] = estimate / scale[:, None] * (result[cap].to_numpy() > 0)[:, None]
+        # Every family with a minor needs at least one child in the cell.
+        # Reduce the five estimates proportionally, leaving household totals intact.
+        children = private_ages[:, :, :18].sum(axis=(1, 2))
+        counts = result[MINORS].to_numpy()
+        factor = np.minimum(1, _ratio(children, counts.sum(axis=1)))
+        result[MINORS] = counts * factor[:, None]
     dwelling = [DWG_ADJ_100, *SPECS["Whg_Gebaeudetyp"].child_cat_cols]
     for col in dwelling:
         if col in cells:
@@ -238,11 +250,12 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     reference = [POP, OUTSIDE, HH_ADJ_100, RESIDENTS, AVERAGE_SIZE, *SIZE, *LIVING,
                  *FAMILY, *SENIOR, *MINORS, *(c.removesuffix("_adj") for c in HOUSEHOLDS)]
     raw = cells[[c for c in reference if c in cells]].add_prefix(REF)
-    check_private(result)
-    return pd.concat([result, raw,
-                      pd.DataFrame(total.reshape(-1, 202), columns=AGES),
-                      pd.DataFrame(private_ages.reshape(-1, 202), columns=["private_" + c for c in AGES])],
-                     axis=1)
+    fitted = pd.concat([result, raw,
+                        pd.DataFrame(total.reshape(-1, 202), columns=AGES),
+                        pd.DataFrame(private_ages.reshape(-1, 202), columns=["private_" + c for c in AGES])],
+                       axis=1)
+    check_private(fitted)
+    return fitted
 
 
 def _grid(frame, level):

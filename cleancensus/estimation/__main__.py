@@ -430,7 +430,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
                           "estimates. Rake members below 65 and 65+ separately within municipalities, "
                           "preserving cell persons and municipal members per size. Rescale v9 living, "
                           "family and tenure shares. Bound mixed households by private age margins. "
-                          "Minor-child counts scaled and capped by family type.",
+                          "Families with minors are capped by family group and the cell's private under-18 population.",
             "housing": "Dwelling counts by building type held at v9. Register dwellings include vacancies.",
             "raw": "reference_2022_* carry baseline values. Other counts are annual estimates.",
             "rounding": "Rounded diagnostics use largest remainders within represented children only.",

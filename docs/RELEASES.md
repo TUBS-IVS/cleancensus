@@ -182,6 +182,12 @@ year-end 2022 to 2025, compared with 0.98 points in HHGEN. Across the 39 distric
 error in this share is 5.29 points in 2025 and 1.52 points for the change. Weighting districts by
 their 2022 household count gives a 2025 error of 4.08 points.
 
+The estimate of nuclear families with children under 18 cannot exceed the number of minors
+living in private households in each cell. Where necessary the estimator reduces the five
+family estimates proportionally. HHGEN counts households with minors, which can differ
+from nuclear families. The individual family categories and household living arrangements
+describe different units.
+
 Both grids remain **research estimates**. The territorial audit leaves one unresolved boundary
 assignment among 65 cells in unincorporated areas. These cells and 62 neighbouring cells are
 accounted for separately. Of 2,394 kilometre squares, 36 cover only part of the original footprint.

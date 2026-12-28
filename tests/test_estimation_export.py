@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from cleancensus.estimation.households import (
-    ARS, CELL, PARENT, POP, SIZE, LIVING, FAMILY, SENIOR, OUTSIDE, HH_ADJ_100,
+    ARS, CELL, PARENT, POP, SIZE, LIVING, FAMILY, SENIOR, MINORS, OUTSIDE, HH_ADJ_100,
     fit_private, export_year, check_private,
 )
 from cleancensus.estimation.population import AGES, estimate_population
@@ -51,6 +51,24 @@ def test_household_identity():
     result.loc[0, SIZE] = [0, 0, 0, 0, 0, 2]
     result.loc[0, "private_estimate"] = 11
     with pytest.raises(ValueError, match="minimum"):
+        check_private(result)
+
+
+def test_minor_families_require_children_in_private_households():
+    frame, pop, rates = sample()
+    frame[SIZE[1]], frame[SIZE[2]] = 0., 4.
+    frame[MINORS] = 0.
+    frame[MINORS[0]] = 4.
+    # One child in cell a before the outside share, only adults in b.
+    pop.loc[(pop.cell_id == "a") & (pop.sex == "male") & (pop.age == 17), "residents"] = 1.
+    pop.loc[(pop.cell_id == "a") & (pop.sex == "male") & (pop.age == 25), "residents"] -= 1.
+    rates["persons"] = rates.size_code.eq("PERSON03").astype(int)
+    rates = pd.concat([rates, rates.iloc[:6].assign(lower_age=15)], ignore_index=True)
+    result = fit_private(frame, pop, rates)
+    np.testing.assert_allclose(result[MINORS].sum(axis=1), [10 / 12, 0.])
+    assert result["reference_2022_" + MINORS[0]].eq(4.).all()
+    result.loc[1, MINORS[0]] = 1.
+    with pytest.raises(ValueError, match="minor"):
         check_private(result)
 
 
