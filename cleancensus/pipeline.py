@@ -996,7 +996,7 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
 
     action in {"run", "skip-disabled", "skip-cached", "planned"}.
     """
-    if cfg.ab90_reference is not None:
+    if getattr(cfg, "ab90_reference", None) is not None:
         if from_stage not in (None, "ab90") or registry is not None:
             raise ValueError("AB90 runs from the finished reference. Start with --from ab90")
         return [
@@ -1247,7 +1247,7 @@ def run_pipeline(cfg: Config, force: bool = False, from_stage: str | None = None
     """
     from cleancensus.progress import format_duration, load_stage_timings, save_stage_timings
 
-    if cfg.ab90_reference is not None:
+    if getattr(cfg, "ab90_reference", None) is not None:
         from cleancensus.ab90_release import build
         plan(cfg, force=force, from_stage=from_stage, registry=registry)
         return build(cfg, force=force), 0
