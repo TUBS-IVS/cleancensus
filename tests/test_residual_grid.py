@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_national_chain_and_reference_guard(tmp_path):
-    cfg = load_config(ROOT / "config_v9.toml")
+    cfg = load_config(ROOT / "config_denoise.toml")
     prev = load_config(ROOT / "config_v81.toml")
     assert load_config(ROOT / "config_v8.toml").work_dir != cfg.work_dir
     assert cfg.ab90_reference == prev.version_tag == "v8.1_midctrl_dn"
@@ -29,7 +29,7 @@ def test_national_chain_and_reference_guard(tmp_path):
 
 
 def test_report_requires_the_targeted_rules_to_pass(tmp_path):
-    cfg = replace(load_config(ROOT / "config_v9.toml"), outputs_dir=tmp_path)
+    cfg = replace(load_config(ROOT / "config_denoise.toml"), outputs_dir=tmp_path)
     base = replace(load_config(ROOT / "config_v81.toml"), outputs_dir=tmp_path)
     before = pd.DataFrame([
         ["1km", s.name, "child_category/" + col, True, "fail", 10, 1, 1, 1.]
@@ -53,7 +53,7 @@ def test_report_requires_the_targeted_rules_to_pass(tmp_path):
 
 
 def test_stored_values_keep_every_cell_and_exclude_orphans():
-    spec = independent_specs(load_config(ROOT / "config_v9.toml"))[0]
+    spec = independent_specs(load_config(ROOT / "config_denoise.toml"))[0]
     ids = np.array(["A", "B", "A", "orphan"])
     values = np.array([[2., 1.], [1., 1.], [4., 1.], [9., 7.]])
     target = pd.DataFrame([[4., 4.0000001], [1., 1.]], index=["A", "B"])
