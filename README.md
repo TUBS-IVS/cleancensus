@@ -478,6 +478,25 @@ totals are [estimated](docs/METHOD.md#3-trust-blended-downscaling-downscale_topi
 the result are written: the [consistency report](docs/DATA.md#consistency-report) and the list of
 [contradictions between persons and household sizes](docs/DATA.md#contradictions-between-persons-and-household-sizes).
 
+### Can the listed households fit in the cell?
+
+Even a partial table can reveal a contradiction. In this example the two published size classes alone
+require 15 people. The other classes are unknown. Counting the 6+ class at six gives a lower bound.
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/readme/household-bound-phone.svg">
+  <img src="docs/assets/readme/household-bound.svg" width="100%" alt="Illustrative cell with three two-person and three three-person households. The 15 people they need exceed the 14 residents listed.">
+</picture>
+
+The optional [household audit](tools/check_household_feasibility.py) compares published counts,
+harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
+In the six size classes, a dash in the source is a published zero. The census may have changed
+the count for confidentiality. A missing row stays blank.
+Before comparing cell sums with a full square, check `excluded_input_cells` for input cells
+outside the control selection.
+It writes two separate Parquet reports and leaves all targets unchanged. Run
+`python -m tools.check_household_feasibility --help` for the inputs.
+
 ### Comparison with official values
 
 | Germany | cleancensus | Census 2022 |

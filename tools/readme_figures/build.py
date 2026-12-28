@@ -44,6 +44,7 @@ def figures() -> dict[str, Figure]:
         "noise": charts.noise,
         "small-cells": lambda width: households.small_cells(classes, width),
         "estimate": households.estimate,
+        "household-bound": households.household_bound,
     }
 
 
