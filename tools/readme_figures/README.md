@@ -72,6 +72,20 @@ The national results tables are recorded summaries of the [checked grids](../../
 Drawing uses these summaries and requires no large inputs. The raw extraction command only rebuilds the published tables.
 To check the summaries, join published 100 m categories to the output by grid position and use the following definitions.
 
+For the household figures, match the `x` and `y` cell centres in `data/raw/z22/100m/` to `x_mp_100m` and `y_mp_100m`
+in the national grid. Each source file stores the published count in `value`.
+
+| Published quantity | Source in `z22/100m/` | Column name after merging the raw inputs |
+|---|---|---|
+| Residents | `population_0.parquet` | `Einwohner_Bevoelkerungszahl_100m-Gitter` |
+| Households | `households_0.parquet` | `Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Gitter` |
+| Six size classes | `household_size_group_1.parquet` through `household_size_group_6.parquet` | The six category columns of `Haushaltsgroesse` in size order |
+
+Use the raw population file for the selection. The [population derived from several tables](../../docs/METHOD.md#residents-of-the-squares-and-cells)
+can differ. Select cells once from the published totals and keep that selection on both sides of each comparison.
+For the visible sum, an unreported size contributes nothing. Read the fitted sizes from the six corresponding columns
+of the **finished** 100 m file. These columns contain estimates after fitting.
+
 - For each topic in `corrections.json`, sum its fitted categories over the national 100 m grid. The published side sums the categories in `topics.json`.
 - For `small_cells.json`, group by positive published household total. Store the number of cells, the mean published total and the mean of the six size classes summed per cell on each side. Both bars divide by the same published mean. Figures use ratios of group totals.
 - For `above_one` and `above_five`, also require a positive published population. Weight the six size counts by 1 through 6, subtract the population and count strict exceedances. Use the published population with visible categories and `POP_TOTAL_100m_adj` with fitted categories. Each pair is ordered published, then harmonized.
