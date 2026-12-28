@@ -190,7 +190,8 @@ describe different units.
 
 Both grids remain **research estimates**. The territorial audit leaves one unresolved boundary
 assignment among 65 cells in unincorporated areas. These cells and 62 neighbouring cells are
-accounted for separately. Of 2,394 kilometre squares, 36 cover only part of the original footprint.
+accounted for separately. Of 2,394 kilometre squares, 35 contain only some of the original cells.
+One more contains its only source cell but lacks a kilometre-level reference. All 36 are flagged.
 The cohort estimate leaves 25.67 residents without a residential classification in 74 cells.
 These weights are included in the population total.
 
@@ -216,9 +217,13 @@ The study root contains the following files under `results/`.
 * `update-2025/` contains `municipalities.csv`, `age_sex.csv` and `sources.json`. The
   `territory/` subdirectory holds annual change lists from `2022.xlsx` through `2025.xlsx`,
   regional amendments in `supplement.csv`, dated cell assignments in `evidence.csv` and the
-  source checksums in `sources.json`. Repeat the boundary audit when the input grid changes.
-  Without a complete regional audit the estimator leaves the results blocked. A transferred
-  cell takes the receiving municipality's census RegioStaR code where available.
+  source checksums in `sources.json`. Keep **all** files listed under `sha256` in this directory.
+  The regional run also checks `Goslar-26-2024.pdf`, the four annual
+  `vg250_<year>_zgb.parquet` files for 2022–2025, `alkis_2026_zgb.parquet`,
+  `LSN-boundaries.xlsx` and `LSN-names.xlsx`. Keep the separate `audit_sha256` evidence
+  at the recorded relative paths for the boundary audit. Repeat that audit when the input
+  grid changes. Without a complete regional audit the estimator leaves the results blocked.
+  A transferred cell takes the receiving municipality's census RegioStaR code where available.
 
 Read `manifest.json` before using `cells_100m.parquet` or `cells_1km.parquet`. A `draft` status
 blocks release even if the municipal controls match. Check `balance.csv`, `controls.csv` and
