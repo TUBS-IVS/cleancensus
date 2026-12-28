@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus.atomic import replacing
-from cleancensus.config import DenoiseConfig
+from cleancensus.config import DenoiseConfig, V8
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
     TrustBlend,
@@ -198,6 +198,8 @@ def run_topics8_100m(
 
     # Build needed columns for 100m
     topics_100m = build_topic_specs_for_level("100m")
+    if getattr(cfg, "version_tag", None) == V8:
+        topics_100m = [replace(s, balance_residuals=False) for s in topics_100m]
     needed_cols_100 = {"GITTER_ID_1km", "GITTER_ID_100m"}
     for spec in topics_100m:
         needed_cols_100.add(spec.child_row_total_col)

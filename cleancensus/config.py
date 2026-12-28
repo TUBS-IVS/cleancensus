@@ -7,6 +7,11 @@ from pathlib import Path
 
 from cleancensus import names
 
+V8 = "v8_midctrl_dn"
+V81 = "v8.1_midctrl_dn"
+V9 = "v9_ab90_midctrl_dn"
+REFERENCES = {V81: V8, V9: V81}
+
 
 @dataclass(frozen=True)
 class DenoiseConfig:
@@ -94,7 +99,7 @@ class Config:
     expected_owners: bool = True
     # [run] write the consistency report at the end of sanity.
     consistency_report: bool = True
-    # Optional, completed national grid whose household categories AB90 adjusts.
+    # Completed national input for the AB90 release chain.
     ab90_reference: str | None = None
 
     # canonical input file names — prefer new clean names, fall back to legacy names.
@@ -159,6 +164,8 @@ class Config:
         """Directory for chained intermediate artifacts of the full raw->prepared pipeline
         (S1..S8). Each producer stage reads its predecessor's output here and writes its own.
         Defaults to a sibling of inputs_dir so it is gitignored under data/."""
+        if self.version_tag == V8:
+            return self.inputs_dir.parent / "work_denoise" / "v8_reference"
         return self.inputs_dir.parent / ("work_denoise" if self.denoise.enabled else "work")
 
     @property
@@ -414,9 +421,9 @@ def load_config(path: str | Path) -> Config:
     stages = _resolve_stages(raw.get("stages", {}))
     denoise = _resolve_denoise(raw.get("denoise", {}), repo_root, version_tag, stages)
     reference = data.get("ab90_reference")
-    if reference is not None or version_tag == "v8.1_midctrl_dn":
-        if (reference, version_tag) != ("v8_midctrl_dn", "v8.1_midctrl_dn"):
-            raise ValueError("AB90 needs v8_midctrl_dn as reference and v8.1_midctrl_dn as output")
+    if reference is not None or version_tag in REFERENCES:
+        if version_tag not in REFERENCES or reference != REFERENCES[version_tag]:
+            raise ValueError(f"Expected {V8} -> {V81} or {V81} -> {V9}")
         if (mode != "national" or sanity != "fail" or not run.get("consistency_report", True)
                 or not run.get("write_manifest", True)):
             raise ValueError("AB90 requires national mode, sanity=fail, consistency report and manifest")

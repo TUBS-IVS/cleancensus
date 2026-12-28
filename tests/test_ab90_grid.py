@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def candidate():
-    return load_config(ROOT / "config_denoise.toml")
+    return load_config(ROOT / "config_v81.toml")
 
 
 def test_reference_and_limits(tmp_path):

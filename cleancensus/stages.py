@@ -1,12 +1,13 @@
 """Config-driven stage functions: stage_a (10km -> 1km) and stage_b (1km -> 100m).
 
 Port of extend_topics.py, parameterized by Config instead of module constants.
-Numerics are IDENTICAL to the legacy script.
+The archived v8 profile retains the original final rake.
 """
 from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -16,7 +17,7 @@ import pyarrow.parquet as pq
 from cleancensus import hidden_cells, residents_outside
 from cleancensus.atomic import replacing
 from cleancensus.building_types import check_dwellings, dwelling_columns, fill_from_dwellings, total_column
-from cleancensus.config import DenoiseConfig
+from cleancensus.config import DenoiseConfig, V8
 from cleancensus.denoise_stage import apply_denoised, household_total_columns
 from cleancensus.harmonization import (
     normalize_parent_categories_for_specs,
@@ -292,6 +293,8 @@ def run_stage_b(cfg) -> None:
     import pyarrow.dataset as ds
 
     specs = _topic_specs(cfg, "100m")
+    if getattr(cfg, "version_tag", None) == V8:
+        specs = [replace(s, balance_residuals=False) for s in specs]
     log.info(f"{len(specs)} topics: {[s.name for s in specs]}")
     if not specs:
         sys.exit("[stage_b] no specs matched topics; aborting")

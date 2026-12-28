@@ -997,10 +997,12 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     action in {"run", "skip-disabled", "skip-cached", "planned"}.
     """
     if getattr(cfg, "ab90_reference", None) is not None:
-        if from_stage not in (None, "ab90") or registry is not None:
-            raise ValueError("AB90 runs from the finished reference. Start with --from ab90")
+        from cleancensus.config import V9
+        step = "residuals" if cfg.version_tag == V9 else "ab90"
+        if from_stage not in (None, step) or registry is not None:
+            raise ValueError(f"Start from the finished reference with --from {step}")
         return [
-            dict(name="ab90", action="run", desc=f"Reconcile households from {cfg.ab90_reference}"),
+            dict(name=step, action="run", desc=f"Apply {step} to {cfg.ab90_reference}"),
             dict(name="sanity", action="run", desc="Check staged outputs against the reference"),
         ]
     registry = REGISTRY if registry is None else tuple(registry)
