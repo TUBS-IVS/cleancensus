@@ -35,6 +35,9 @@ def _read_baseline(path):
     missing = [key for key in required if key not in frame]
     if missing:
         raise ValueError(f"Missing {V9} column: {missing[0]}")
+    if not np.allclose(frame[AGES].to_numpy(dtype=float).sum(axis=1), frame[POP],
+                       atol=CONSISTENCY_ATOL, rtol=CONSISTENCY_RTOL):
+        raise ValueError("The v9 single ages do not match the cell population")
     for cols in (SIZE, LIVING, FAMILY, SENIOR):
         counts = frame[cols].to_numpy(dtype=float)
         if (not np.isfinite(counts).all() or (counts < 0).any()
@@ -130,13 +133,18 @@ def _territory(data, parents, geo, controls, folder, year):
     original["unresolved"] = original[CELL].isin(issues.cell_id)
     # All observed cells may lie on one side of a partial transfer. Only a
     # whole-area change can carry the administrative reference counts with it.
-    events = result.events
-    partial = events.kind.isin(["2", "snapshot"]) | events.duplicated(["effective", "old"], keep=False)
-    original["partial"] = original.unresolved | original[ARS].isin(events.loc[partial, "old"])
+    original["partial"] = original.unresolved | original[CELL].isin(result.partial_cells)
     if not current.index.equals(pd.Index(data[CELL])) or original.target_ars.isna().any():
         raise ValueError("Incomplete territorial inventory")
     if current.loc[data.loc[~target, CELL]].isin(controls.ars).any():
         raise ValueError("Territory now includes context outside the verified study footprint")
+    # RegioStaR classifies municipalities. Use the receiving municipality's
+    # census code after a transfer. Unknown successor codes remain missing.
+    for column in ("RegioStaR7", "RegioStaR2"):
+        if column in data:
+            codes = data[[ARS, column]].dropna().drop_duplicates()
+            lookup = codes.set_index(ARS, verify_integrity=True)[column]
+            data.loc[target, column] = original.target_ars.map(lookup)
     data.loc[target, ARS] = original.target_ars
     free = geo.index[geo.area_type.eq("Gemeindefreies Gebiet")]
     unassigned = original.loc[~original.target_ars.isin(controls.ars)]
@@ -301,6 +309,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
                     or item.get("sha256") != hashes["inputs/" + path.name]):
                 raise ValueError(f"Extract report does not match {V9} at {level}")
     territory_manifest = territory / "sources.json"
+    audited = False
     if territory_manifest.is_file():
         evidence = json.loads(territory_manifest.read_text(encoding="utf-8-sig"))
         if evidence.get("date") != f"{year}-12-31":
@@ -309,6 +318,11 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
         grid_key = f"../../inputs/{grid.name}"
         if not isinstance(audit_hashes, dict) or grid_key not in audit_hashes:
             raise ValueError(f"Territorial audit lacks a checksum for {grid.name}")
+        # Federal change lists alone miss local transfers and boundary evidence.
+        required = {f"{y}.xlsx" for y in range(2022, year + 1)}
+        required.update(("supplement.csv", "evidence.csv"))
+        audited = (required.issubset(evidence.get("sha256", {}))
+                   and {"../../S01/geography.csv", "../municipalities.csv"}.issubset(audit_hashes))
         for key, path in ((grid_key, grid), (f"../../inputs/{parent_grid.name}", parent_grid),
                           ("../../S01/geography.csv", s01 / "geography.csv"),
                           ("../municipalities.csv", annual / "municipalities.csv")):
@@ -359,9 +373,12 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
     issues = reports["territory_unresolved.csv"]
     unresolved = not issues.empty
     changes = reports["territory_cells.csv"]
+    status = "checked" if audited else "unverified"
     references["territory_status"] = np.where(
-        references.index.isin(changes.loc[changes.unresolved, "target_ars"]), "unresolved", "checked")
+        references.index.isin(changes.loc[changes.unresolved, "target_ars"]), "unresolved", status)
     blockers = []
+    if not audited:
+        blockers.append("unverified_territory")
     if unresolved:
         blockers.append("unresolved_territory")
     if not free_grid.empty:
@@ -372,7 +389,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
     metadata = {
         "region": "zgb", "baseline_date": "2022-05-15",
         "product": "CleanCensus annual estimate from v9", "baseline_version": V9,
-        "territory_status": "unresolved" if unresolved else "checked",
+        "territory_status": "unresolved" if unresolved else status,
         "coverage_status": "partial" if not free_grid.empty or unresolved else "complete",
         "conflict_status": "open" if blockers else "clear", "inputs_sha256": hashes,
         "release_status": "draft" if blockers else "checked", "release_blockers": blockers,

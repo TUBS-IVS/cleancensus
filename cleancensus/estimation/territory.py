@@ -27,6 +27,7 @@ class TerritoryResult:
     cells: pd.DataFrame
     events: pd.DataFrame
     unresolved: pd.DataFrame
+    partial_cells: frozenset[str] = frozenset()
 
     def require_resolved(self) -> pd.DataFrame:
         """Return the input for calibration only if every transition was resolved."""
@@ -139,6 +140,7 @@ def _proof(evidence):
 def _advance(frame, events, ids, keys, proof):
     issues = []
     blocked = set()
+    partial_cells = set()
     for day, group in events.groupby("effective"):
         # Simultaneous changes refer to the same pre-change geography. Municipal
         # records take precedence over their parent association or district.
@@ -163,6 +165,9 @@ def _advance(frame, events, ids, keys, proof):
                 if "municipality" in frame and len(prefix) == 12:
                     frame.loc[mask, "municipality"] = targets[destination]
                 continue
+            # Follow cells through earlier renumberings. Even when all sampled
+            # cells move together, a split does not transfer a whole census.
+            partial_cells.update(ids[mask])
             for index in ids.index[mask]:
                 cell = ids.at[index]
                 choices = proof.get((day, cell), set())
@@ -178,6 +183,7 @@ def _advance(frame, events, ids, keys, proof):
         # implying a legal transfer of the entire municipality on that date.
         if spatial.any():
             for cell, rows in group[spatial].groupby("cell_id"):
+                partial_cells.add(cell)
                 if cell in blocked:
                     continue
                 for index in ids.index[ids.eq(cell)]:
@@ -189,7 +195,7 @@ def _advance(frame, events, ids, keys, proof):
                     keys.at[index] = rows.new.iloc[0]
                     if "municipality" in frame:
                         frame.at[index, "municipality"] = rows.name.iloc[0]
-    return pd.DataFrame(issues, columns=_ISSUES)
+    return pd.DataFrame(issues, columns=_ISSUES), frozenset(partial_cells)
 
 
 def reconcile_territory(cells: pd.DataFrame, folder: Path, year: int, *,
@@ -226,7 +232,7 @@ def reconcile_territory(cells: pd.DataFrame, folder: Path, year: int, *,
     if (folder / "evidence.csv").is_file():
         local = pd.read_csv(folder / "evidence.csv", dtype=str)
         evidence = local if evidence is None else pd.concat([local, evidence], ignore_index=True)
-    issues = _advance(frame, events, ids, keys, _proof(evidence))
+    issues, partial_cells = _advance(frame, events, ids, keys, _proof(evidence))
     for column in ("ars", _ARS):
         if column in frame:
             frame[column] = keys
@@ -235,4 +241,4 @@ def reconcile_territory(cells: pd.DataFrame, folder: Path, year: int, *,
         if column in frame:
             frame[column] = keys.str[start:stop]
     frame.index = cells.index
-    return TerritoryResult(frame, events, issues)
+    return TerritoryResult(frame, events, issues, partial_cells)

@@ -211,6 +211,8 @@ The study root contains the following files under `results/`.
   `territory/` subdirectory holds annual change lists from `2022.xlsx` through `2025.xlsx`,
   regional amendments in `supplement.csv`, dated cell assignments in `evidence.csv` and the
   source checksums in `sources.json`. Repeat the boundary audit when the input grid changes.
+  Without a complete regional audit the estimator leaves the results blocked. A transferred
+  cell takes the receiving municipality's census RegioStaR code where available.
 
 Read `manifest.json` before using `cells_100m.parquet` or `cells_1km.parquet`. A `draft` status
 blocks release even if the municipal controls match. Check `balance.csv`, `controls.csv` and

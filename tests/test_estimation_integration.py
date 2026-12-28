@@ -102,6 +102,23 @@ def study(tmp_path):
     return tmp_path
 
 
+def test_federal_lists_alone_do_not_certify_regional_boundaries(study):
+    out, info = _run(study, "fixed", "federal")
+    assert info["release_status"] == "draft"
+    assert "unverified_territory" in info["release_blockers"]
+    assert info["territory_status"] == "unverified"
+    assert pd.read_csv(out / "balance.csv").territory_status.eq("unverified").all()
+
+
+def test_single_age_totals_must_match_each_cell_before_calibration(study):
+    grid = study / "results/inputs/v9_100m_complete.parquet"
+    frame = pd.read_parquet(grid)
+    frame.loc[0, "M_AGE_25"] = 0.
+    write_frame(frame, grid, FIT)
+    with pytest.raises(ValueError, match="single ages"):
+        _run(study, "cohort", "bad_age")
+
+
 @pytest.mark.parametrize("invalid", ["date", "grid", "old_audit", "parent"])
 def test_territory_evidence_must_match_the_actual_study_inventory(study, invalid):
     results = study / "results"
@@ -187,6 +204,11 @@ def test_production_ab90_sizes_seed_local_shares_with_fixed_s01_margins(study):
 
 @pytest.mark.parametrize("method", ["fixed", "cohort"])
 def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
+    grid = study / "results/inputs/v9_100m_complete.parquet"
+    baseline = pd.read_parquet(grid)
+    baseline["RegioStaR7"] = baseline[ARS].map({CITY: 72}).fillna(74)
+    baseline["RegioStaR2"] = baseline[ARS].map({CITY: 1}).fillna(2)
+    write_frame(baseline, grid, FIT)
     territory = study / "results/update-2025/territory"
     pd.DataFrame([dict(source="gazette", level="Gemeinde", old=FREE, new=CITY, kind=2, name="City",
                        legal="2024-03-01", effective="2024-03-01")]).to_csv(
@@ -216,6 +238,8 @@ def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
     frame = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
     assert frame.index.is_unique and set(frame.index) == set("abcdefghijk")
     assert frame.loc["k", ARS] == CITY and frame.loc["k", POP] == pytest.approx(12.5)
+    assert frame.loc["k", ["RegioStaR7", "RegioStaR2"]].tolist() == [72, 1]
+    assert frame.loc["b", ["RegioStaR7", "RegioStaR2"]].tolist() == [74, 2]
     assert frame.method.unique().tolist() == [method]
     assert pd.read_csv(out / "territory_unresolved.csv").cell_id.tolist() == ["l"]
     free = pd.read_csv(out / "unincorporated.csv", dtype={"ars": str}).iloc[0]
@@ -246,13 +270,16 @@ def test_partial_boundary_does_not_remove_or_double_existing_cells(study):
     assert pd.isna(balance.loc[CITY, "s01_2022_total"])
 
 
-@pytest.mark.parametrize("kind", [1, 2], ids=["merger", "partial_transfer"])
-def test_only_complete_mergers_pool_absolute_members_before_calculating_shares(study, kind):
+@pytest.mark.parametrize("kind,renumber", [(1, False), (2, False), (2, True)])
+def test_only_complete_mergers_pool_absolute_members_before_calculating_shares(study, kind, renumber):
     from test_estimation_territory import annual, change
 
     first, second = "031015401001", "031015401002"
     folder = study / "results/update-2025/territory"
-    annual(folder, 2024, change("01.03.2024", first, CITY, kind),
+    current = "031015401003" if renumber else first
+    if renumber:
+        annual(folder, 2023, change("01.03.2023", first, current, 3))
+    annual(folder, 2024, change("01.03.2024", current, CITY, kind),
            change("01.03.2024", second, CITY, 1))
     if kind == 2:
         # A map can place every observed cell without proving a complete merger.
