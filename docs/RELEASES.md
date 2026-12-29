@@ -265,5 +265,6 @@ for an occupied cell with residential evidence but no private household profile.
 The estimator records the decisions and profile assumptions separately. The profile
 fallback uses other cells in the same municipality and kilometre square, then the
 municipality. Residents recorded entirely outside households keep that status.
-Missing support stays unresolved. Modelled assignments and inferred profiles keep
+Missing support stays unresolved. Only original cells with household support
+inform the occupancy estimate for households of six or more. Modelled assignments and inferred profiles keep
 the export in draft, even when all annual totals match.

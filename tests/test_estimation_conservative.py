@@ -6,11 +6,14 @@ import pytest
 from openpyxl import load_workbook
 
 from cleancensus.estimation import conservative as c
-from cleancensus.estimation.households import ARS, CELL, HH_ADJ_100, OUTSIDE, PARENT, POP, RESIDENTS, sha256
-from test_estimation_integration import CITY, FREE, _run, study
+from cleancensus.estimation.households import (
+    ARS, CELL, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, REF, RESIDENTS, SENIOR, SIZE, sha256,
+)
+from cleancensus.stages import write_frame
+from test_estimation_integration import CITY, FIT, FREE, _run, study
 
 
-def evidence(study, current=FREE):
+def evidence(study, current=FREE, extra=""):
     root = study / "results/update-2025"
     register = root / "annual/raw/2025/31122025_Auszug_GV.xlsx"
     book = load_workbook(register)
@@ -29,7 +32,7 @@ def evidence(study, current=FREE):
     (folder / "residential.csv").write_text(
         "cell_id,center_ars,target_ars,kind,source\n"
         f"k,{current},{CITY},dated,parcel A\n"
-        f"l,{current},031590019019,outside,parcel B\n")
+        f"l,{current},031590019019,outside,parcel B\n" + extra)
     files = {f.name: sha256(f) for f in folder.iterdir()}
     audit = {key: sha256(folder / key) for key in ("../../inputs/v9_100m_complete.parquet",
                                                  "../../S01/geography.csv")}
@@ -53,6 +56,25 @@ def test_conservative_run_stays_on_hold_and_accounts_for_all_cells(study, curren
     assert info["coverage"]["model_outside_cells"] == 1
     assert info["max_abs_error"] < 1e-6
     assert "residential.csv" in info["outputs_sha256"]
+
+
+def test_imputed_profile_does_not_inflate_six_plus_evidence(study):
+    grid = study / "results/inputs/v9_100m_complete.parquet"
+    cells = pd.read_parquet(grid)
+    cells.loc[cells[CELL].eq("a"), [HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR]] = 0.
+    donor = cells[CELL].eq("i")
+    cells.loc[donor, [HH_ADJ_100, SIZE[-1], LIVING[0], FAMILY[0], SENIOR[2]]] = 1.
+    cells.loc[donor, SIZE[0]] = 0.
+    write_frame(cells, grid, FIT)
+    evidence(study, extra=f"a,{CITY},{CITY},profile,residential building\n")
+    out, info = _run(study, "cohort", "profile", "--conservative")
+    result = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
+    assert "imputed_profile" in info["release_blockers"]
+    assert result.loc["a", REF + HH_ADJ_100] == 0
+    assert result.loc["a", HH_ADJ_100] > 0
+    balance = pd.read_csv(out / "balance.csv", dtype={"ars": str}).set_index("ars")
+    assert balance.loc[CITY, "open_size_households_v9"] == 1
+    assert balance.loc[CITY, "open_size_residual_v9"] == 10
 
 
 def test_changed_evidence_is_rejected(study):

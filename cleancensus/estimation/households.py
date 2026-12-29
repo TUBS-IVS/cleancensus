@@ -210,9 +210,12 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     private = residents - outside - unresolved
     private_ages = total * _ratio(private, residents)[:, None, None]
     # Old sizes may imply more people than available. Record that gap before fitting.
-    baseline = cells[POP] - np.minimum(cells[POP], cells[OUTSIDE])
-    residual = baseline - cells[SIZE[:5]].to_numpy(float) @ np.arange(1, 6)
-    open_sizes = _open_sizes(cells[ARS], residual, cells[SIZE[-1]])
+    baseline = source[POP] - np.minimum(source[POP], source[OUTSIDE])
+    residual = baseline - source[SIZE[:5]].to_numpy(float) @ np.arange(1, 6)
+    # Neither a borrowed profile nor people with no size data constitute
+    # evidence of the occupancy of households with six or more members.
+    observed = residual if prior_cells is None else residual.where(source[HH_ADJ_100].gt(0), 0.)
+    open_sizes = _open_sizes(source[ARS], observed, source[SIZE[-1]])
     occupancy = np.tile(np.arange(1., 7.), (len(cells), 1))
     occupancy[:, -1] = cells[ARS].map(open_sizes.open_size_mean)
     members, seniors = _members(cells[ARS], private_ages, rates, cells[SIZE].to_numpy(float) * occupancy)
@@ -228,9 +231,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     result["private_estimate"], result["unresolved"] = private, unresolved
     result["outside_estimate"] = outside
     result = result.join(open_sizes, on=ARS, validate="many_to_one")
-    minimum = source[SIZE[:5]].to_numpy(float) @ np.arange(1, 6)
-    private22 = source[POP] - np.minimum(source[POP], source[OUTSIDE])
-    result["reference_2022_minimum_gap"] = source[SIZE[-1]] * 6 - (private22 - minimum)
+    result["reference_2022_minimum_gap"] = source[SIZE[-1]] * 6 - residual
     result["size_6plus_members"] = members[:, -1]
     result[SIZE], result[LIVING + FAMILY], result[SENIOR] = sizes, family, status
     for col in HOUSEHOLDS:
