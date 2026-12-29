@@ -13,7 +13,7 @@ from cleancensus.harmonization import CONSISTENCY_ATOL, CONSISTENCY_RTOL
 from cleancensus.ingest_totals import parent_gitter_id
 from cleancensus.stages import read_fit
 
-from .annual import prepare_year
+from .annual import _register, prepare_year
 from .conservative import assign, profiles
 from .controls import load_controls
 from .households import (ARS, CELL, DWELLING_FIELDS, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100,
@@ -119,7 +119,7 @@ def _reference(folder, audit, geo, rates, original, year):
     return result, members, history.reset_index()
 
 
-def _territory(data, parents, geo, controls, folder, year, decisions=None):
+def _territory(data, parents, geo, controls, folder, year, decisions=None, current_free=None):
     """Keep the original footprint and account for each cell before calibration."""
     target = data[ARS].isin(geo.index)
     original = data.loc[target, [CELL, ARS, POP, RESIDENTS]].copy()
@@ -139,7 +139,8 @@ def _territory(data, parents, geo, controls, folder, year, decisions=None):
         raise ValueError("Incomplete territorial inventory")
     if current.loc[data.loc[~target, CELL]].isin(controls.ars).any():
         raise ValueError("Territory now includes context outside the verified study footprint")
-    free = geo.index[geo.area_type.eq("Gemeindefreies Gebiet")]
+    historical_free = geo.index[geo.area_type.eq("Gemeindefreies Gebiet")]
+    free = historical_free if current_free is None else current_free
     outside = []
     if decisions is not None:
         assign(original, decisions, free, controls.ars)
@@ -159,7 +160,7 @@ def _territory(data, parents, geo, controls, folder, year, decisions=None):
     cells, excluded = inventory(data, parents, pd.Index(original.loc[included, CELL]), controls.ars,
                                 unassigned.target_ars.unique())
     excluded.loc[excluded[CELL].isin(outside), "reason"] = "model_outside_region"
-    historical = original.loc[original[ARS].isin(free)].copy()
+    historical = original.loc[original[ARS].isin(historical_free)].copy()
     historical["unassigned"] = historical[CELL].isin(unassigned[CELL])
     historical["transferred"] = ~historical.unassigned & ~historical.unresolved
     summary = historical.groupby(ARS).agg(
@@ -300,10 +301,13 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
     paths = [annual / name for name in ("sources.json", "municipalities.csv", "age_sex.csv")]
     territory = root / ("territory-conservative" if conservative else "territory")
     decisions = None
+    current_free = None
     if conservative:
         if not (territory / "sources.json").is_file():
             raise ValueError("Conservative assignment requires territorial evidence")
         paths.append(territory / "residential.csv")
+        register = root / "annual" / "raw" / str(year) / f"3112{year}_Auszug_GV.xlsx"
+        paths.append(register)
     paths += [territory / f"{y}.xlsx" for y in range(2022, year + 1)]
     paths += [territory / name for name in ("sources.json", "supplement.csv", "evidence.csv")
               if (territory / name).is_file()]
@@ -332,6 +336,14 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
             if evidence.get("sha256", {}).get(path.name) != hashes[path.relative_to(results).as_posix()]:
                 raise ValueError("Residential evidence checksum missing or invalid")
             decisions = pd.read_csv(path, dtype=str, keep_default_na=False)
+            sources = json.loads((annual / "sources.json").read_text(encoding="utf-8-sig"))
+            digest = hashes[register.relative_to(results).as_posix()]
+            if not any(register.name in url and item.get("sha256") == digest
+                       for url, item in sources["inputs"].items()):
+                raise ValueError("Annual register checksum mismatch")
+            cities, current_free = _register(register.read_bytes(), year, "de")
+            if "target_ars" not in decisions or not decisions.target_ars.isin(cities).all():
+                raise ValueError("Unknown residential destination in annual register")
         if evidence.get("date") != f"{year}-12-31":
             raise ValueError(f"Territorial evidence does not cover the end of {year}")
         audit_hashes = evidence.get("audit_sha256", {})
@@ -363,7 +375,8 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
             or not np.allclose(grouped[POP].sum().reindex(geo.index), geo.harmonized, rtol=0, atol=1e-6)
             or not grouped[RESIDENTS].sum().reindex(geo.index).eq(geo.published_population).all()):
         raise ValueError("S01 geography differs from the original grid")
-    cells, excluded, reports, original = _territory(data, parents, geo, controls, territory, year, decisions)
+    cells, excluded, reports, original = _territory(
+        data, parents, geo, controls, territory, year, decisions, current_free)
     del data, grouped
     rates = pd.read_parquet(s01 / "private_size.parquet")
     references, rates, reports["s01_2022.csv"] = _reference(annual, audit, geo, rates, original, year)

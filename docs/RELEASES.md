@@ -250,11 +250,13 @@ For the regional cohort model, pass `--conservative` to use the audited files un
 keeps existing municipality assignments and distinguishes a cell's mapped centre from
 the estimated residential location. The directory needs the normal dated evidence,
 including the checked local supplements, and a checksum for `residential.csv` in
-`sources.json`. Use a separate output directory.
+`sources.json`. Keep the original `annual/raw/<year>/3112<year>_Auszug_GV.xlsx`
+matching the annual source checksum. Use a separate output directory.
 
 The CSV columns are `cell_id,center_ars,target_ars,kind,source`. Use one row per
 decision with the full grid ID, two 12-digit keys and a non-empty source reference.
-Only cells in an unincorporated area without a population control can receive a new
+Use the reconciled centre key and the target year's register. Only cells in an
+unincorporated area without a population control can receive a new
 model key. Use `dated` for dated residential evidence, `later` for later parcel data,
 `building` for indirect building evidence, `mixed` for split use or `outside` for a
 documented destination beyond the region. Use `profile` with identical keys only

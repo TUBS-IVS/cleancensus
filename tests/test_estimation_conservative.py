@@ -3,22 +3,33 @@ from shutil import copytree
 
 import pandas as pd
 import pytest
+from openpyxl import load_workbook
 
 from cleancensus.estimation import conservative as c
 from cleancensus.estimation.households import ARS, CELL, HH_ADJ_100, OUTSIDE, PARENT, POP, RESIDENTS, sha256
 from test_estimation_integration import CITY, FREE, _run, study
 
 
-def evidence(study):
+def evidence(study, current=FREE):
     root = study / "results/update-2025"
+    register = root / "annual/raw/2025/31122025_Auszug_GV.xlsx"
+    book = load_workbook(register)
+    book.active["F7"] = current[5:9]
+    book.active["G7"] = current[9:]
+    book.active.append(["60", "61", "03", "1", "59", "0019", "019", "Herzberg", 1, 10, 5, 5])
+    book.save(register)
+    book.close()
     folder = root / "territory-conservative"
     copytree(root / "territory", folder)
-    (folder / "supplement.csv").write_text("source,level,old,new,kind,name,legal,effective,cell_id\n")
+    transfer = (f"gazette,Gemeinde,{FREE},{current},1,Giebel,2024-01-01,2024-01-01,\n"
+                if current != FREE else "")
+    (folder / "supplement.csv").write_text(
+        "source,level,old,new,kind,name,legal,effective,cell_id\n" + transfer)
     (folder / "evidence.csv").write_text("cell_id,effective,ars,source\n")
     (folder / "residential.csv").write_text(
         "cell_id,center_ars,target_ars,kind,source\n"
-        f"k,{FREE},{CITY},dated,parcel A\n"
-        f"l,{FREE},031590019019,outside,parcel B\n")
+        f"k,{current},{CITY},dated,parcel A\n"
+        f"l,{current},031590019019,outside,parcel B\n")
     files = {f.name: sha256(f) for f in folder.iterdir()}
     audit = {key: sha256(folder / key) for key in ("../../inputs/v9_100m_complete.parquet",
                                                  "../../S01/geography.csv")}
@@ -27,8 +38,9 @@ def evidence(study):
     return folder
 
 
-def test_conservative_run_stays_on_hold_and_accounts_for_all_cells(study):
-    evidence(study)
+@pytest.mark.parametrize("current", [FREE, "031519502502"])
+def test_conservative_run_stays_on_hold_and_accounts_for_all_cells(study, current):
+    evidence(study, current)
     out, info = _run(study, "cohort", "model", "--conservative")
     assert info["release_status"] == "draft"
     assert "modelled_geography" in info["release_blockers"]
