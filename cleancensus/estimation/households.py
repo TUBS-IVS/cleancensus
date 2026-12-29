@@ -1,0 +1,410 @@
+"""Private households and annual grids, with v9 observations kept as references."""
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from cleancensus import consistency, shared_groups
+from cleancensus.ages_stage import make_fiveclass_bins, make_tenyear_bins
+from cleancensus.harmonization import build_topic_specs_for_level, rake_to_margins
+from cleancensus.households import share_singles
+from cleancensus.residents_outside import AVERAGE_SIZE, COLUMN as OUTSIDE, RESIDENTS
+from cleancensus.tenure import HH_ADJ_100, OWN_100, QUOTE_100, RENT_100
+from cleancensus.topics import build_new_topic_specs
+from cleancensus.vacancy import DWG_ADJ_100
+
+from .controls import AGE_MIN, SEX
+from .population import AGES
+
+CELL, PARENT, ARS = "GITTER_ID_100m", "GITTER_ID_1km", "RegionalSchlüssel_ARS"
+POP = "POP_TOTAL_100m_adj"
+TOPICS = ("Haushaltsgroesse", "Lebensform", "HH_Familientyp", "HH_Seniorenstatus")
+SPECS = {s.name: s for s in build_topic_specs_for_level("100m") + build_new_topic_specs("100m")}
+SIZE = list(SPECS[TOPICS[0]].child_cat_cols)
+LIVING = shared_groups.living_columns("100m")[:-1]
+FAMILY = shared_groups.family_columns("100m")
+SENIOR = list(SPECS[TOPICS[3]].child_cat_cols)
+HOUSEHOLDS = [SPECS[t].child_row_total_col + "_adj" for t in TOPICS]
+MINORS = [f"{name}_mind_1Kind_unter18_Typ_der_Kernfamilie_nach_Kindern_100m-Gitter"
+          for name in ("Ehep", "EingetrLP", "NichtehelLG", "Mutter", "Vater")]
+BANDS = [0, 3, 6, 15, 18, 25, 30, 40, 50, 65, 75]
+CODES = [f"PERSON0{i}" for i in range(1, 6)] + ["PERSON06UM"]
+REF = "reference_2022_"
+
+
+def _ratio(num, den):
+    return np.divide(num, den, out=np.zeros_like(num, dtype=float), where=den > 0)
+
+
+def _members(ars, private, rates, prior):
+    """Keep local v9 size profiles and municipal S01 membership margins by senior status."""
+    data = rates.loc[rates.lower_age.notna() & rates.sex.isin(SEX) & rates.ars.isin(ars)]
+    if (not data.size_code.isin(CODES).all() or not data.lower_age.isin(BANDS).all()
+            or (data.persons.dropna() < 0).any()):
+        raise ValueError("Invalid S01 membership rows")
+    weights = data.pivot(index=["ars", "sex", "lower_age"], columns="size_code", values="persons")
+    if len(weights) * 6 != len(data):
+        raise ValueError("Expected six S01 size classes per age and sex")
+    # Normalize published numeric members. A dash carries no observed weight.
+    weights = weights[CODES].astype(float)
+    pooled = weights.groupby(level=["sex", "lower_age"]).transform("sum")
+    empty = weights.sum(axis=1).eq(0)
+    weights.loc[empty] = pooled.loc[empty]
+    weights = weights.div(weights.sum(axis=1), axis=0).fillna(0)
+    areas = pd.Index(ars.unique())
+    keys = pd.MultiIndex.from_product([areas, SEX, BANDS])
+    shares = weights.reindex(keys, fill_value=0).to_numpy().reshape(len(areas), 22, 6)
+    counts = np.add.reduceat(private, BANDS, axis=2).reshape(len(ars), 22)
+    younger = np.zeros((len(ars), 6))
+    seniors = np.zeros_like(younger)
+    old = np.tile(np.array(BANDS) >= 65, 2)
+    for i, area in enumerate(areas):
+        rows = ars.eq(area).to_numpy()
+        local = counts[rows]
+        for mask, output in ((~old, younger), (old, seniors)):
+            people = local[:, mask].sum(axis=1)
+            estimate = local[:, mask] @ shares[i, mask]
+            if not np.allclose(estimate.sum(axis=1), people, atol=1e-8, rtol=0):
+                raise ValueError(f"{area}: missing S01 rates for private residents")
+            # Smooth the v9 member profile with one person's worth of local
+            # S01 shares. This only seeds the fit, adding no members to either margin.
+            seed = prior[rows] + _ratio(estimate, people[:, None])
+            seed *= _ratio(people, seed.sum(axis=1))[:, None]
+            if not rake_to_margins(seed, people, estimate.sum(axis=0)):
+                raise ValueError(f"{area}: household membership margins did not converge")
+            output[rows] = seed
+    return younger + seniors, seniors
+
+
+def _family(cells, sizes):
+    """Keep the fitted singles, then align shared living and family categories."""
+    base = cells[[PARENT, *LIVING, *FAMILY]].copy()
+    base[HH_ADJ_100] = sizes.sum(axis=1)
+    base[SIZE[0]] = sizes[:, 0]
+    for cols in (LIVING[1:], FAMILY[1:]):
+        weights = base[cols].astype(float)
+        missing = weights.sum(axis=1).eq(0)
+        weights.loc[missing] = weights.groupby(cells[ARS]).transform("sum").loc[missing]
+        base[cols] = weights
+    fitted = share_singles(base)
+    couples = fitted[LIVING[1:4]].sum(axis=1)
+    with_children = _ratio(fitted[FAMILY[2]].to_numpy(), fitted[FAMILY[1:3]].sum(axis=1).to_numpy())
+    fitted[FAMILY[2]] = np.minimum(couples * with_children, sizes[:, 2:].sum(axis=1))
+    fitted[FAMILY[1]] = couples - fitted[FAMILY[2]]
+    fitted[FAMILY[3]] = fitted[LIVING[4:6]].sum(axis=1)
+    fitted[FAMILY[4]] = fitted[LIVING[6]]
+    return fitted[LIVING + FAMILY]
+
+
+def _senior_status(cells, sizes, members, seniors, occupancy):
+    """Bound mixed households by both age margins per size, then split the rest."""
+    # Use the old mixed share among multi-person households as a soft prior.
+    rate = _ratio(cells[SENIOR[1]].to_numpy(float), cells[SIZE[1:]].sum(axis=1).to_numpy(float))
+    mixed = np.minimum(sizes * rate[:, None], np.minimum(seniors, members - seniors))
+    mixed[:, 0] = 0
+    mixed = np.clip(mixed, 0, sizes)
+    # A mixed household needs at least one member on either side of age 65.
+    per_mixed = np.clip(_ratio(seniors, sizes), 1, occupancy - 1)
+    only = np.clip((seniors - mixed * per_mixed) / occupancy, 0, sizes - mixed)
+    return np.column_stack([x.sum(axis=1) for x in (only, mixed, sizes - mixed - only)])
+
+
+def check_private(cells):
+    """Reject impossible floating-point margins before any downstream rounding."""
+    minimum = cells[SIZE].to_numpy() @ np.arange(1, 7)
+    if (minimum > cells.private_estimate + 1e-7).any():
+        raise ValueError("Household minimum exceeds private residents")
+    counts = cells[[POP, OUTSIDE, "private_estimate", "unresolved", *SIZE, *FAMILY, *LIVING, *SENIOR]]
+    if not np.isfinite(counts).all().all() or (counts < 0).any().any():
+        raise ValueError("Invalid household or person counts")
+    if not np.allclose(cells.private_estimate + cells[OUTSIDE] + cells.unresolved, cells[POP],
+                       rtol=0, atol=1e-7):
+        raise ValueError("Private and other residents do not balance")
+    for columns in (SIZE, LIVING, FAMILY, SENIOR):
+        if not np.allclose(cells[columns].sum(axis=1), cells[HH_ADJ_100], rtol=0, atol=1e-7):
+            raise ValueError("Inconsistent household totals")
+    if not (cells[SIZE[0]].eq(cells[LIVING[0]]) & cells[SIZE[0]].eq(cells[FAMILY[0]])).all():
+        raise ValueError("Inconsistent singles")
+    if MINORS[0] in cells:
+        ages = [f"private_{sex}_AGE_{age}" for sex in ("M", "F") for age in range(18)]
+        counts = cells[MINORS].to_numpy(dtype=float)
+        if (not np.isfinite(counts).all() or (counts < 0).any()
+                or (counts.sum(axis=1) > cells[ages].sum(axis=1) + 1e-7).any()):
+            raise ValueError("Invalid family counts for the available private minors")
+
+
+def _matrix(cells, population):
+    """Validate and read the complete keyed single-age grid in cell order."""
+    if len(population) != len(cells) * 202 or cells[CELL].duplicated().any():
+        raise ValueError("Expected 202 ages per unique cell")
+    row = pd.Index(cells[CELL]).get_indexer(population.cell_id)
+    age = population.age.to_numpy()
+    sex = pd.Categorical(population.sex, categories=SEX).codes
+    if ((row < 0).any() or (sex < 0).any() or age.dtype.kind not in "iu"
+            or (age < 0).any() or (age > 100).any()):
+        raise ValueError("Invalid population key")
+    codes = pd.Categorical(population.ars, categories=cells[ARS].unique())
+    if not np.array_equal(codes.codes, pd.Categorical(cells[ARS], categories=codes.categories).codes[row]):
+        raise ValueError("Cell ARS mismatch")
+    index = row * 202 + sex * 101 + age
+    if not (np.bincount(index) == 1).all():
+        raise ValueError("Duplicate population key")
+    values = np.empty(len(population))
+    values[index] = population.residents
+    if not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError("Invalid population counts")
+    return values.reshape(-1, 2, 101)
+
+
+def _open_sizes(ars, residual, counts):
+    """Pool residuals and households together when a single household matters.
+
+    With residual R and count H, adding one household changes the raw mean
+    by |R/H| / (H+1). Require a change below one person per household.
+    """
+    totals = pd.DataFrame({"ars": ars, "open_size_residual_v9": residual,
+                           "open_size_households_v9": counts.astype(float)}).groupby("ars").sum()
+
+    def evaluate(group):
+        households = group.open_size_households_v9
+        mean = group.open_size_residual_v9 / households.replace(0, np.nan)
+        stable = (households >= 1) & (mean.abs() / (households + 1) < 1)
+        return mean, stable
+
+    local, stable = evaluate(totals)
+    district, district_ok = evaluate(totals.groupby(totals.index.str[:5]).transform("sum"))
+    region, region_ok = evaluate(totals.groupby(np.zeros(len(totals), dtype=int)).transform("sum"))
+    result = totals.copy()
+    result["open_size_raw_mean"] = local
+    result["open_size_pool_reason"] = np.select(
+        [stable, totals.open_size_households_v9 < 1],
+        ["none", "below_one_household"], default="sensitive_to_one_household")
+    masks = [stable, district_ok, region_ok]
+    result["open_size_source"] = np.select(
+        masks, ["municipality", "district", "region"], default="minimum")
+    result["open_size_mean"] = np.maximum(6, np.select(masks, [local, district, region], default=6))
+    return result
+
+
+def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFrame) -> pd.DataFrame:
+    """Apply 2022 outside shares and membership rates to the annual population."""
+    cells = cells.reset_index(drop=True)
+    total = _matrix(cells, population)
+    residents = total.sum(axis=(1, 2))
+    prior = cells[[POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR]]
+    if not np.isfinite(prior).all().all() or (prior < 0).any().any():
+        raise ValueError("Invalid v9 household signal")
+    outside_share = np.minimum(1, _ratio(cells[OUTSIDE].to_numpy(), cells[POP].to_numpy()))
+    outside = outside_share * residents
+    unresolved = np.where(cells[HH_ADJ_100].eq(0), residents - outside, 0)
+    private = residents - outside - unresolved
+    private_ages = total * _ratio(private, residents)[:, None, None]
+    # Old sizes may imply more people than available. Record that gap before fitting.
+    baseline = cells[POP] - np.minimum(cells[POP], cells[OUTSIDE])
+    residual = baseline - cells[SIZE[:5]].to_numpy(float) @ np.arange(1, 6)
+    open_sizes = _open_sizes(cells[ARS], residual, cells[SIZE[-1]])
+    occupancy = np.tile(np.arange(1., 7.), (len(cells), 1))
+    occupancy[:, -1] = cells[ARS].map(open_sizes.open_size_mean)
+    members, seniors = _members(cells[ARS], private_ages, rates, cells[SIZE].to_numpy(float) * occupancy)
+    sizes = members / occupancy
+    family = _family(cells, sizes)
+    status = _senior_status(cells, sizes, members, seniors, occupancy)
+    geo = [CELL, PARENT, ARS, "GITTER_ID_10km", "x_mp_100m", "y_mp_100m",
+           "RegioStaR7", "RegioStaR2", "complete_parent"]
+    result = cells[[c for c in geo if c in cells]].copy()
+    for key in ("year", "method"):
+        result[key] = np.asarray(population[key].unique()).item()
+    result[POP], result[OUTSIDE] = residents, outside
+    result["private_estimate"], result["unresolved"] = private, unresolved
+    result["outside_estimate"] = outside
+    result = result.join(open_sizes, on=ARS, validate="many_to_one")
+    result["reference_2022_minimum_gap"] = cells[SIZE[-1]] * 6 - residual
+    result["size_6plus_members"] = members[:, -1]
+    result[SIZE], result[LIVING + FAMILY], result[SENIOR] = sizes, family, status
+    for col in HOUSEHOLDS:
+        result[col] = sizes.sum(axis=1)
+        result[col.removesuffix("_adj")] = result[col]
+    if OWN_100 in cells:
+        result[OWN_100] = result[HH_ADJ_100] * _ratio(
+            cells[OWN_100].to_numpy(float), (cells[OWN_100] + cells[RENT_100]).to_numpy(float))
+        result[RENT_100] = result[HH_ADJ_100] - result[OWN_100]
+    if MINORS[0] in cells:
+        # Preserve the signal for children, bounded by the fitted family classes.
+        for cols, cap in ((MINORS[:3], FAMILY[2]), (MINORS[3:], FAMILY[3])):
+            old = cells[cols].to_numpy(float)
+            estimate = old * _ratio(result[HH_ADJ_100].to_numpy(), cells[HH_ADJ_100].to_numpy())[:, None]
+            scale = np.maximum(1, _ratio(estimate.sum(axis=1), result[cap].to_numpy()))
+            result[cols] = estimate / scale[:, None] * (result[cap].to_numpy() > 0)[:, None]
+        # Every family with a minor needs at least one child in the cell.
+        # Reduce the five estimates proportionally, leaving household totals intact.
+        children = private_ages[:, :, :18].sum(axis=(1, 2))
+        counts = result[MINORS].to_numpy()
+        factor = np.minimum(1, _ratio(children, counts.sum(axis=1)))
+        result[MINORS] = counts * factor[:, None]
+    dwelling = [DWG_ADJ_100, *SPECS["Whg_Gebaeudetyp"].child_cat_cols]
+    for col in dwelling:
+        if col in cells:
+            result[col] = cells[col].astype(float)
+    reference = [POP, OUTSIDE, HH_ADJ_100, RESIDENTS, AVERAGE_SIZE, *SIZE, *LIVING,
+                 *FAMILY, *SENIOR, *MINORS, *(c.removesuffix("_adj") for c in HOUSEHOLDS)]
+    raw = cells[[c for c in reference if c in cells]].add_prefix(REF)
+    fitted = pd.concat([result, raw,
+                        pd.DataFrame(total.reshape(-1, 202), columns=AGES),
+                        pd.DataFrame(private_ages.reshape(-1, 202), columns=["private_" + c for c in AGES])],
+                       axis=1)
+    check_private(fitted)
+    return fitted
+
+
+def _grid(frame, level):
+    """Derive age totals, control bands and ratios from the corresponding grid."""
+    values = frame[AGES].to_numpy().reshape(-1, 2, 101)
+    age = values.sum(axis=1)
+    columns = {f"AGE_{i}": age[:, i] for i in range(101)}
+    for prefix, counts in [("M_", values[:, 0]), ("F_", values[:, 1]), ("", age)]:
+        if prefix:
+            columns[prefix + "TOTAL"] = counts.sum(axis=1)
+        for start, end in [(i, i + 10) for i in range(0, 80, 10)] + [(80, 101), (10, 15), (15, 18), (18, 20)]:
+            label = f"{start}_{end - 1}" if end < 101 else "80_plus"
+            columns[f"{prefix}AGE_{label}_agg"] = counts[:, start:end].sum(axis=1)
+    for bins in (make_fiveclass_bins(level), make_tenyear_bins(level)):
+        for name, (lo, hi) in bins.cols_to_ranges.items():
+            columns[name] = age[:, lo:hi + 1].sum(axis=1)
+    hh = frame[HH_ADJ_100.replace("100m", level)].to_numpy()
+    columns[AVERAGE_SIZE.replace("100m", level)] = _ratio(frame.private_estimate.to_numpy(), hh)
+    owner = OWN_100.replace("100m", level)
+    if owner in frame:
+        columns[QUOTE_100.replace("100m", level)] = 100 * _ratio(frame[owner].to_numpy(), hh)
+    return pd.concat([frame, pd.DataFrame(columns)], axis=1)
+
+
+def _round_within_parent(values, parents):
+    """Largest remainders for diagnostics. Keep the official estimates unrounded."""
+    floor = np.floor(values)
+    needed = values.groupby(parents).transform("sum").round() - floor.groupby(parents).transform("sum")
+    rank = (values - floor).groupby(parents).rank(ascending=False, method="first")
+    return floor.astype("int64") + (rank <= needed).astype("int64")
+
+
+def _audit(cells, parents):
+    complete = parents.loc[parents.complete_parent, PARENT]
+    if complete.empty:
+        return 0
+    # Audit only the annual topics. The other raw v9 columns have a different date.
+    wanted = [CELL, PARENT, POP, *AGES, *[f"AGE_{i}" for i in range(101)], "M_TOTAL", "F_TOTAL",
+              *HOUSEHOLDS, *SIZE, *LIVING, *FAMILY, *SENIOR]
+    if OWN_100 in cells:
+        wanted.extend([OWN_100, RENT_100])
+    child = cells.loc[cells[PARENT].isin(complete), wanted]
+    parent = parents.loc[parents.complete_parent, [c.replace("100m", "1km") for c in wanted[1:]]]
+    child.attrs["complete_parent_ids"] = complete.tolist()
+    child.attrs["active_topics"] = parent.attrs["active_topics"] = list(TOPICS)
+    audit = consistency.audit(child, parent, stage="candidate")
+    bad = audit[audit.status.isin(["fail", "error"])]
+    if not bad.empty:
+        raise ValueError(f"Inconsistent annual grid: {bad[['level', 'topic', 'rule', 'status']].head()}")
+    return int(audit.status.eq("pass").sum())
+
+
+def sha256(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def _balance(cells, controls):
+    grouped = cells.groupby(ARS)
+    result = grouped.agg(cells=(CELL, "size"), residents=(POP, "sum"),
+                         private_estimate=("private_estimate", "sum"),
+                         outside_estimate=(OUTSIDE, "sum"), unresolved=("unresolved", "sum"),
+                         households=(HH_ADJ_100, "sum"),
+                         residents_v9=(REF + POP, "sum"), outside_v9=(REF + OUTSIDE, "sum"),
+                         households_v9=(REF + HH_ADJ_100, "sum"),
+                         minimum_gap_v9=(REF + "minimum_gap", "sum"))
+    result.index.name = "ars"
+    result = result.join(grouped[[c for c in cells if c.startswith("open_size_")]].first())
+    for label, cols in zip(("size", "living", "family", "senior"), (SIZE, LIVING, FAMILY, SENIOR)):
+        delta = np.abs(cells[cols].to_numpy() - cells[[REF + c for c in cols]].to_numpy())
+        result[label + "_absolute_change"] = pd.Series(delta.sum(axis=1)).groupby(cells[ARS]).sum()
+    if controls is None:
+        return result, None
+    age = grouped[AGES].sum().to_numpy().reshape(-1, 2, 101)
+    index = pd.MultiIndex.from_product([result.index, SEX, AGE_MIN], names=["ars", "sex", "age_min"])
+    estimated = pd.Series(np.add.reduceat(age, AGE_MIN, axis=2).ravel(), index=index)
+    targets = controls.set_index(index.names, verify_integrity=True).sort_index()
+    if not targets.index.equals(index.sort_values()):
+        raise ValueError("Grid coverage differs from annual controls")
+    targets["estimated"] = estimated
+    targets["error"] = targets.estimated - targets.residents
+    if not (targets.error.abs() < 1e-6).all():
+        raise ValueError("Annual estimates miss official controls")
+    result["target"] = targets.residents.groupby(level="ars").sum()
+    result["max_abs_error"] = targets.error.abs().groupby(level="ars").max()
+    return result, targets.reset_index()
+
+
+def export_year(cells: pd.DataFrame, out: Path, year: int, *, controls=None, metadata=None,
+                references=None, excluded=None) -> None:
+    """Write a new annual run. A manifest is written last, only after validation."""
+    if out.exists() and any(out.iterdir()):
+        raise FileExistsError(out)
+    if not cells.year.eq(year).all() or cells.method.nunique() != 1:
+        raise ValueError("Inconsistent year or method")
+    if cells[CELL].duplicated().any() or cells[[CELL, ARS, PARENT]].isna().any().any():
+        raise ValueError("Missing or duplicate grid keys")
+    check_private(cells)
+    balance, targets = _balance(cells, controls)
+    if references is not None:
+        balance = balance.join(references, validate="one_to_one")
+    municipal = [c for c in cells if c.startswith("open_size_") and c != "open_size_mean"]
+    children = cells.drop(columns=municipal).reset_index(drop=True)
+    for key, name in [(HH_ADJ_100, "households_rounded"), ("private_estimate", "private_rounded")]:
+        children[name] = _round_within_parent(children[key], children[PARENT])
+    if "complete_parent" not in children:
+        children["complete_parent"] = False
+    group = children.groupby(PARENT)
+    additive = [c for c in children.select_dtypes("number") if c not in (
+        "year", "open_size_mean", "x_mp_100m", "y_mp_100m", "RegioStaR7", "RegioStaR2",
+        REF + AVERAGE_SIZE)]
+    parents = group[additive].sum().rename(columns=lambda c: c.replace("100m", "1km"))
+    parents["complete_parent"] = group.complete_parent.all()
+    parents["year"], parents["method"] = year, cells.method.iloc[0]
+    parents["child_count"] = group.size()
+    parents["open_size_mean"] = _ratio(parents.size_6plus_members.to_numpy(),
+                                       parents[SIZE[-1].replace("100m", "1km")].to_numpy())
+    parents = _grid(parents.reset_index(), "1km")
+    children = _grid(children, "100m")
+    passed = _audit(children, parents)
+    coverage = dict((metadata or {}).get("coverage", {}))
+    coverage.update(municipalities=len(balance), cells_100m=len(children), cells_1km=len(parents),
+                    complete_parents=int(parents.complete_parent.sum()),
+                    incomplete_parents=int((~parents.complete_parent).sum()))
+    persons = {c: float(balance[c].sum()) for c in (
+        "residents", "private_estimate", "outside_estimate", "unresolved", "households")}
+    manifest = {
+        **(metadata or {}), "year": year, "reference_date": f"{year}-12-31",
+        "method": cells.method.iloc[0], "coverage": coverage, "population": persons,
+        "grids": {"100m": "cells_100m.parquet", "1km": "cells_1km.parquet"},
+        "official_controls": "controls.csv" if targets is not None else None,
+        "control_count": len(targets) if targets is not None else 0,
+        "max_abs_error": float(targets.error.abs().max()) if targets is not None else None,
+        "balance": "balance.csv", "audit_rules_passed": passed,
+        "conflicts": {"unresolved_persons": persons["unresolved"],
+                      "unresolved_cells": int((children.unresolved > 1e-7).sum()),
+                      "unassigned_ars": coverage.get("unassigned_ars", []),
+                      "incomplete_parents": coverage["incomplete_parents"]},
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    paths = ["cells_100m.parquet", "cells_1km.parquet", "balance.csv"]
+    children.to_parquet(out / paths[0], index=False, compression="zstd")
+    parents.to_parquet(out / paths[1], index=False, compression="zstd")
+    balance.to_csv(out / paths[2])
+    if targets is not None:
+        paths.append("controls.csv")
+        targets.to_csv(out / paths[-1], index=False)
+    if excluded is not None:
+        paths.append("excluded_2022.parquet")
+        excluded.to_parquet(out / paths[-1], index=False)
+    manifest["outputs_sha256"] = {name: sha256(out / name) for name in paths}
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
