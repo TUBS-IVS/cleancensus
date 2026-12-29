@@ -190,9 +190,15 @@ def _open_sizes(ars, residual, counts):
     return result
 
 
-def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFrame) -> pd.DataFrame:
+def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFrame,
+                *, prior_cells=None) -> pd.DataFrame:
     """Apply 2022 outside shares and membership rates to the annual population."""
     cells = cells.reset_index(drop=True)
+    source = cells
+    if prior_cells is not None:
+        cells = prior_cells.reset_index(drop=True)
+        if not cells[[CELL, ARS, POP]].equals(source[[CELL, ARS, POP]]):
+            raise ValueError("Fitting prior does not match the baseline grid")
     total = _matrix(cells, population)
     residents = total.sum(axis=(1, 2))
     prior = cells[[POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR]]
@@ -222,7 +228,9 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     result["private_estimate"], result["unresolved"] = private, unresolved
     result["outside_estimate"] = outside
     result = result.join(open_sizes, on=ARS, validate="many_to_one")
-    result["reference_2022_minimum_gap"] = cells[SIZE[-1]] * 6 - residual
+    minimum = source[SIZE[:5]].to_numpy(float) @ np.arange(1, 6)
+    private22 = source[POP] - np.minimum(source[POP], source[OUTSIDE])
+    result["reference_2022_minimum_gap"] = source[SIZE[-1]] * 6 - (private22 - minimum)
     result["size_6plus_members"] = members[:, -1]
     result[SIZE], result[LIVING + FAMILY], result[SENIOR] = sizes, family, status
     for col in HOUSEHOLDS:
@@ -250,7 +258,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
             result[col] = cells[col].astype(float)
     reference = [POP, OUTSIDE, HH_ADJ_100, RESIDENTS, AVERAGE_SIZE, *SIZE, *LIVING,
                  *FAMILY, *SENIOR, *MINORS, *(c.removesuffix("_adj") for c in HOUSEHOLDS)]
-    raw = cells[[c for c in reference if c in cells]].add_prefix(REF)
+    raw = source[[c for c in reference if c in source]].add_prefix(REF)
     fitted = pd.concat([result, raw,
                         pd.DataFrame(total.reshape(-1, 202), columns=AGES),
                         pd.DataFrame(private_ages.reshape(-1, 202), columns=["private_" + c for c in AGES])],
