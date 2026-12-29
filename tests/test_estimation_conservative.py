@@ -58,20 +58,22 @@ def test_conservative_run_stays_on_hold_and_accounts_for_all_cells(study, curren
     assert "residential.csv" in info["outputs_sha256"]
 
 
-def test_imputed_profile_does_not_inflate_six_plus_evidence(study):
+@pytest.mark.parametrize("recipient", ["a", "k"])
+def test_imputed_profile_does_not_inflate_six_plus_evidence(study, recipient):
     grid = study / "results/inputs/v9_100m_complete.parquet"
     cells = pd.read_parquet(grid)
-    cells.loc[cells[CELL].eq("a"), [HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR]] = 0.
+    cells.loc[cells[CELL].eq(recipient), [HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR]] = 0.
     donor = cells[CELL].eq("i")
     cells.loc[donor, [HH_ADJ_100, SIZE[-1], LIVING[0], FAMILY[0], SENIOR[2]]] = 1.
     cells.loc[donor, SIZE[0]] = 0.
     write_frame(cells, grid, FIT)
-    evidence(study, extra=f"a,{CITY},{CITY},profile,residential building\n")
+    evidence(study, extra=f"{recipient},{CITY},{CITY},profile,residential building\n")
     out, info = _run(study, "cohort", "profile", "--conservative")
     result = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
     assert "imputed_profile" in info["release_blockers"]
-    assert result.loc["a", REF + HH_ADJ_100] == 0
-    assert result.loc["a", HH_ADJ_100] > 0
+    assert result.loc[recipient, REF + HH_ADJ_100] == 0
+    assert result.loc[recipient, HH_ADJ_100] > 0
+    assert result.loc[recipient, ARS] == CITY
     balance = pd.read_csv(out / "balance.csv", dtype={"ars": str}).set_index("ars")
     assert balance.loc[CITY, "open_size_households_v9"] == 1
     assert balance.loc[CITY, "open_size_residual_v9"] == 10

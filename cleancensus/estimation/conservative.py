@@ -7,29 +7,32 @@ KINDS = {"dated", "later", "building", "mixed", "outside", "profile"}
 
 
 def assign(original, decisions, free, controls):
-    """Apply one explicit model decision per cell without replacing valid assignments."""
+    """Validate geography first, then any profile decision on the receiving key."""
     required = {"cell_id", "center_ars", "target_ars", "kind", "source"}
     if (decisions.empty or not required.issubset(decisions)
-            or decisions.cell_id.duplicated().any()
             or decisions[list(required)].isna().any().any()
             or not decisions.source.str.strip().ne("").all()
             or not decisions.kind.isin(KINDS).all()
             or not decisions.center_ars.str.fullmatch("[0-9]{12}").all()
             or not decisions.target_ars.str.fullmatch("[0-9]{12}").all()):
         raise ValueError("Invalid residential decision list")
-    by_id = decisions.set_index("cell_id")
-    current = original.set_index(h.CELL, verify_integrity=True).reindex(by_id.index)
-    profile = by_id.kind.eq("profile")
-    valid_source = by_id.center_ars.isin(free) & ~by_id.center_ars.isin(controls)
-    valid_target = by_id.target_ars.isin(controls)
-    outside = by_id.kind.eq("outside")
-    valid = (profile & valid_target & by_id.center_ars.eq(by_id.target_ars)
-             | ~profile & valid_source & ~by_id.target_ars.isin(free) & (valid_target != outside))
-    if (current.unresolved.any() or not current.target_ars.eq(by_id.center_ars).all()
-            or not valid.all()):
+    profile = decisions.kind.eq("profile")
+    moves = decisions.loc[~profile].set_index("cell_id", verify_integrity=True)
+    requests = decisions.loc[profile].set_index("cell_id", verify_integrity=True)
+    current = original.set_index(h.CELL, verify_integrity=True)
+    if not decisions.cell_id.isin(current.index[~current.unresolved]).all():
+        raise ValueError("Unknown or unresolved residential cell")
+    keys = current.target_ars.reindex(moves.index)
+    if (not keys.eq(moves.center_ars).all() or not keys.isin(free).all()
+            or keys.isin(controls).any() or moves.target_ars.isin(free).any()
+            or not moves.target_ars.isin(controls).eq(moves.kind.ne("outside")).all()):
         raise ValueError("Residential decision conflicts with reconciled geography")
-    moved = original[h.CELL].isin(by_id.index[~profile])
-    original.loc[moved, "target_ars"] = original.loc[moved, h.CELL].map(by_id.target_ars)
+    receiving = moves.target_ars.reindex(requests.index).fillna(current.target_ars)
+    if (not receiving.isin(controls).all() or not receiving.eq(requests.center_ars).all()
+            or not receiving.eq(requests.target_ars).all()):
+        raise ValueError("Profile decision conflicts with receiving municipality")
+    moved = original[h.CELL].isin(moves.index)
+    original.loc[moved, "target_ars"] = original.loc[moved, h.CELL].map(moves.target_ars)
     original.loc[moved, "partial"] = True
 
 

@@ -261,6 +261,8 @@ model key. Use `dated` for dated residential evidence, `later` for later parcel 
 `building` for indirect building evidence, `mixed` for split use or `outside` for a
 documented destination beyond the region. Use `profile` with identical keys only
 for an occupied cell with residential evidence but no private household profile.
+If a transferred cell also needs a profile, add one separate `profile` row
+with the receiving key in both fields. Duplicate decisions of either role fail.
 
 The estimator records the decisions and profile assumptions separately. The profile
 fallback uses other cells in the same municipality and kilometre square, then the
