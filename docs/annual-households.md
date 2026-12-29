@@ -71,3 +71,14 @@ The odds multipliers are limited to 0.25 through 4. These are soft targets.
 The method preserves zeros and returns the fraction of the adjustment that
 fits within municipal dwelling stocks. A value of zero retains the prior.
 Large existing shortages still need separate investigation.
+
+## Checking for a private adult in every household
+
+Pass `balance_adults=True` to `fit_private` to reduce cells with more
+households than private residents aged 18 or over. The adjustment exchanges
+equal membership weights across size classes within one municipality.
+It preserves each cell's age and sex counts, senior membership by size and
+municipal totals for every household size. It leaves the remaining deficit
+in `adult_shortfall` when the available classes do not permit an exchange.
+This is a screening assumption for weighted estimates. It cannot certify
+that complete individual households can be constructed.
