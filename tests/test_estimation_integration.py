@@ -9,7 +9,7 @@ from cleancensus import households as production
 from cleancensus.config import V8, V81, V9
 from cleancensus.estimation import __main__ as cli
 from cleancensus.estimation.households import (
-    ARS, BANDS, CELL, CODES, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
+    ARS, BANDS, CELL, CODES, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
     SENIOR, SIZE, sha256,
 )
 from cleancensus.estimation.population import AGES
@@ -81,6 +81,7 @@ def study(tmp_path):
     cells[PARENT] = cells[CELL]
     cells[POP] = cells[RESIDENTS] = cells["M_AGE_25"] = 10.
     cells[OUTSIDE] = 0.
+    cells[DWELLINGS_BY_TYPE] = 12.
     cells[HH_ADJ_100] = cells[SIZE[0]] = cells[LIVING[0]] = cells[FAMILY[0]] = cells[SENIOR[2]] = 10.
     write_frame(cells, inputs / "v9_100m_complete.parquet", FIT)
     cells[[PARENT, POP]].rename(columns={POP: "POP_TOTAL_1km_adj"}).to_parquet(
@@ -221,6 +222,11 @@ def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
         key = f"inputs/v9_{level}_complete.parquet"
         assert info["inputs_sha256"][key] == sha256(study / "results" / key)
     balance = pd.read_csv(out / "balance.csv")
+    assert balance.dwellings.to_numpy() == pytest.approx(balance.dwellings_2025.to_numpy())
+    for level in ("100m", "1km"):
+        grid = pd.read_parquet(out / f"cells_{level}.parquet")
+        assert grid.dwellings.sum() == pytest.approx(balance.dwellings_2025.sum())
+        assert grid.dwelling_prior.sum() == pytest.approx(grid.dwellings.sum())
     assert {"residents_v9", "outside_v9", "households_v9", "minimum_gap_v9",
             "open_size_residual_v9", "open_size_households_v9"} <= set(balance)
     assert not any(c.endswith("_v8") for c in balance)
@@ -348,6 +354,8 @@ def test_capacity_retains_new_cells_and_keeps_demolitions_empty_even_for_missing
     cells = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
     assert info["method"] == "capacity" and info["max_abs_error"] < 1e-6
     assert cells.loc["a", POP] == 0
+    assert cells.loc["a", "dwellings"] == 0
+    assert cells.loc[NEW, DWELLINGS_BY_TYPE] == 0
     assert cells.loc["i", POP] > cells.loc["j", POP] > 0
     assert cells.loc[NEW, POP] > 0 and cells.loc[NEW, POP] == cells.loc[NEW, "unresolved"]
     assert cells.loc[NEW, PARENT] == "CRS3035RES1000mN3172000E4366000"

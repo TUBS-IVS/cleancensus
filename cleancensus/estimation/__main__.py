@@ -15,9 +15,9 @@ from cleancensus.stages import read_fit
 
 from .annual import prepare_year
 from .controls import load_controls
-from .households import (ARS, CELL, FAMILY, HH_ADJ_100, LIVING, MINORS, OUTSIDE, OWN_100,
-                         PARENT, POP, RENT_100, RESIDENTS, SENIOR, SIZE, _matrix, export_year,
-                         fit_private, sha256)
+from .households import (ARS, CELL, DWELLING_FIELDS, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100,
+                         LIVING, MINORS, OUTSIDE, OWN_100, PARENT, POP, RENT_100, RESIDENTS,
+                         SENIOR, SIZE, _matrix, export_year, fit_dwellings, fit_private, sha256)
 from .population import AGES, estimate_population
 from .spatial import blend_change, capacity_change
 from .territory import reconcile_territory
@@ -31,7 +31,7 @@ def _read_baseline(path):
         raise ValueError(f"Expected {V9} production metadata in {path}")
     frame = pd.read_parquet(path)
     required = [CELL, PARENT, ARS, POP, RESIDENTS, OUTSIDE, *AGES, HH_ADJ_100,
-                *SIZE, *LIVING, *FAMILY, *SENIOR]
+                *SIZE, *LIVING, *FAMILY, *SENIOR, DWELLINGS_BY_TYPE]
     missing = [key for key in required if key not in frame]
     if missing:
         raise ValueError(f"Missing {V9} column: {missing[0]}")
@@ -193,7 +193,8 @@ def _expand(cells, new):
         extra[key] = extra[CELL].map(lambda cell: parent_gitter_id(cell, resolution))
     extra["complete_parent"] = False
     # Zero support sends residents to the explicit unresolved margin in fit_private.
-    for col in [POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR, *MINORS, OWN_100, RENT_100]:
+    for col in [POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR, *MINORS, OWN_100, RENT_100,
+                *DWELLING_FIELDS]:
         if col in cells:
             extra[col] = 0.
     return pd.concat([cells, extra], ignore_index=True)
@@ -365,6 +366,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
         population = estimate_population(cells.rename(columns={CELL: "cell_id", ARS: "ars"}),
                                          controls, year=year, method=method)
     fitted = fit_private(cells, population, rates)
+    fit_dwellings(fitted, references[f"dwellings_{year}"], reports.get("capacity.csv"))
     fallback = population["flags"].eq("inhabited_fallback")
     fallback_count = population.loc[fallback, "cell_id"].nunique()
     del population
@@ -385,6 +387,8 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
         blockers.append("unassigned_cells")
     if fitted.unresolved.sum() > 1e-7:
         blockers.append("unresolved_persons")
+    if fitted.uncovered_households.sum() > 1e-7:
+        blockers.append("uncovered_households")
     pooled = rates.groupby(["ars", "sex", "lower_age"]).persons.sum().eq(0)
     metadata = {
         "region": "zgb", "baseline_date": "2022-05-15",
@@ -431,7 +435,9 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
                           "preserving cell persons and municipal members per size. Rescale v9 living, "
                           "family and tenure shares. Bound mixed households by private age margins. "
                           "Families with minors are capped by family group and the cell's private under-18 population.",
-            "housing": "Dwelling counts by building type held at v9. Register dwellings include vacancies.",
+            "housing": "Annual dwellings use the municipal stock including vacancies and the broad "
+                       "v9 building-type baseline. The original room and building-type fields refer "
+                       "to 2022. One dwelling per household is a balancing assumption.",
             "raw": "reference_2022_* carry baseline values. Other counts are annual estimates.",
             "rounding": "Rounded diagnostics use largest remainders within represented children only.",
         },

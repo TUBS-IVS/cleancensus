@@ -27,6 +27,8 @@ LIVING = shared_groups.living_columns("100m")[:-1]
 FAMILY = shared_groups.family_columns("100m")
 SENIOR = list(SPECS[TOPICS[3]].child_cat_cols)
 HOUSEHOLDS = [SPECS[t].child_row_total_col + "_adj" for t in TOPICS]
+DWELLINGS_BY_TYPE = SPECS["Whg_Gebaeudetyp"].child_row_total_col + "_adj"
+DWELLING_FIELDS = [DWG_ADJ_100, DWELLINGS_BY_TYPE, *SPECS["Whg_Gebaeudetyp"].child_cat_cols]
 MINORS = [f"{name}_mind_1Kind_unter18_Typ_der_Kernfamilie_nach_Kindern_100m-Gitter"
           for name in ("Ehep", "EingetrLP", "NichtehelLG", "Mutter", "Vater")]
 BANDS = [0, 3, 6, 15, 18, 25, 30, 40, 50, 65, 75]
@@ -243,8 +245,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
         counts = result[MINORS].to_numpy()
         factor = np.minimum(1, _ratio(children, counts.sum(axis=1)))
         result[MINORS] = counts * factor[:, None]
-    dwelling = [DWG_ADJ_100, *SPECS["Whg_Gebaeudetyp"].child_cat_cols]
-    for col in dwelling:
+    for col in DWELLING_FIELDS:
         if col in cells:
             result[col] = cells[col].astype(float)
     reference = [POP, OUTSIDE, HH_ADJ_100, RESIDENTS, AVERAGE_SIZE, *SIZE, *LIVING,
@@ -256,6 +257,49 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
                        axis=1)
     check_private(fitted)
     return fitted
+
+
+def fit_dwellings(cells: pd.DataFrame, targets: pd.Series, changes=None) -> None:
+    """Allocate municipal dwelling stocks, keeping the census fields unchanged."""
+    area = cells[ARS]
+    stock = cells[DWELLINGS_BY_TYPE].to_numpy(dtype=float, copy=True)
+    households = cells[HH_ADJ_100].to_numpy(dtype=float)
+    target = area.map(targets).to_numpy(dtype=float)
+    for values in (stock, households, target):
+        if not np.isfinite(values).all() or (values < 0).any():
+            raise ValueError("Missing or invalid dwelling inputs")
+
+    def totals(values, keys):
+        return pd.Series(values, index=cells.index).groupby(keys).transform("sum").to_numpy()
+
+    growth = np.zeros(len(cells))
+    if changes is not None:
+        sites = changes.set_index("cell_id", verify_integrity=True).reindex(cells[CELL])
+        stock[sites.status.eq("demolished").to_numpy()] = 0
+        growth = sites.volume_change.where(sites.status.isin(["new", "changed"]), 0).clip(lower=0).to_numpy()
+    # Allocate net increases to confirmed additions, otherwise use census shares.
+    baseline = totals(stock, area)
+    weights = np.where(totals(growth, area) > 0, growth, stock)
+    prior = stock * np.minimum(1, _ratio(target, baseline))
+    prior += np.maximum(target - baseline, 0) * _ratio(weights, totals(weights, area))
+    if not np.allclose(totals(prior, area), target, atol=1e-6, rtol=0):
+        raise ValueError("Municipal dwelling target lacks spatial support")
+
+    # One dwelling per household is a modelling assumption. Use spare capacity
+    # in the same part of a kilometre square before drawing on other squares.
+    cells["dwelling_prior"] = prior
+    cells["dwelling_shortfall"] = np.maximum(0, households - prior)
+    fitted = prior.copy()
+    for keys in ([area, cells[PARENT]], area):
+        need = np.maximum(0, households - fitted)
+        spare = np.maximum(0, fitted - households)
+        demand, supply = totals(need, keys), totals(spare, keys)
+        transfer = np.minimum(demand, supply)
+        fitted += need * _ratio(transfer, demand) - spare * _ratio(transfer, supply)
+    if not np.allclose(totals(fitted, area), target, atol=1e-6, rtol=0):
+        raise ValueError("Dwelling allocation changed municipal totals")
+    cells["dwellings"] = fitted
+    cells["uncovered_households"] = np.maximum(0, households - fitted)
 
 
 def _grid(frame, level):
@@ -323,6 +367,9 @@ def _balance(cells, controls):
                          households_v9=(REF + HH_ADJ_100, "sum"),
                          minimum_gap_v9=(REF + "minimum_gap", "sum"))
     result.index.name = "ars"
+    if "dwellings" in cells:
+        fields = ["dwelling_prior", "dwelling_shortfall", "dwellings", "uncovered_households"]
+        result = result.join(grouped[fields].sum())
     result = result.join(grouped[[c for c in cells if c.startswith("open_size_")]].first())
     for label, cols in zip(("size", "living", "family", "senior"), (SIZE, LIVING, FAMILY, SENIOR)):
         delta = np.abs(cells[cols].to_numpy() - cells[[REF + c for c in cols]].to_numpy())
