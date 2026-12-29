@@ -7,9 +7,10 @@
 
 <p align="center">
   <a href="#quick-start"><kbd>&nbsp;Quick start&nbsp;</kbd></a>&nbsp;
-  <a href="#national-release"><kbd>&nbsp;What changed in v9&nbsp;</kbd></a>&nbsp;
+  <a href="#national-results"><kbd>&nbsp;Results&nbsp;</kbd></a>&nbsp;
   <a href="#method"><kbd>&nbsp;Method&nbsp;</kbd></a>&nbsp;
-  <a href="#corrected-values"><kbd>&nbsp;Corrected values&nbsp;</kbd></a>&nbsp;
+  <a href="#checks"><kbd>&nbsp;Checks&nbsp;</kbd></a>&nbsp;
+  <a href="#maps-of-the-output"><kbd>&nbsp;Maps&nbsp;</kbd></a>&nbsp;
   <a href="#data"><kbd>&nbsp;Data&nbsp;</kbd></a>&nbsp;
   <a href="#citation"><kbd>&nbsp;Citation&nbsp;</kbd></a>
 </p>
@@ -24,16 +25,14 @@
 cleancensus harmonizes the grid tables of the German census 2022. The published tables contradict each other, since the
 numbers are slightly altered for data protection and small numbers are left out. The software can harmonize 22 topics.
 It fits categories to the total of each cell and cells to the totals of their square kilometer. The national
-[production profile](#national-release) fits 12 of these topics. Beforehand, a
+[production profile](#national-results) fits 12 of these topics. Beforehand, a
 [regression](#regression-against-the-census-noise) corrects the ages and households of each cell with the help of its other tables,
 which reduces the error of the mean age by about a third. In addition, single years of age, age by sex, owners and renters, and
 vacant dwellings are derived for each cell. The resulting tables serve as input for synthetic populations, for example in the
 transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
 
 > [!IMPORTANT]
-> The harmonized values of a single cell are estimates and not results of the census. Files of earlier versions contain errors that
-> have been corrected since (see [Corrected values](#corrected-values)). For the national file used in eqasim-bs, this concerns all
-> version tags before `v7_midctrl`, and with denoising all tags before `v8_midctrl_dn`.
+> The census describes 15 May 2022. A harmonized cell contains estimates. Several spatial distributions can fit the same published totals.
 
 <p align="center">
   <picture>
@@ -42,53 +41,16 @@ transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
   </picture>
 </p>
 
-## National release
+<a id="national-release"></a>
 
-**v9 · Germany · 15 May 2022** uses the national [production profile](config_denoise.toml).
-Read the two Parquet files ending in `_v9_ab90_midctrl_dn.parquet`. Both have the same columns and cell IDs
-as v8. The [release notes](docs/RELEASES.md) give the checks, limitations and steps for upgrading.
+## National results
 
-**Do household sizes fit the population?** Two four-person households require at least eight residents.
-If the cell lists six, its shortfall is two. We count six people for a household in the open class of six or more
-and sum only positive shortfalls. Across Germany the total fell by **69.3 %** with v8.1. The v9 file retains
-that result. This measures a conflict between estimates. It cannot tell us how many people the census missed.
+The published 100 m tables give three different answers to the same question. How many households are there in Germany?
+The visible categories add up to **37.55 million** by household size, **37.95 million** by family type and **38.79 million** by senior status.
+After harmonization, all three tables add up to **40.23 million households**.
 
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg">
-    <img src="docs/assets/readme/household-gain.svg" width="100%" alt="Minimum population shortfall across Germany, 3,537,067 in v8 and 1,086,515 in v8.1 and v9. Cells short by more than five people fell from 172,115 to 33,396.">
-  </picture>
-</p>
-
-The [AB90 adjustment](docs/METHOD.md#household-reconciliation) changes the mix of households inside the part of
-a 1 km square belonging to one municipality. Every cell keeps its population and household count. The 90 refers
-to the share of the achievable improvement required in each such area. Small gains in comparisons with
-Braunschweig and Wolfsburg leave the true household locations uncertain, especially for large households.
-For the open class of six or more, the size of the adjustment was **31.47 %** of the v8 count, measured
-as half the sum of absolute changes. Keep v8 available for sensitivity analyses.
-
-**Do the cells add up to their square?** In v8.1, the 55 cells in one square contained 221.59 electrically
-heated dwellings in total. The fitted square listed 217.73. The v9 adjustment redistributes the difference
-of 3.86 across heating fuels within the same cells. All 55 dwelling totals stay fixed.
-
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/readme/fuel-transfer-phone.svg">
-    <img src="docs/assets/readme/fuel-transfer.svg" width="100%" alt="The heating fuel correction shifts 3.86 dwelling equivalents from electricity, 3.67 to gas and 0.19 to other fuels. Every cell keeps its dwelling count.">
-  </picture>
-</p>
-
-In the national profile, **3,007 category discrepancies** in the seven independent tables exceeded the
-report tolerance in v8.1. In v9 all seven tables meet it. The adjustment changed **0.46 % of the cells**
-and preserved the 1 km grid. See [the national comparison](docs/RELEASES.md#category-totals) for the
-counts by topic.
-
-The [final adjustment](docs/METHOD.md#raking-rake_to_margins) applies to 16 independent tables across the
-catalog. In a separate national run, the nine optional tables went from 589 category discrepancies
-to zero. Six linked tables require
-separate treatment. For example, shifting mixed-age households into a cell with only one-person households
-would introduce a new contradiction. The [consistency report](docs/DATA.md#consistency-report) still
-shows 1,002 discrepancies across 28 linked rules in the national profile. All are below one unit.
+The [results below](#corrected-values) show how the estimates change in small cells.
+The [checks](#checks) show where the tables still disagree. The [national results report](docs/RELEASES.md) gives the coverage, tolerances and limitations.
 
 ## Contradictions in the published tables
 
@@ -154,16 +116,18 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
-    <img src="docs/assets/readme/pipeline.svg" width="100%" alt="Dependency graph of the 16 stages. Light runs from the merged tables and the population totals through two lanes, one for the squares of 1 km and one for the cells of 100 m, to the checks of the finished files.">
+    <img src="docs/assets/readme/pipeline.svg" width="100%" alt="The two grids are fitted together. The household mix is then reconciled within local boundaries and independent categories are balanced within each cell. Each step ends with a check.">
   </picture>
-  <br><b>Figure 4.</b> Stages from raw data to the reference grids. AB90 and the v9 adjustment follow this pipeline.
+  <br><b>Figure 4.</b> From published tables to the final grids. Green locks mark the totals that stay fixed in each step.
 </p>
 
-Each dot in Figure 4 represents a stage, and each line represents a dependency. One lane contains the calculations for the 1 km
+Follow the lines in Figure 4 to see which calculations depend on one another. One lane contains the calculations for the 1 km
 squares and the other one those for the 100 m cells. Stages that do not depend on each other run at the same time. The violet
 rings mark the stages that use the numbers corrected by the [regression](#regression-against-the-census-noise).
 
-The main steps are summarized below. Each card refers to the description of the respective method.
+The last two steps have different boundaries. The [household fit](#fitting-household-sizes-to-the-population) can adjust the mix across cells in the same part of a square while preserving each cell’s population and household count. The [category balance](#balancing-categories-within-a-cell) redistributes counts **inside each cell**. Both steps end with a check.
+
+Select a card to explore the corresponding method.
 
 <p align="center">
   <a href="docs/METHOD.md#single-ages-ages-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-ages-phone.svg"><img src="docs/assets/readme/card-ages.svg" alt="Single ages: published age classes split into the ages 0 to 100."></picture></a>
@@ -173,6 +137,10 @@ The main steps are summarized below. Each card refers to the description of the 
   <a href="docs/METHOD.md#5-tenure-derivation"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
   <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
   <a href="#regression-against-the-census-noise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: ages and households corrected by regression."></picture></a>
+  <a href="docs/METHOD.md#inhabited-cells-without-published-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-missing-phone.svg"><img src="docs/assets/readme/card-missing.svg" alt="Small cells with residents and no published household count."></picture></a>
+  <a href="docs/METHOD.md#shared-household-groups"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-linked-phone.svg"><img src="docs/assets/readme/card-linked.svg" alt="Shared household groups have consistent counts across tables."></picture></a>
+  <a href="#fitting-household-sizes-to-the-population"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-local-phone.svg"><img src="docs/assets/readme/card-local.svg" alt="Fit household sizes while keeping population and household totals fixed."></picture></a>
+  <a href="#balancing-categories-within-a-cell"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-totals-phone.svg"><img src="docs/assets/readme/card-totals.svg" alt="Balance independent categories within a cell."></picture></a>
   <a href="#checks"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-checks-phone.svg"><img src="docs/assets/readme/card-checks.svg" alt="Checks: sums, shares and gaps of the finished tables."></picture></a>
 </p>
 
@@ -204,6 +172,67 @@ and the rows to the totals of the cells in turn. Although each scaling disturbs 
   </picture>
   <br><b>Figure 6.</b> Fit of the households with and without seniors in a square whose households live in three cells.
 </p>
+
+### Fitting household sizes to the population
+
+A cell with two four-person households needs at least eight residents. If its fitted population is six, the shortfall is two.
+An extra two residents in another cell cannot cancel that conflict. The open class of six or more counts as six when calculating this minimum.
+
+CleanCensus adjusts the mix of households within **one municipality and one 1 km square at a time**.
+Every 100 m cell keeps its population and household total. Across the local area, the total in each of the 21 categories also stays fixed.
+
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-mix-phone.svg"><img src="docs/assets/readme/household-mix.svg" width="100%" alt="Illustrative two-cell calculation. The shortfall drops from 12 to 3 while both cells retain their population and 12 households each."></picture>
+
+**Why 90%?** In this illustration, twelve three-person households in cell A need 36 residents, but the cell has 24.
+Cell B has 34 residents and twelve two-person households. The two cells together need at least 60 people and have 58.
+Even the best fit leaves a shortfall of two. Of the ten that can be resolved, the algorithm requires at least nine.
+In the example, changing nine pairs of size estimates brings the shortfall down from 12 to 3.
+
+Each house symbol stands for a household estimate. The animation illustrates the calculation with whole numbers.
+The national fit uses fractional counts. The 90% target refers to the **attainable reduction** in the shortfall. It says nothing about the share of households correctly located.
+
+<details>
+<summary><b>Which constraints apply to the household fit?</b></summary>
+
+- **Boundaries.** A balance cannot cross either the municipal boundary or the edge of a 1 km square. The fit uses municipal boundaries as of 1 January 2022. Cells without a municipal key keep their values.
+- **Four linked tables.** Household size, living arrangement, family type and senior status share the same cell total. Singles, couples, single parents and other groups keep their shared counts consistent wherever the same groups occur.
+- **Age and size.** A mixed-age household needs at least one resident under 65 and one aged 65 or older. A couple with children needs at least three people. The fit cannot make existing conflicts with these limits worse.
+- **Published counts.** The fit gives priority to numeric size counts when their sum matches the reported household total and their minimum demand fits the reported population. Both totals must be positive. An explicit numeric zero counts. A dash or missing observation carries no weight here.
+- **Order of decisions.** First meet the 90% target. Then avoid increasing the total distance to eligible published counts wherever feasible. Finally choose a feasible solution with the smallest total absolute change across all 21 categories.
+
+</details>
+
+The [household check](#can-the-listed-households-fit-in-the-cell) reports the remaining conflicts in the national grid.
+
+### Balancing categories within a cell
+
+**Germany.** The national fit checks seven independent tables in 211,444 comparable 1 km squares.
+For dwellings by heating fuel, 43 squares needed a final adjustment. It changed 1,289 cells.
+Every checked square then met the tolerance for this table.
+
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/fuel-transfer-phone.svg"><img src="docs/assets/readme/fuel-transfer.svg" width="100%" alt="One square in Bochum contains 55 recorded 100 m cells. A shift of 3.86 dwelling equivalents across fuels keeps every cell total fixed. In Germany 43 of 211,444 checked squares required a final heating fuel adjustment."></picture>
+
+**One square in Bochum.** A 1 km square has 100 possible positions for 100 m cells.
+The grid contains a row for each of the 55 blue positions shown above. The other 45 positions have no row in this square.
+A missing row alone does not establish that the position is empty.
+
+The published 100 m entries in this square add up to **221** electrically heated dwellings.
+The first fit gives **221.59** and the fitted 1 km target is **217.73**.
+The animation shows just the last step. Across the 55 cells, estimates for electricity fall by **3.86** dwelling equivalents.
+Gas gains **3.67** and the other fuels gain **0.19**. Every adjustment stays within a cell and preserves its dwelling count.
+
+<details>
+<summary><b>Which categories can be balanced this way?</b></summary>
+
+The seven tables cover marital status, building type, heating systems of buildings, and dwellings by fuel, number of rooms, floor area and building type.
+If a category falls outside tolerance, the fit removes the excess in proportion to each cell’s share of it.
+Within the same cell it distributes that amount in proportion to the shortages across the square.
+Categories absent from the fitted square stay at zero. The 1 km targets stay fixed.
+
+The four household tables share groups and age constraints. The country-of-birth table contains subtotals.
+These five tables require their own rules. A transfer within just one of them could break another constraint.
+
+</details>
 
 The [method description](docs/METHOD.md) contains the equations and the treatment of special cases, and the scientific background
 is given in the [paper](#citation).
@@ -268,7 +297,7 @@ The base topics are part of every output file, whereas the additional topics are
 different units cannot be compared with each other. This also holds for the two groups of dwelling tables, which have different
 totals.
 
-| Unit | Germany, million | Base topics | Additional topics |
+| Unit | Published 10 km totals, millions | Base topics | Additional topics |
 |---|---:|---|---|
 | Persons | 82.71 | marital status, country of birth | German or foreign citizenship, groups of citizenships, number of citizenships, religion |
 | Households | 40.24 | household size, type of household | households with seniors, households by family type |
@@ -301,72 +330,48 @@ households, the municipality and the RegioStaR classes of each cell.
 | `sanity` | Checks the finished files and writes the reports |
 | `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell |
 
-The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in
-the 16 stages of Figure 4. Each national release built from a reference then runs its own two steps.
-The first pair is `ab90` and `sanity`, the second is `residuals` and `sanity`.
+The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in the initial 16 stages shown in Figure 4. The household adjustment and final category balancing each end with a check of the resulting grids.
 
 </details>
 
 ## Corrected values
 
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg">
-    <img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of bars showing previous corrections through v8. Residents born in Germany: 69.0 % and 81.2 %, published 81.2 %. Owner share of the cells with a published rate: 49.7 % and 51.9 %, published 52.5 %. Vacant dwellings: 1.91 and 1.81 million, published 1.81 million. Buildings in a wrong class: 13.6 % and 4.7 %. Dwellings in a wrong class: 10.2 % and 3.3 %. Error of the children under 3 per municipality: 5.3 % and 1.7 %.">
-  </picture>
-  <br><b>Figure 9.</b> Earlier corrections incorporated into the v8 reference.
-</p>
+The census publishes both totals and breakdowns. Adding the visible entries of a breakdown often gives a smaller number.
+For example, the floor area classes account for 33.89 million dwellings in the published 100 m cells.
+The harmonized cells account for 41.80 million dwellings in both the floor area and room tables.
 
-Figure 9 summarizes the changes that preceded AB90. For the three values in the upper part, a published value is
-available for comparison. The published owner share is the mean of the published rates, weighted with the households of the file. It is
-52.5 % for the current file and was 52.9 % for the former one. The current share stays 0.6 points below it on purpose, since a
-published rate of 100 % also occurs in cells with a rented dwelling. The three errors in the lower part were determined separately.
-For buildings and dwellings, the publication was simulated for a given stock of buildings around Braunschweig, and the former and
-the current fit were applied to it. The number of children was compared with the official table of the municipalities in Lower
-Saxony.
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/corrections-phone.svg"><img src="docs/assets/readme/corrections.svg" width="100%" alt="Six pairs of published and harmonized totals in millions for the same 100 m grid."></picture>
 
-- **Country of birth:** Residents born abroad entered the fit twice, once in the total of all foreign countries and once in
-  their group of countries. The fit now separates Germany and abroad first and divides the residents born abroad afterwards.
-- **Owners and renters:** A dash in the published owner-occupancy rate means that no owner was counted. Since it was read as a
-  missing value, rental blocks received owners whom the surrounding cells lost. In small cells, the owners are now the number
-  expected for the kind of cell ([method](docs/METHOD.md#expected-owners)).
-- **Vacant dwellings:** Cells without a published vacancy rate received the rate of their square. However, most of the small
-  cells of this kind have exactly as many households as dwellings, i.e. no vacant dwelling.
-- **Dwellings and buildings by type:** Small cells were pulled toward the average of their square, which placed apartments in
-  cells with one-family houses only. In addition, buildings that the census hides are now estimated from the dwellings of the
-  same cell.
-- **Cells without a household count:** The census publishes no household count below 3. Inhabited cells of this kind held no
-  households, and their neighbors took them. Cells with up to 20 residents now receive the households, dwellings, buildings and
-  families that are expected for their residents ([method](docs/METHOD.md#inhabited-cells-without-published-households)).
-- **Household groups:** The tables of household size, living arrangement and family type were fitted on their own and
-  contradicted each other in the one-person households, couples, single parents and other households. They now agree in every
-  row ([method](docs/METHOD.md#shared-household-groups)).
-- **Homes:** The file did not show where residents live outside private households. The new column
-  `Pers_ausserhalb_HH_100m-Gitter` estimates them per cell ([method](docs/METHOD.md#residents-outside-private-households)).
-- **Households with the regression:** The [regression](#regression-against-the-census-noise) moved households from large to small
-  cells. The number of households now follows a rule of its own ([method](docs/METHOD.md#household-total)).
-- **Ages:** The published table with eleven fine age groups had been lost when the data source was changed. It is used again for
-  the squares of 10 km and 1 km.
-- **Age by sex:** Where the municipal table lists neither men nor women of an age, everybody of this age was counted as female.
-  The national share of the age is used instead.
+<p align="center"><b>Figure 9.</b> Published and harmonized sums of 100 m categories across Germany. Each pair has its own scale.</p>
 
-<p align="center">
-  <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/readme/small-cells-phone.svg">
-    <img src="docs/assets/readme/small-cells.svg" width="100%" alt="Animated bar chart with the difference between the households per cell and their expected number in v6 and v8 with denoising, by the published number of households. None: −1.30 and +0.03; 3: +0.89 and +0.18; 4: +0.48 and +0.02; 5–6: +0.34 and −0.03; 7–9: +0.22 and +0.02; 10–14: +0.09 and −0.05; 15–29: +0.02 and −0.06; 30+: +0.02 and −0.06. Households in a wrong class of cells: 730,000 and 95,000.">
-  </picture>
-  <br><b>Figure 10.</b> Households per cell of 100 m compared with the expected number, by the published number of households.
-</p>
+The blue bars count entries visible in the published categories. The orange bars sum the estimates for those same categories.
+A missing entry does not imply that a dwelling or household was absent. The harmonization uses information from other tables and larger squares.
 
-The corrections of the cells without a household count and of the households with the regression act on the same numbers, and
-Figure 10 shows their joint effect on the national file. The expected number was measured on the squares of 1 km. In the previous
-version (`v6_midctrl_dn`), cells without a published number held 1.3 households too few on average, and cells with a
-published 3 held 0.9 too many. In total, 730,000 of the 40.2 million households were in a class of cells where they do
-not belong. In the retained reference (`v8_midctrl_dn`), it is 95,000. AB90 and v9 preserve those household totals.
+### How much is visible in small cells?
 
-The raw-data pipeline has individual switches for most of these corrections ([`[harmonize]`](docs/CONFIG.md#harmonize),
-[`[denoise]`](docs/CONFIG.md#denoise)). The [changelog](CHANGELOG.md) lists the changed columns and the stages that have to be
-computed again, and the [design notes](docs/superpowers/specs) (in German) document the tests and the rejected alternatives.
+The census reports **three households** in each of 459,011 cells. Adding the six published size classes gives just **1.44 households per cell** on average.
+The harmonized classes add up to **2.90**. Both the categories and the original total can be affected by statistical disclosure control.
+
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/small-cells-phone.svg"><img src="docs/assets/readme/small-cells.svg" width="100%" alt="Visible and estimated household size counts in each group as shares of the same published household totals."></picture>
+
+<p align="center"><b>Figure 10.</b> Household size classes relative to the published total, grouped by the published number of households.</p>
+
+Each pair uses the same denominator, the sum of published household totals for that group.
+The chart covers 2,557,261 cells with a positive published count. A value above 100% is possible because the cell total is also fitted to the larger grid.
+Cells without a positive published count have no denominator and are excluded here.
+
+<details>
+<summary><b>How individual tables are harmonized</b></summary>
+
+- **Country of birth** is fitted in two steps. The fit separates Germany from other countries before distributing residents born abroad across country groups.
+- **Owners and renters** are estimated from published rates and the household and dwelling counts of the cell.
+- **Vacant dwellings** are estimated from published vacancy rates and the relationship between dwellings and households.
+- **Buildings by type** use information about the dwellings in buildings of the same type.
+- **Household groups** share constraints across household size, living arrangement and family type.
+- **Residents outside private households** are estimated separately for each cell.
+- **Age and sex** use the age distribution of larger squares and the municipal breakdown by sex.
+
+</details>
 
 ### Limits
 
@@ -385,8 +390,7 @@ computed again, and the [design notes](docs/superpowers/specs) (in German) docum
 
 ## Maps of the output
 
-The following maps are drawn from the national file `v7_midctrl`, i.e. without denoising, and contain the
-[corrections](#corrected-values).
+These illustrations use the [national grid without regression](config_mid_controls.toml). They show the geography of the attributes. Figures 9 and 10 use the national fit with regression.
 
 ### Germany in cells of 100 m
 
@@ -440,17 +444,18 @@ git clone https://github.com/TUBS-IVS/cleancensus.git
 cd cleancensus
 uv sync                                                          # Python 3.13 and all packages
 bash tools/download_raw_data.sh                                  # census archives, municipal boundaries, RegioStaR
-uv run python tools/verify_raw_data.py                           # lists missing or damaged files
-uv run cleancensus --config config_v8.toml                       # build the v8 reference once
-uv run cleancensus --config config_v81.toml                      # reconcile household categories with AB90
-uv run cleancensus --config config_denoise.toml --dry-run        # inspect the v9 plan
-uv run cleancensus --config config_denoise.toml                  # balance residuals and validate v9
 ```
 
-Already have a complete v8.1 release? Keep its [files and reports](#output-files) in `data/outputs/`
-and the original Destatis archives in `data/raw/destatis/`. Run only the last two commands.
-With a complete v8 reference, start at `config_v81.toml`. A dry run lists the stages. The actual run
-checks the reference and the national totals before it writes a new grid.
+Export [GENESIS table 1000A-2027 at the municipal level](#getting-the-data) and put the CSV in `data/raw/genesis/`.
+Then verify the downloaded archives, municipal boundaries, RegioStaR workbook and CSV.
+
+```bash
+uv run python tools/verify_raw_data.py
+```
+
+Follow the [three national commands and dry run](docs/CONFIG.md#configuration) in order. The first run builds the base grids.
+The next reconciles the household tables. The last balances independent categories and checks both grids.
+Keep the completed grids, their reports and the original Destatis archives for subsequent steps.
 
 1. **Installation:** The environment is managed with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 2. **Data:** All input data are openly available. One table has to be exported by hand from the census database before the first
@@ -458,32 +463,21 @@ checks the reference and the national totals before it writes a new grid.
 3. **Configuration.** Each TOML file selects one profile. The reference chain requires matching settings
    ([configuration guide](docs/CONFIG.md)). The full catalog is available separately.
 
-| File | Content | Version tag |
-|---|---|---|
-| [`config_denoise.toml`](config_denoise.toml) | National production profile. Keeps AB90 and balances independent 100 m categories against the 1 km squares | `v9_ab90_midctrl_dn` |
-| [`config_v81.toml`](config_v81.toml) | [AB90](docs/CONFIG.md#national-household-adjustment) reconciles 21 household categories in the retained v8 file | `v8.1_midctrl_dn` |
-| `config_v8.toml` | Retained national reference for v8.1. Buildings and dwellings by type, households with seniors and by family type, owners and renters, vacant dwellings | `v8_midctrl_dn` |
-| `config_mid_controls.toml` | The same content without the [regression against the census noise](#regression-against-the-census-noise), for comparisons | `v7_midctrl` |
-| `config_full.toml` | All 14 additional topics and the eight base topics. Uses the independent residual correction in fresh fits, without the national AB90 step | `v3_full_dn` |
-| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship | `v3_tier1_2_dn` |
-| `config_demo.toml` | Braunschweig subset using the national intermediates from e.g. `config_full.toml` | `demo_dn` |
-| `config_e2e.toml` | National test of all stages | `e2e_dn` |
-| `config.example.toml` | Template for [prepared input files](#prepared-input-files) | `v2` |
+| File | Content |
+|---|---|
+| [`config_denoise.toml`](config_denoise.toml) | Final national fit after the [household adjustment](docs/CONFIG.md#national-household-adjustment) |
+| `config_mid_controls.toml` | National fit without the [regression against census noise](#regression-against-the-census-noise) |
+| `config_full.toml` | All 22 topics with independent category balancing, without the national household adjustment |
+| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship |
+| `config_demo.toml` | Braunschweig subset using national intermediates from e.g. `config_full.toml` |
+| `config_e2e.toml` | National test of all stages |
+| `config.example.toml` | Template for [prepared input files](#prepared-input-files) |
 
 ### Run time and memory
 
-A national run with all 14 additional topics took 14.7 min on average (three runs, 13.9 to 15.2 min) on an Intel i9-14900K with
-30 worker processes. The memory use peaked at 45.5 GB on average and at 47.1 GB at most. These values were measured on
-15 December 2026, i.e. before the changes incorporated into v8.
-
-The national files `v7_midctrl` and `v7_midctrl_dn` with four additional topics were computed on 24 December 2026 on a
-virtual Linux server with 64 cores, which ran many other programs at the same time. A complete run took 76 min without and 84 min
-with denoising, and its largest process used at most 50 GB. With fewer other programs, the former files took 44 min the day before.
-These measurements are therefore not comparable with the ones above.
-
-On Linux, a process keeps part of the memory that it no longer needs. The environment variables `ARROW_DEFAULT_MEMORY_POOL=system`,
-`MALLOC_ARENA_MAX=4`, `MALLOC_MMAP_THRESHOLD_=262144` and `MALLOC_TRIM_THRESHOLD_=262144` return it at once. With them, the largest
-process for `v8_midctrl_dn` used 37 GB on the same server, from the stage `gender` on. They do not change the results.
+The final balancing and validation step took 25 min 30 s on a 64-core Linux server with the household fit already complete.
+It spent 11 min 54 s reading, balancing and writing the grids and 13 min 36 s on the checks.
+The optional tables and the independent file comparison ran separately.
 
 About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 
@@ -491,14 +485,10 @@ By default, the stages use all available processor cores except two. `CLEANCENSU
 processes per stage. Since several stages can run at the same time, the total number can be higher. The results do not depend on
 the number of processes.
 
-The v9 step alone took 25 min 30 s on a 64-core Linux server with the completed v8.1 release.
-It spent 11 min 54 s reading, balancing and writing the grids and 13 min 36 s on the release checks.
-The optional tables and the independent file comparison ran separately.
-
 ### Repeated and interrupted runs
 
-For v8.1 and v9, keep each completed reference. Use `--force` only to replace the selected target version.
-The v8.1 run can reuse verified blocks after an interruption. The v9 run reads the finished v8.1 files again.
+Keep the output of each completed step. Use `--force` only to replace the selected target.
+The household adjustment can reuse verified blocks after an interruption. The category adjustment rereads the completed household fit.
 
 In the raw-data pipeline, finished stages are skipped. For caches created before the final category
 correction, follow the [upgrade instructions](docs/CONFIG.md#national-residual-correction).
@@ -509,11 +499,13 @@ that computes them again. All settings and options are described in [`docs/CONFI
 
 ## Output files
 
-The files are written to `data/outputs/` and carry the version tag of the configuration.
+The files are written to `data/outputs/`. For the finished national grids, use the same `<tag>` in both filenames.
+It is the `version_tag` in the [final profile](config_denoise.toml). The [file digests](docs/RELEASES.md#identifying-the-release)
+identify the checked national files.
 
 | File | Content |
 |---|---|
-| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m, 579 columns in the national v9 profile |
+| `zensus2022_grid_100m_de_<tag>.parquet` | 3,148,482 cells of 100 m, 579 columns in the national profile |
 | `zensus2022_grid_1km_de_<tag>.parquet` | 212,758 squares of 1 km (0.4 GB) |
 | `consistency_<tag>.csv` | Accounting rules and the number of cells that violate them |
 | `person_household_conflicts_<tag>.parquet` | Cells whose residents do not fit their households by size |
@@ -525,7 +517,17 @@ A run for selected districts writes the 100 m file and the reports with the suff
 
 ## Checks
 
-The last stage checks the finished 100 m file. With `sanity = "fail"`, a run that violates one of the following rules ends with
+### Do the 100 m cells add up to their 1 km square?
+
+Across 211,444 squares with matching cells, the seven independently fitted tables meet the numerical tolerance in every category.
+These tables cover marital status, building type, heating systems of buildings, and dwellings by fuel, rooms, floor area and building type.
+
+The linked tables for country of birth and households have **986 discrepancies in 27 checks** between the two grid levels.
+Another 16 discrepancies concern the sum of country-of-birth subgroups within individual 100 m cells.
+All 1,002 discrepancies are smaller than one unit.
+Nationwide, 45 recorded cells have no matching square and cannot enter this comparison. These are unrelated to the 45 unlisted positions in the Bochum example.
+
+The initial pipeline checks the finished 100 m file. With `sanity = "fail"`, a run that violates one of the following rules ends with
 exit code 1:
 
 | Rule | Tolerance |
@@ -543,7 +545,7 @@ The rules on categories, on the sum over Germany and on missing values apply to 
 topics, this stage only checks the sums of the square kilometers and leaves the categories to the consistency report.
 
 For buildings by type, the comparison with the other building tables is limited to cells with a published total, since missing
-totals are [estimated](docs/METHOD.md#3-trust-blended-downscaling-downscale_topic). Both national release steps also compare
+totals are [estimated](docs/METHOD.md#3-trust-blended-downscaling-downscale_topic). Both final steps also compare
 the [consistency report](docs/DATA.md#consistency-report) with the reference before accepting the files. A separate report lists
 [contradictions between persons and household sizes](docs/DATA.md#contradictions-between-persons-and-household-sizes).
 
@@ -557,6 +559,18 @@ require 15 people. The other classes are unknown. Counting the 6+ class at six g
   <img src="docs/assets/readme/household-bound.svg" width="100%" alt="Illustrative cell with three two-person and three three-person households. The 15 people they need exceed the 14 residents listed.">
 </picture>
 
+For a like-for-like comparison, we use the same **2,533,099 cells** with positive published counts of residents and households.
+We count the minimum number of residents required by the six household size classes, counting six for the open class of six or more.
+We compare the published classes with the published population, then the fitted classes with the fitted population.
+
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.08% after harmonization."></picture>
+
+The published breakdown can omit households, so the blue bars show only conflicts visible in the published data.
+Cells short by more than five people also count towards the threshold of more than one person. The percentages describe contradictions between tables.
+They do not measure how many residents were missed or how accurately individual households were located.
+
+Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **33,396 cells**.
+
 The optional [household audit](tools/check_household_feasibility.py) compares published counts,
 harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
 In the six size classes, a dash in the source is a published zero. The census may have changed
@@ -566,6 +580,14 @@ outside the control selection.
 It writes two separate Parquet reports and leaves all targets unchanged. Run
 `python -m tools.check_household_feasibility --help` for the inputs.
 
+### Comparison with local registers
+
+In Braunschweig, the estimated share of one-person households differs from the local register by **3.88 percentage points** on average across 74 areas.
+In Wolfsburg the corresponding figure is **2.48 percentage points** across 41 areas.
+Both figures are mean absolute errors weighted by household counts.
+The registers refer to 31 December and 31 March 2022 respectively. Their dates and definitions differ from the census.
+These checks provide evidence at area level. They cannot establish where individual households live.
+
 ### Comparison with official values
 
 | Germany | cleancensus | Census 2022 |
@@ -574,41 +596,8 @@ It writes two separate Parquet reports and leaves all targets unchanged. Run
 | Owners | 43.8 % of all households | 44.3 % of the occupied dwellings in residential buildings without dormitories ([Destatis 2026](https://www.destatis.de/DE/Methoden/WISTA-Wirtschaft-und-Statistik/2026/02/eigentumsquoten-vergleich-022026.html)) |
 | Vacant dwellings | 4.3 % of 41.8 million dwellings | 4.3 % ([Destatis 2024](https://www.destatis.de/DE/Presse/Pressemitteilungen/Zensus2022-Pressemitteilungen/PM_zenus2022_46.html)) |
 
-The values of cleancensus originate from the national file `v7_midctrl`. Since the pipeline uses the published rates itself, the
+The values of cleancensus originate from the [national fit without regression](config_mid_controls.toml). Since the pipeline uses the published rates itself, the
 agreement confirms the calculation, but it does not validate the values of single cells.
-
-<details>
-<summary><b>Comparison with the original notebooks</b></summary>
-<br>
-
-The pipeline replaces the notebooks in `notebooks_archive/`. When a stage was ported in June 2026, its results were compared with
-those of the notebooks. The following results refer to this state, i.e. to the time before the
-[corrections](#corrected-values), which change some of the values on purpose.
-
-| Stage | Result of the comparison |
-|---|---|
-| `merge`, 10 km | 157 of 158 shared columns identical; the total of the households differs by 0.018 % |
-| `merge`, 1 km | 158 of 159 shared columns identical; one differs because of suppressed cells |
-| `merge`, supplementary tables | All 33 + 14 columns identical at 10 km and 1 km |
-| `merge`, supplementary totals | All 15 columns identical at 10 km and 1 km |
-| `totals` | 10 km identical; 1 km with a largest difference of 3.6e-12 |
-| `ages` | 10 km and 1 km identical; 100 m identical in a sample of 54 cells |
-| `gemeinde` | Municipal keys verified for 100 municipalities; number of rows confirmed (3,148,224) |
-| `gender` | Bavaria (575,875 cells): relative difference of the column sums below 2.4e-6; all 36 filled cells identical |
-| `topics8` | 1 km identical; Braunschweig region: 78 of 82 columns identical; the others differ in one cell without a square by at most 0.05 |
-| `aggs` | Age groups by sex identical; age groups differ by about 1e-7 |
-| `regiostar` | 633 instead of 5,188 cells without a class; at least 99.97 % agreement with the reference of 2020 |
-| `extend` | Braunschweig region: largest difference 3.05e-05; published totals identical |
-| `tenure` | Owner share of Germany 44.19 %; four cells without a square deviate by at most 3 households |
-| `vacancy` | Vacancy rate of Germany 4.26 % |
-| `sanity` | No violation in 3,148,482 cells |
-
-Two national runs on 15 December 2026, before and after the stages were computed in parallel, produced identical files. The
-detailed reports are [`Z22_GATE_REPORT.md`](docs/Z22_GATE_REPORT.md) for the raw data,
-[`AGES_GATE_REPORT.md`](docs/AGES_GATE_REPORT.md) for totals and ages, and
-[`GENDER_GATE_REPORT.md`](docs/GENDER_GATE_REPORT.md) for municipalities, sexes and RegioStaR.
-
-</details>
 
 ## Data
 
@@ -631,7 +620,7 @@ names of the archives must not be changed. Table no. 5 is exported by hand, sinc
 login. Before the CSV file is downloaded, the regional level has to be set to *Gemeinden* under *Anpassen*, because the default
 export only contains the federal states.
 
-`tools/verify_raw_data.py` checks all files before a run. A stage stops if its file is missing. Of the archives of no. 2, only the
+`tools/verify_raw_data.py` checks inputs 2 through 5 before a run. A stage stops if its file is missing. Of the archives of no. 2, only the
 one with the fine age groups stops the first stage. Any other missing archive causes a warning there, and the run stops later when
 a topic needs its columns. Further details are given in [`docs/RAW_DOWNLOAD.md`](docs/RAW_DOWNLOAD.md).
 
@@ -674,7 +663,7 @@ files are placed in `data/inputs/`, and the pipeline is started with a copy of `
 | `zensus2022_grid_100m_de_prepared.parquet` | 3,148,482 × 570 | Base topics, ages by sex, municipality and RegioStaR classes of the 100 m cells (7.7 GB) |
 
 The files are available from the authors on request (see [`CITATION.cff`](CITATION.cff)). They keep the values with which they were
-computed, i.e. files from before this version do not contain the corrections of the ages and of the base topics.
+computed. Rebuild from the raw inputs to apply all age and base topic adjustments.
 
 ### Licenses of the data
 
@@ -707,7 +696,7 @@ for the SSH name of the server used. Survey records, intermediate files and loca
 
 The regional [2025 study](docs/RELEASES.md#annual-estimates) compared fixed cell shares, ageing cohorts,
 building changes and statistical models. It considered municipal boundary changes and used held-out districts
-in Braunschweig. The published v9 grids still describe the census date in 2022.
+in Braunschweig. The national grids still describe the census date in 2022.
 
 ## Repository layout
 
@@ -733,7 +722,7 @@ in Braunschweig. The published v9 grids still describe the census date in 2022.
 | `cleancensus/households.py`, `buildings.py` | Functions of the Braunschweig pilot |
 | `tools/download_raw_data.sh`, `verify_raw_data.py`, `download_zensus_grid.py` | Download and check of the raw data |
 | `tools/denoise_check.py` | Acceptance test of the regression |
-| `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two versions |
+| `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two runs |
 | `tools/make_hero_figure.py`, `make_attribute_gallery.py`, [`readme_figures/`](tools/readme_figures/README.md) | Maps and animated figures of this page |
 | `tools/joint_pilot.py`, `bs_extract.py`, `bs_replay.py`, `mid_exchange.py`, `synpop_pilot.py`, `variant_*.py` | Experiments of the Braunschweig pilot |
 | `docs/` | [Method](docs/METHOD.md), [data](docs/DATA.md), [configuration](docs/CONFIG.md), [raw data](docs/RAW_DOWNLOAD.md), [municipal tables](docs/GEMEINDE_CONTROLS.md), [design notes](docs/superpowers/specs) and reports |
@@ -788,8 +777,7 @@ boundaries) and the BBSR (RegioStaR). The selection of the topics is motivated b
 Deutschland (MiD) 2023 of infas, DLR, IVT and infas 360.
 
 We are also grateful to [**Moritz Vocht**](https://github.com/vochtm), whose
-[pull request](https://github.com/TUBS-IVS/cleancensus/pull/5) shortened a national run from more than eight hours to
-[about 15 minutes](#run-time-and-memory) with identical results and added the tools that download and check the raw data. We look
+[pull request](https://github.com/TUBS-IVS/cleancensus/pull/5) sped up the national fit and added tools to download and check the raw data. We look
 forward to further input from Moritz Vocht and from everyone who works with the data. Questions, ideas and pull requests are always
 welcome.
 

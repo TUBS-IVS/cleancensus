@@ -14,7 +14,7 @@ from cleancensus import hidden_cells, z22
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
-from tools.readme_figures import charts, extract, fit, households, svgkit as kit
+from tools.readme_figures import charts, extract, fit, svgkit as kit
 from tools.readme_figures.build import figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
@@ -166,14 +166,67 @@ def test_the_example_of_the_fit_refuses_a_square_with_a_hidden_cell(monkeypatch)
     assert len(extract.ipf(invented_region(with_hidden_cell=False))["cells_harmonized"]) == 3
 
 
-def test_the_moving_households_match_the_change_of_every_class():
-    table = load("small_cells.json")
-    cells = np.array(list(table["cells"].values()), dtype=float)
-    before, now = (np.array([table[name][c] for c in table["cells"]]) * cells for name in ("before", "now"))
-    moves = households._moves(list(before), list(now))
-    drawn = np.zeros(len(cells))
-    for loses, gains in moves:
-        drawn[loses] -= households.DOT
-        drawn[gains] += households.DOT
-    assert len(moves) > 10
-    np.testing.assert_allclose(drawn, now - before, atol=households.DOT)
+def test_published_and_harmonized_counts_use_matching_cells():
+    rows = load("small_cells.json")
+    data = load("releases.json")
+    assert sum(row["cells"] for row in rows) == 2_557_261
+    assert sum(row["cells"] * row["visible_mean"] for row in rows) == pytest.approx(
+        load("topics.json")["Haushaltsgroesse"]["100m"], abs=15
+    )
+    assert rows[0]["published_mean"] == 3 and rows[0]["cells"] == 459_011
+    assert data["comparable_cells"] == 2_533_099
+    for five, one in zip(data["above_five"], data["above_one"], strict=True):
+        assert 0 < five < one < data["comparable_cells"] < data["cells"]
+
+
+def test_the_household_illustration_matches_the_solver():
+    from cleancensus import ab90, households
+
+    _, shown = figures()["household-mix"](kit.WIDE)
+    pop = np.array(shown["population"])
+    fixed = np.column_stack((pop, shown["households"], pop, np.zeros(2)))
+    start = np.zeros((2, households._COUNT))
+    start[0, 2] = start[1, 1] = 12
+    start[:, [10, 16, 20]] = 12  # single parents, all members under 65
+    result = ab90.solve_square("illustration", start, fixed, np.full((2, 6), np.nan))
+    np.testing.assert_allclose(result[:, 1:3], [[9, 3], [3, 9]], atol=1e-6)
+    np.testing.assert_allclose(start.sum(axis=0), result.sum(axis=0))
+    assert np.maximum(start @ ab90._PEOPLE - pop, 0).sum() == shown["initial_shortfall"]
+    assert np.maximum(result @ ab90._PEOPLE - pop, 0).sum() == pytest.approx(shown["final_shortfall"])
+    assert (start @ ab90._PEOPLE).sum() - pop.sum() == shown["minimum"]
+
+
+def test_the_bochum_square_and_the_national_fuel_check_are_separate():
+    _, fuel = figures()["fuel-transfer"](kit.WIDE)
+    assert len(fuel["coverage"]) == 10 and all(len(row) == 10 for row in fuel["coverage"])
+    assert "".join(fuel["coverage"]).count("*") == fuel["children"] == 55
+    assert int(fuel["national"]["squares"]) == 211_444
+    assert int(fuel["national"]["changed_cells"]) == 1_289
+    assert int(fuel["national"]["violations_after"]) == 0
+    assert fuel["electricity"][0] - fuel["electricity"][1] == pytest.approx(
+        float(fuel["national"]["maximum_before"]), abs=1e-5
+    )
+
+
+def test_the_national_diagram_covers_the_configured_topics():
+    from cleancensus.config import load_config
+    from cleancensus.residual_grid import independent_specs
+    from cleancensus import households
+
+    cfg = load_config(FIGURES.parents[2] / "config_denoise.toml")
+    assert len(independent_specs(cfg)) == 7
+    assert len(households._TOPICS) == 4 and households._COUNT == 21
+    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
+    assert not re.search(r"\bv[6789]\b|_v[6789]|previous version|this version", readme, re.I)
+    for name in ("pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer"):
+        for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
+            file = FIGURES / f"{name}{suffix}.svg"
+            assert file.name in readme
+            assert file.read_text(encoding="utf-8") == figures()[name](width)[0]
+
+
+@pytest.mark.parametrize("name", ["small-cells", "corrections"])
+def test_bar_lengths_always_match_the_displayed_numbers(name):
+    svg, _ = figures()[name](kit.WIDE)
+    assert 'class="motion sweep"' in svg
+    assert "scaleX(" not in svg and "scaleY(" not in svg

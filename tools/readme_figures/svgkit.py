@@ -117,3 +117,39 @@ def document(width: int, height: float, title: str, description: str, style: str
         "{*{animation:none!important}.motion{display:none}}</style>"
         f'<defs><clipPath id="card"><rect {size} rx="{radius}"/></clipPath>{defs}{_outlines(content)}</defs>'
         f'<g clip-path="url(#card)"><rect {size} fill="{BACKGROUND}"/>{content}</g></svg>\n')
+
+
+def box(x, y, w, h, fill=LINE, r=6, attr=""):
+    return f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{num(h)}" rx="{r}" fill="{fill}" {attr}/>'
+
+
+def point(x, y, r, color, attr=""):
+    return f'<circle cx="{num(x)}" cy="{num(y)}" r="{r}" fill="{color}" {attr}/>'
+
+
+def path(d, c, w=3, attr=""):
+    return (
+        f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" {attr}/>'
+    )
+
+
+def mid(s, x, y, size=25, color=TEXT, weight=500):
+    return text(s, x, y, size, color, weight, "middle")
+
+
+def end(s, x, y, size=25, color=TEXT, weight=500):
+    return text(s, x, y, size, color, weight, "end")
+
+
+def lock(x, y, color):
+    return (
+        '<g transform="translate('
+        + str(x)
+        + " "
+        + str(y)
+        + ')">'
+        + path("M-6 -5v-4a6 6 0 0 1 12 0v4", color, 2.4)
+        + box(-9, -5, 18, 14, color, 3)
+        + point(0, 1.5, 2, BACKGROUND)
+        + "</g>"
+    )

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from tools.readme_figures import svgkit as kit
+from tools.readme_figures.svgkit import box, loop, path, point
 
 ICON = 144
 QUIET, WALL, DARK = "#5a6896", "#1f2947", "#2a3355"
@@ -114,6 +115,64 @@ def checks() -> tuple[str, str]:
     return css, body
 
 
+def small():
+    css = loop(
+        "reveal",
+        "0%,10%{opacity:0;transform:scale(.3)}32%,83%{opacity:1;transform:none}96%,100%{opacity:0;transform:scale(.3)}",
+        "6s ease-in-out",
+        "transform-origin:72px 72px;",
+    )
+    b = "".join(
+        box(24 + 34 * j, 24 + 34 * i, 28, 28, kit.PUBLISHED if (i + j) % 3 == 0 else kit.LINE, 5)
+        for i in range(3)
+        for j in range(3)
+    )
+    return css, b + '<g class="reveal">' + box(58, 58, 28, 28, kit.RESTORED, 5) + point(72, 67, 4, kit.PANEL) + path(
+        "M65 79q7 -12 14 0", kit.PANEL, 4
+    ) + "</g>"
+
+
+def shared():
+    css, b = "", ""
+    for i, offset in enumerate([20, -11, 32]):
+        y = 31 + 36 * i
+        css += loop(
+            f"s{i}",
+            f"0%,12%{{transform:translateX({offset}px)}}42%,85%{{transform:none}}100%{{transform:translateX({offset}px)}}",
+            "7s ease-in-out",
+        )
+        b += box(20, y, 104, 13, kit.LINE, 5) + f'<g class="s{i}">' + point(61, y + 6.5, 10, kit.PINK) + "</g>"
+    return css, b + path("M61 15V129", kit.PINK, 2, 'stroke-dasharray="3 5"')
+
+
+def local():
+    css = ""
+    b = path("M15 72H129", kit.LINE, 2, 'stroke-dasharray="5 6"')
+    for j in range(2):
+        for i in range(2):
+            b += box(19 + 58 * j, 19 + 58 * i, 49, 49, kit.PANEL, 8)
+        b += point(43 + j * 58, 44, 12, kit.LINE) + point(43 + j * 58, 101, 12, kit.LINE)
+    css += loop("shift", "0%,12%,100%{transform:translateX(0)}38%,80%{transform:translateX(58px)}", "7s ease-in-out")
+    css += loop("back", "0%,12%,100%{transform:translateX(0)}38%,80%{transform:translateX(-58px)}", "7s ease-in-out")
+    return css, b + point(43, 44, 12, kit.RESTORED, 'class="shift"') + point(
+        43, 101, 12, kit.PUBLISHED, 'class="shift"'
+    ) + point(101, 44, 12, kit.PUBLISHED, 'class="back"') + point(101, 101, 12, kit.RESTORED, 'class="back"')
+
+
+def balance():
+    css, b = "", ""
+    for i, v in enumerate([30, 76, 45, 68]):
+        y = 25 + 26 * i
+        css += loop(
+            f"b{i}",
+            f"0%,12%,100%{{transform:scaleX({[2, 0.5, 1.53, 0.76][i]})}}46%,85%{{transform:none}}",
+            "7s ease-in-out",
+            "transform-origin:21px 0;",
+        )
+        b += box(21, y, 102, 17, kit.RESTORED, 4) + box(21, y, v, 17, kit.PUBLISHED, 4, f'class="b{i}"')
+    return css, b
+
+
 CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
     "ages": (ages, "Single ages", "Published age classes split into the ages 0 to 100"),
     "sexes": (sexes, "Men and women", "Male share of each age in the municipality"),
@@ -122,6 +181,10 @@ CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
     "owners": (owners, "Owners and renters", "Households divided with the owner-occupancy rate"),
     "vacancy": (vacancy, "Vacant dwellings", "Vacancy rates compared with the households"),
     "noise": (noise, "Census noise", "Ages and households corrected by regression"),
+    "missing": (small, "Small cells", "Residents help estimate missing counts"),
+    "linked": (shared, "Shared groups", "The same singles in three tables"),
+    "local": (local, "Household mix", "Fixed population and household totals"),
+    "totals": (balance, "Category totals", "Balance categories within each cell"),
     "checks": (checks, "Checks", "Sums, shares and gaps of the finished tables"),
 }
 # width, height, margin, icon, title size, text size, lines of the sentence; a card is shown at half its size
