@@ -201,6 +201,15 @@ def _balance_adults(ars, members, seniors, occupancy, adults):
         # Occupancy is constant within a municipality. Try the most efficient
         # exchanges first, keeping senior membership fixed for every size.
         rates = 1 / occupancy[rows[0]]
+
+        def exchange(i, j, need, spare):
+            demand, supply = need.sum(), spare.sum()
+            if min(demand, supply) > 0:
+                move = need * min(1., supply / demand) - spare * min(1., demand / supply)
+                young[:, i] -= move
+                young[:, j] += move
+                free[:] += move * (rates[i] - rates[j])
+
         for small in range(5):
             for large in range(5, small, -1):
                 if free.min() >= -1e-8:
@@ -208,13 +217,20 @@ def _balance_adults(ars, members, seniors, occupancy, adults):
                 saving = rates[small] - rates[large]
                 need = np.minimum(young[:, small], np.maximum(-free, 0) / saving)
                 spare = np.minimum(young[:, large], np.maximum(free, 0) / saving)
-                demand, supply = need.sum(), spare.sum()
-                if min(demand, supply) <= 0:
-                    continue
-                move = need * min(1., supply / demand) - spare * min(1., demand / supply)
-                young[:, small] -= move
-                young[:, large] += move
-                free += move * saving
+                exchange(small, large, need, spare)
+                # A balanced cell can have the needed large class and a still
+                # smaller class. Free just enough room there for a second swap.
+                for other in range(small):
+                    need = np.minimum(young[:, small], np.maximum(-free, 0) / saving)
+                    if need.sum() < 1e-8:
+                        break
+                    price = rates[other] - rates[small]
+                    bridge = np.where(np.abs(free) < 1e-10,
+                                      np.minimum(young[:, other], young[:, large] * saving / price), 0)
+                    if bridge.sum() > 0:
+                        bridge *= min(1., need.sum() * saving / price / bridge.sum())
+                        exchange(other, small, bridge, np.minimum(young[:, small], free.clip(min=0) / price))
+                        exchange(small, large, need, np.minimum(young[:, large], free.clip(min=0) / saving))
         members[rows] = young + seniors[rows]
 
 

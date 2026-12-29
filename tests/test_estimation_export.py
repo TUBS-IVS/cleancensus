@@ -69,6 +69,20 @@ def test_adult_exchange_reports_impossible_cells_without_moving_people():
     check_private(fitted)
 
 
+def test_balanced_middle_cell_can_pass_on_an_adult_exchange():
+    from cleancensus.estimation.households import _balance_adults
+
+    members = np.array([[0., 2., 0., 0., 0., 0.],
+                        [1., 0., 3., 0., 0., 0.],
+                        [0., 2., 0., 0., 0., 0.]])
+    occupancy = np.tile(np.arange(1., 7.), (3, 1))
+    adults = np.array([5 / 6, 2., 2.])
+    _balance_adults(pd.Series(["A"] * 3), members, np.zeros_like(members), occupancy, adults)
+    np.testing.assert_allclose(members.sum(axis=0), [1., 4., 3., 0., 0., 0.])
+    np.testing.assert_allclose(members.sum(axis=1), [2., 4., 2.])
+    assert ((members / occupancy).sum(axis=1) <= adults + 1e-8).all()
+
+
 def test_household_identity():
     frame, pop, rates = sample()
     result = fit_private(frame, pop, rates)
