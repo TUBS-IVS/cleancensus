@@ -242,3 +242,26 @@ draws on spare capacity within the same municipality and 1 km square, then elsew
 that municipality. This is a feasibility assumption. The allocation does not establish
 which buildings are occupied. Any remaining `uncovered_households` above the numerical
 tolerance block release.
+
+### Conservative regional run
+
+For the regional cohort model, pass `--conservative` to use the audited files under
+`results/update-<year>/territory-conservative/` instead of `territory/`. This option
+keeps existing municipality assignments and distinguishes a cell's mapped centre from
+the estimated residential location. The directory needs the normal dated evidence,
+including the checked local supplements, and a checksum for `residential.csv` in
+`sources.json`. Use a separate output directory.
+
+The CSV columns are `cell_id,center_ars,target_ars,kind,source`. Use one row per
+decision with the full grid ID, two 12-digit keys and a non-empty source reference.
+Only cells in an unincorporated area without a population control can receive a new
+model key. Use `dated` for dated residential evidence, `later` for later parcel data,
+`building` for indirect building evidence, `mixed` for split use or `outside` for a
+documented destination beyond the region. Use `profile` with identical keys only
+for an occupied cell with residential evidence but no private household profile.
+
+The estimator records the decisions and profile assumptions separately. The profile
+fallback uses other cells in the same municipality and kilometre square, then the
+municipality. Residents recorded entirely outside households keep that status.
+Missing support stays unresolved. Modelled assignments and inferred profiles keep
+the export in draft, even when all annual totals match.
