@@ -223,6 +223,9 @@ def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
         assert info["inputs_sha256"][key] == sha256(study / "results" / key)
     balance = pd.read_csv(out / "balance.csv")
     assert balance.dwellings.to_numpy() == pytest.approx(balance.dwellings_2025.to_numpy())
+    # All 400 residents in this fixture live alone, with 21 dwellings per municipality.
+    assert balance.uncovered_households.sum() == pytest.approx(400 - 8 * 21)
+    assert "uncovered_households" in info["release_blockers"]
     for level in ("100m", "1km"):
         grid = pd.read_parquet(out / f"cells_{level}.parquet")
         assert grid.dwellings.sum() == pytest.approx(balance.dwellings_2025.sum())
@@ -243,6 +246,8 @@ def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
     assert set(excluded[CELL]) == {"l", "m"}
     frame = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
     assert frame.index.is_unique and set(frame.index) == set("abcdefghijk")
+    assert frame["reference_2022_" + HH_ADJ_100].eq(10).all()
+    assert frame[DWELLINGS_BY_TYPE].eq(12).all()
     assert frame.loc["k", ARS] == CITY and frame.loc["k", POP] == pytest.approx(12.5)
     assert frame.loc["k", ["RegioStaR7", "RegioStaR2"]].tolist() == [72, 1]
     assert frame.loc["b", ["RegioStaR7", "RegioStaR2"]].tolist() == [74, 2]

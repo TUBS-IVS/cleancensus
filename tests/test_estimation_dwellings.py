@@ -60,6 +60,11 @@ def test_positive_target_requires_stock_or_confirmed_growth():
     assert frame.dwelling_prior.iloc[-1] == pytest.approx(8)
 
 
+def test_missing_municipal_stock_is_not_treated_as_zero():
+    with pytest.raises(ValueError, match="dwelling inputs"):
+        fit_dwellings(cells(), pd.Series({"a": 508.}))
+
+
 @pytest.mark.parametrize("value", [-1., float("nan"), float("inf")])
 def test_bad_census_stock_rejected(value):
     frame = cells()
