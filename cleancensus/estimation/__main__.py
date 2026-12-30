@@ -13,7 +13,8 @@ from cleancensus.harmonization import CONSISTENCY_ATOL, CONSISTENCY_RTOL
 from cleancensus.ingest_totals import parent_gitter_id
 from cleancensus.stages import read_fit
 
-from .annual import prepare_year
+from .annual import _register, prepare_year
+from .conservative import assign, profiles
 from .controls import load_controls
 from .households import (ARS, CELL, DWELLING_FIELDS, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100,
                          LIVING, MINORS, OUTSIDE, OWN_100, PARENT, POP, RENT_100, RESIDENTS,
@@ -118,7 +119,7 @@ def _reference(folder, audit, geo, rates, original, year):
     return result, members, history.reset_index()
 
 
-def _territory(data, parents, geo, controls, folder, year):
+def _territory(data, parents, geo, controls, folder, year, decisions=None, current_free=None):
     """Keep the original footprint and account for each cell before calibration."""
     target = data[ARS].isin(geo.index)
     original = data.loc[target, [CELL, ARS, POP, RESIDENTS]].copy()
@@ -138,6 +139,12 @@ def _territory(data, parents, geo, controls, folder, year):
         raise ValueError("Incomplete territorial inventory")
     if current.loc[data.loc[~target, CELL]].isin(controls.ars).any():
         raise ValueError("Territory now includes context outside the verified study footprint")
+    historical_free = geo.index[geo.area_type.eq("Gemeindefreies Gebiet")]
+    free = historical_free if current_free is None else current_free
+    outside = []
+    if decisions is not None:
+        assign(original, decisions, free, controls.ars)
+        outside = decisions.loc[decisions.kind.eq("outside"), "cell_id"]
     # RegioStaR classifies municipalities. Use the receiving municipality's
     # census code after a transfer. Unknown successor codes remain missing.
     for column in ("RegioStaR7", "RegioStaR2"):
@@ -146,14 +153,15 @@ def _territory(data, parents, geo, controls, folder, year):
             lookup = codes.set_index(ARS, verify_integrity=True)[column]
             data.loc[target, column] = original.target_ars.map(lookup)
     data.loc[target, ARS] = original.target_ars
-    free = geo.index[geo.area_type.eq("Gemeindefreies Gebiet")]
-    unassigned = original.loc[~original.target_ars.isin(controls.ars)]
+    included = ~original[CELL].isin(outside)
+    unassigned = original.loc[included & ~original.target_ars.isin(controls.ars)]
     if not unassigned.target_ars.isin(free).all():
         raise ValueError("Territorial change has no matching municipal control")
-    cells, excluded = inventory(data, parents, pd.Index(original[CELL]), controls.ars,
+    cells, excluded = inventory(data, parents, pd.Index(original.loc[included, CELL]), controls.ars,
                                 unassigned.target_ars.unique())
-    historical = original.loc[original[ARS].isin(free)].copy()
-    historical["unassigned"] = historical[CELL].isin(excluded[CELL])
+    excluded.loc[excluded[CELL].isin(outside), "reason"] = "model_outside_region"
+    historical = original.loc[original[ARS].isin(historical_free)].copy()
+    historical["unassigned"] = historical[CELL].isin(unassigned[CELL])
     historical["transferred"] = ~historical.unassigned & ~historical.unresolved
     summary = historical.groupby(ARS).agg(
         cells=(CELL, "size"), published_2022=(RESIDENTS, "sum"), residents_v9=(POP, "sum"),
@@ -280,7 +288,9 @@ def _write_run(fitted, out, year, controls, metadata, references, excluded, repo
                                            encoding="utf-8")
 
 
-def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
+def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservative=False) -> None:
+    if conservative and method != "cohort":
+        raise ValueError("--conservative requires --method cohort")
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(out)
     results = study / "results"
@@ -289,7 +299,15 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
     controls = load_controls(annual, year)
     inputs, s01 = results / "inputs", results / "S01"
     paths = [annual / name for name in ("sources.json", "municipalities.csv", "age_sex.csv")]
-    territory = root / "territory"
+    territory = root / ("territory-conservative" if conservative else "territory")
+    decisions = None
+    current_free = None
+    if conservative:
+        if not (territory / "sources.json").is_file():
+            raise ValueError("Conservative assignment requires territorial evidence")
+        paths.append(territory / "residential.csv")
+        register = root / "annual" / "raw" / str(year) / f"3112{year}_Auszug_GV.xlsx"
+        paths.append(register)
     paths += [territory / f"{y}.xlsx" for y in range(2022, year + 1)]
     paths += [territory / name for name in ("sources.json", "supplement.csv", "evidence.csv")
               if (territory / name).is_file()]
@@ -313,6 +331,19 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
     audited = False
     if territory_manifest.is_file():
         evidence = json.loads(territory_manifest.read_text(encoding="utf-8-sig"))
+        if conservative:
+            path = territory / "residential.csv"
+            if evidence.get("sha256", {}).get(path.name) != hashes[path.relative_to(results).as_posix()]:
+                raise ValueError("Residential evidence checksum missing or invalid")
+            decisions = pd.read_csv(path, dtype=str, keep_default_na=False)
+            sources = json.loads((annual / "sources.json").read_text(encoding="utf-8-sig"))
+            digest = hashes[register.relative_to(results).as_posix()]
+            if not any(register.name in url and item.get("sha256") == digest
+                       for url, item in sources["inputs"].items()):
+                raise ValueError("Annual register checksum mismatch")
+            cities, current_free = _register(register.read_bytes(), year, "de")
+            if "target_ars" not in decisions or not decisions.target_ars.isin(cities).all():
+                raise ValueError("Unknown residential destination in annual register")
         if evidence.get("date") != f"{year}-12-31":
             raise ValueError(f"Territorial evidence does not cover the end of {year}")
         audit_hashes = evidence.get("audit_sha256", {})
@@ -344,7 +375,8 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
             or not np.allclose(grouped[POP].sum().reindex(geo.index), geo.harmonized, rtol=0, atol=1e-6)
             or not grouped[RESIDENTS].sum().reindex(geo.index).eq(geo.published_population).all()):
         raise ValueError("S01 geography differs from the original grid")
-    cells, excluded, reports, original = _territory(data, parents, geo, controls, territory, year)
+    cells, excluded, reports, original = _territory(
+        data, parents, geo, controls, territory, year, decisions, current_free)
     del data, grouped
     rates = pd.read_parquet(s01 / "private_size.parquet")
     references, rates, reports["s01_2022.csv"] = _reference(annual, audit, geo, rates, original, year)
@@ -365,7 +397,12 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
     else:
         population = estimate_population(cells.rename(columns={CELL: "cell_id", ARS: "ars"}),
                                          controls, year=year, method=method)
-    fitted = fit_private(cells, population, rates)
+    prior = None
+    if conservative:
+        reports["residential.csv"] = decisions
+        ids = decisions.loc[decisions.kind.eq("profile"), "cell_id"]
+        prior, reports["profile_decisions.csv"] = profiles(cells, ids)
+    fitted = fit_private(cells, population, rates, prior_cells=prior)
     fit_dwellings(fitted, references[f"dwellings_{year}"], reports.get("capacity.csv"))
     fallback = population["flags"].eq("inhabited_fallback")
     fallback_count = population.loc[fallback, "cell_id"].nunique()
@@ -376,9 +413,15 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
     unresolved = not issues.empty
     changes = reports["territory_cells.csv"]
     status = "checked" if audited else "unverified"
+    if conservative:
+        status = "modelled" if audited else "unverified"
     references["territory_status"] = np.where(
         references.index.isin(changes.loc[changes.unresolved, "target_ars"]), "unresolved", status)
     blockers = []
+    if conservative:
+        blockers.append("modelled_geography")
+        if reports["profile_decisions.csv"].profile.eq("imputed").any():
+            blockers.append("imputed_profile")
     if not audited:
         blockers.append("unverified_territory")
     if unresolved:
@@ -442,6 +485,13 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None) -> None:
             "rounding": "Rounded diagnostics use largest remainders within represented children only.",
         },
     }
+    if conservative:
+        metadata["coverage"]["model_outside_cells"] = int(excluded.reason.eq("model_outside_region").sum())
+        metadata["assumptions"]["territory"] += " Model free-area cells using residential.csv."
+        metadata["assumptions"]["residence"] = (
+            "Retain fully non-private published cells and negligible residuals outside households. "
+            "For documented gaps, borrow a private profile within the municipality, preferring "
+            "the same kilometre square. Unsupported persons stay unresolved.")
     _write_run(fitted, out, year, controls, metadata, references, excluded, reports)
 
 
@@ -456,9 +506,11 @@ def main(argv=None):
     parser.add_argument("--alpha", type=float, choices=[0, .25, .5, 1],
                         help="Previously selected EstIP weight")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--conservative", action="store_true",
+                        help="Use documented residential decisions for a draft cohort estimate")
     args = parser.parse_args(argv)
     if args.controls_only:
-        if args.method or args.out or args.alpha is not None:
+        if args.method or args.out or args.alpha is not None or args.conservative:
             parser.error("--controls-only does not write a grid. Omit --method, --alpha and --out.")
         root = args.study / "results" / f"update-{args.year}"
         print(prepare_year(root, args.year, args.region))
@@ -471,7 +523,7 @@ def main(argv=None):
         parser.error("--alpha is required only with --method estip")
     if args.method == "estip" and args.year <= 2023:
         parser.error("EstIP comparisons require a target year after 2023")
-    run(args.study, args.year, args.method, args.out, alpha=args.alpha)
+    run(args.study, args.year, args.method, args.out, alpha=args.alpha, conservative=args.conservative)
 
 
 if __name__ == "__main__":
