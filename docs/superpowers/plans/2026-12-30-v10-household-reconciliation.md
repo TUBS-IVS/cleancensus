@@ -32,12 +32,25 @@
 | 3 Platz und Untergrenzen im Rasterschritt | Opus | xhigh | Opus high |
 | 4 Versionskette, Profile, Freigabeschritt | Opus | high | – |
 | 5 Abnahmewerkzeug | Sonnet | high | – |
-| 6 Probelauf in der Region | Leitsitzung | – | – |
-| 7 Bundesweiter Lauf und Abnahme | Leitsitzung | – | – |
+| 6 Probelauf in der Region | Opus (Leitsitzung) | high | – |
+| 7 Bundesweiter Lauf und Abnahme | Opus (Leitsitzung) | high | – |
 | 8 Doku, Abbildungstabellen, Changelog | Sonnet | high | – |
 | 9 Schlussprüfung des ganzen Branches | Fable | high | höchstens zwei Korrekturrunden |
+| 9 Push, Pull Request, Übergabe | Opus (Leitsitzung) | high | – |
+
+Die Leitsitzung läuft auf Opus mit Aufwand high. Sie führt die Aufgaben 6, 7 und 9 selbst aus und vergibt die übrigen an Agenten.
 
 Zwei Fehlversuche am selben Test: bei Sonnet eine Modellstufe höher, bei Opus eine Aufwandsstufe höher. Jeder Auftrag an einen Agenten nennt die erwartete Größe (Aufgaben 1 bis 5 und 8 je etwa 40 bis 70 Werkzeugaufrufe). Wer weit darüber liegt, meldet das im Bericht und arbeitet zu Ende.
+
+## Reihenfolge und Parallelität
+
+`1 ∥ 2 → 3 → 4 ∥ 5 → 6 → 7 → 8 → 9`
+
+- Die Leitsitzung führt vor Aufgabe 1 einmal `uv sync --locked` im Arbeitsbaum aus.
+- Die Aufgaben 1 und 2 laufen gleichzeitig, ebenso 4 und 5. Sie berühren keine gemeinsame Datei.
+- Zwei gleichzeitige Agenten arbeiten im selben Arbeitsbaum, ändern nur die Dateien ihrer Aufgabe und committen nicht. Die Leitsitzung prüft beide Ergebnisse und legt je Aufgabe einen eigenen Commit an. Der Schritt „Commit" dieser vier Aufgaben geht damit an die Leitsitzung.
+- Die eigene Prüfung der Aufgaben 1 und 3 ist abgeschlossen, bevor die davon abhängige Aufgabe beginnt.
+- Ab Aufgabe 6 läuft alles nacheinander.
 
 ## Review Focus
 
@@ -528,7 +541,7 @@ git commit -m "Add the summary and acceptance check of a household release"
 
 ### Task 6: Probelauf in der Region
 
-**Ausführung:** Leitsitzung. Keine Datei im Repository. Ergebnisse nach `.superpowers/sdd/2026-12-30-v10/region/`.
+**Model:** Opus · **Effort:** high · **Ausführung:** Leitsitzung. Keine Datei im Repository. Ergebnisse nach `.superpowers/sdd/2026-12-30-v10/region/`.
 
 - [ ] **Step 1: Alte Regel unverändert.** `solve_grid(<v8-Regionalauszug>, <Destatis-Ordner>, 6)` rechnen und mit den 21 Haushaltsspalten des v9-Regionalauszugs vergleichen. Expected: größte Abweichung unter `1e-4` in allen 43.660 Zellen. Sonst Stopp: Die alte Regel hat sich geändert.
 - [ ] **Step 2: Neue Regel.** `solve_grid(..., 6, protect=True)`, dann `write_grid(<v8-Regionalauszug>, region/v10.parquet, values, private=True)`. Expected: läuft in etwa zwei Minuten ohne Fehler durch.
@@ -539,7 +552,7 @@ git commit -m "Add the summary and acceptance check of a household release"
 
 ### Task 7: Bundesweiter Lauf und Abnahme
 
-**Ausführung:** Leitsitzung, auf dem Rechenserver (lokale Notizen). Der Server wird geteilt: vor dem Start die Auslastung ansehen und die Zahl der Prozesse über `CLEANCENSUS_MAX_WORKERS` wählen, 8 bei laufenden fremden Rechnungen, sonst 20. Lange Befehle laufen dort abgekoppelt mit Logdatei. Der Stand wird mit der festen Statusabfrage aus den lokalen Notizen geprüft, nicht mit einzelnen Abfragen von Hand.
+**Model:** Opus · **Effort:** high · **Ausführung:** Leitsitzung, auf dem Rechenserver (lokale Notizen). Der Server wird geteilt: vor dem Start die Auslastung ansehen und die Zahl der Prozesse über `CLEANCENSUS_MAX_WORKERS` wählen, 8 bei laufenden fremden Rechnungen, sonst 20. Lange Befehle laufen dort abgekoppelt mit Logdatei. Der Stand wird mit der festen Statusabfrage aus den lokalen Notizen geprüft, nicht mit einzelnen Abfragen von Hand.
 
 - [ ] **Step 1: Code übertragen.** Den Commit des Branches als Archiv in einen neuen Laufordner entpacken und die Commit-Nummer in `national/commit.txt` notieren.
 - [ ] **Step 2: Eingaben verknüpfen.** Rohdatenordner und die sechs v8-Dateien (zwei Raster, Manifest, Konsistenzbericht, Entrauschungsbericht und -modell, Konfliktdatei) als Verknüpfungen in `data/raw` und `data/outputs` des Laufordners legen. Nichts kopieren, nichts im v8-Ordner ändern.
@@ -584,7 +597,7 @@ git commit -m "Document the v10 household reconciliation and its national result
 
 ### Task 9: Schlussprüfung, Pull Request, Übergabe
 
-**Ausführung:** Leitsitzung. **Schlussprüfung:** Fable · high, höchstens zwei Korrekturrunden.
+**Model:** Opus · **Effort:** high · **Ausführung:** Leitsitzung. **Schlussprüfung:** Fable · high, höchstens zwei Korrekturrunden.
 
 - [ ] **Step 1: Schlussprüfung des Branches** gegen die Ziele, die Liste „Was nicht passieren darf" und die Abnahme des Entwurfs. Befunde gehen an den Bearbeiter der betroffenen Aufgabe zurück. Kleine Befunde werden im selben Durchgang behoben.
 - [ ] **Step 2: Push und Pull Request.** `git push -u origin claude/v10-households`, danach `gh pr create --base main`. Der Eigentümer hat Branch und Pull Request am 30.12.2026 freigegeben. Der Text nennt die zwei Korrekturen, die Abnahmewerte, den Preis (Abstand zu den veröffentlichten Größenklassen) und die vier Folgearbeiten aus dem Entwurf. Die erste Zeile folgt der Vorgabe der Merge-Prüfung.
