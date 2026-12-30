@@ -274,6 +274,16 @@ def regional_case(tmp_path):
     return annual, inputs, tmp_path / "out"
 
 
+def test_minor_bounds_use_the_same_six_plus_sizes_as_senior_solver():
+    # One six-person and one seven-person household. The latter can include six minors.
+    controls = pd.DataFrame([dict(hh_6plus=2., size_6plus_members=13.,
+                                  hh_5=0., hh_4=0., hh_3=0., hh_2=0.,
+                                  private_estimate=13., adults=7.)])
+    lower, upper = regional.bounds(controls)
+    assert lower.iloc[0] == pytest.approx(1.)
+    assert upper.iloc[0] == pytest.approx(2.)
+
+
 def test_optional_sites_transfer_private_and_child_profiles(regional_case):
     annual, inputs, out = regional_case
     path = annual / "cells_100m.parquet"

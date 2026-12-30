@@ -241,12 +241,19 @@ def prepare_cells(annual, year):
 
 
 def bounds(controls):
-    # For 6+, use the observed continuous size mean of this control group.
-    size = controls[["hh_6plus", "hh_5", "hh_4", "hh_3", "hh_2"]].to_numpy()
-    members = controls.size_6plus_members.to_numpy()
+    # As in seniors.equations, split 6+ between consecutive integer sizes.
+    # The largest households can accommodate the most minors per household.
+    count = controls.hh_6plus.to_numpy(dtype=float)
+    members = controls.size_6plus_members.to_numpy(dtype=float)
+    mean = np.divide(members, count, out=np.zeros_like(count), where=count > 1e-10)
+    mean = np.maximum(6., mean)
+    small = np.floor(mean)
+    large_count = count * (mean - small)
+    fixed = controls[["hh_5", "hh_4", "hh_3", "hh_2"]].to_numpy(dtype=float)
+    size = np.column_stack([large_count, count - large_count, fixed])
     children = (controls.private_estimate - controls.adults).clip(lower=0.0).to_numpy()
-    capacity = size * np.array([5.0, 4.0, 3.0, 2.0, 1.0])
-    capacity[:, 0] = np.maximum(members - size[:, 0], 0.0)
+    capacity = np.column_stack([large_count * small, (count - large_count) * (small - 1),
+                                fixed * [4., 3., 2., 1.]])
     if np.max(children - capacity.sum(1)) >= 1.0e-7:
         raise ValueError("Insufficient household capacity for minors")
     prior = np.cumsum(capacity, axis=1) - capacity
