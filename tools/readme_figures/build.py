@@ -30,7 +30,7 @@ def figures() -> dict[str, Figure]:
     region, small, classes = load("diagonal.csv"), load("ipf.json"), load("small_cells.json")
     cell, germany = load("regression.json"), load("mean_age.json")
     release = load("releases.json")
-    with (TABLES.parents[2] / "docs/results/v9/residuals.csv").open(encoding="utf-8", newline="") as stream:
+    with (TABLES.parents[2] / "docs/results/v10/residuals.csv").open(encoding="utf-8", newline="") as stream:
         fuel = next(r for r in csv.DictReader(stream) if r["profile"] == "national" and r["topic"] == "Energietraeger")
     return {
         "hero": lambda width: hero(squares, width),

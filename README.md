@@ -561,15 +561,16 @@ require 15 people. The other classes are unknown. Counting the 6+ class at six g
 
 For a like-for-like comparison, we use the same **2,533,099 cells** with positive published counts of residents and households.
 We count the minimum number of residents required by the six household size classes, counting six for the open class of six or more.
-We compare the published classes with the published population, then the fitted classes with the fitted population.
+We compare the published classes with the published population. The fitted classes are compared with the fitted residents
+in private households, since residents of homes belong to no household.
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.08% after harmonization."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.31% after harmonization."></picture>
 
 The published breakdown can omit households, so the blue bars show only conflicts visible in the published data.
 Cells short by more than five people also count towards the threshold of more than one person. The percentages describe contradictions between tables.
 They do not measure how many residents were missed or how accurately individual households were located.
 
-Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **33,396 cells**.
+Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **39,321 cells**.
 
 The optional [household audit](tools/check_household_feasibility.py) compares published counts,
 harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
@@ -582,7 +583,7 @@ It writes two separate Parquet reports and leaves all targets unchanged. Run
 
 ### Comparison with local registers
 
-In Braunschweig, the estimated share of one-person households differs from the local register by **3.88 percentage points** on average across 74 areas.
+In Braunschweig, the estimated share of one-person households differs from the local register by **3.89 percentage points** on average across 74 areas.
 In Wolfsburg the corresponding figure is **2.48 percentage points** across 41 areas.
 Both figures are mean absolute errors weighted by household counts.
 The registers refer to 31 December and 31 March 2022 respectively. Their dates and definitions differ from the census.

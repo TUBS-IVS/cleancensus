@@ -217,7 +217,7 @@ def test_the_national_diagram_covers_the_configured_topics():
     assert len(independent_specs(cfg)) == 7
     assert len(households._TOPICS) == 4 and households._COUNT == 21
     readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
-    assert not re.search(r"\bv[6789]\b|_v[6789]|previous version|this version", readme, re.I)
+    assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", readme, re.I)
     for name in ("pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer"):
         for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
             file = FIGURES / f"{name}{suffix}.svg"

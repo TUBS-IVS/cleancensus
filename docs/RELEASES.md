@@ -25,28 +25,45 @@ See [Figures 9 and 10](../README.md#corrected-values) for a breakdown by cell si
 ## Household estimates
 
 The [household adjustment](METHOD.md#household-reconciliation) measures the minimum number of residents required by the
-six household size classes. The open class counts as six. A shortfall arises when this minimum exceeds a cell’s population.
-A surplus elsewhere cannot cancel it. The measure detects contradictions between tables, not missing people.
+six household size classes. The open class counts as six. A shortfall arises when this minimum exceeds the residents of a
+cell in private households. A surplus elsewhere cannot cancel it. The measure detects contradictions between tables, not
+missing people.
+
+Residents of homes belong to no household. The adjustment therefore subtracts the estimated
+[residents outside private households](METHOD.md#residents-outside-private-households) from the residents of each cell.
+These are 1,436,613 residents in 34,545 cells. The estimate is derived from the published mean household size, so that
+a good fit of this mean in these cells is partly circular and no independent check.
+
+No published household count that was at least half a household before the reconciliation lies below one half after it.
+This applies to all four household tables. Counts that were already lower can stay there. Of the 5,537,627 published size
+counts, 18,860 were below one half before the reconciliation and 15,508 are afterwards. Of the 15,173,707 published counts
+in the other three tables, the numbers are 52,413 and 47,535.
+
+The reconciliation moves the estimates further from the published size classes. Summed over all published size counts,
+the absolute difference between estimate and published number grows from 5,558,254 to 6,335,293, i.e. by 14.0 %. This is
+the price of the adjustment.
 
 The [paired comparison](../README.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
-published totals for both households and residents. Each side uses its own population and size counts. The published side
-can miss conflicts where the breakdown is incomplete. Both thresholds are strict and the second group is a subset of the first.
+published totals for both households and residents. The published side compares the published size counts with the
+published population, since the census publishes no number of residents outside private households per cell. The
+harmonized side compares the fitted counts with the fitted residents in private households. The published side can miss
+conflicts where the breakdown is incomplete. Both thresholds are strict and the second group is a subset of the first.
 
 | Cells with a shortfall | Published | Harmonized |
 |---|---:|---:|
-| Above one person | 871,793 (34.42%) | 291,681 (11.51%) |
-| Above five people | 502,543 (19.84%) | 27,317 (1.08%) |
+| Above one person | 871,793 (34.42%) | 342,679 (13.53%) |
+| Above five people | 502,543 (19.84%) | 33,151 (1.31%) |
 
-Across the **entire grid**, 335,695 cells have a fitted shortfall above one and 33,396 above five. Summing all positive
-shortfalls, including fractions below one, gives 1,086,515 person equivalents after rounding.
+Across the **entire grid**, 386,926 cells have a fitted shortfall above one and 39,321 above five. Summing all positive
+shortfalls, including fractions below one, gives 1,251,934 person equivalents after rounding.
 
 The optimization covered 229,547 intersections of municipalities and 1 km squares and used 397,129 eligible published
 size counts. It left the 258 cells without a municipality key unchanged. The largest drift in a household class total
-within an intersection was below `3.3e-9`. The 1 km totals stayed fixed.
+within an intersection was below `2.8e-9`. The 1 km totals stayed fixed.
 
 For each area the optimizer requires at least 90% of the attainable reduction. It can change the mix of households
-substantially. Half the sum of absolute changes in the six size classes was 4.74% of their total. Within the open class
-of six or more, it was 31.47%. These changes describe a fitting step, not observed moves. Results for large households
+substantially. Half the sum of absolute changes in the six size classes was 4.66% of their total. Within the open class
+of six or more, it was 28.84%. These changes describe a fitting step, not observed moves. Results for large households
 deserve particular caution. Several distributions can achieve the same objective.
 
 ### Evidence from cities and rural areas
@@ -57,8 +74,8 @@ household share in percentage points, using area overlap.
 
 | Register and date in 2022 | Areas | Mean absolute error, percentage points |
 |---|---:|---:|
-| Braunschweig, 31 December | 74 | 3.885 |
-| Wolfsburg, 31 March | 41 | 2.478 |
+| Braunschweig, 31 December | 74 | 3.895 |
+| Wolfsburg, 31 March | 41 | 2.480 |
 
 Register dates and definitions differ from the census. The area comparisons cannot establish true household locations.
 Independent evidence at the level of rural cells is lacking. The national fit does not assign households to buildings.
@@ -82,7 +99,7 @@ category meets this tolerance after the last adjustment.
 
 One cell or square can appear in several rows. The final adjustment affected 14,633 distinct cells in 1,009 squares.
 It left population and household counts unchanged. The largest remaining absolute category discrepancy was 0.000244,
-within the relative tolerance for that category. In the [per-topic results](results/v9/residuals.csv), `before` and
+within the relative tolerance for that category. In the [per-topic results](results/v10/residuals.csv), `before` and
 `after` refer to the final balancing step on the fitted values. The published census is the baseline only in the
 two comparisons above.
 
@@ -128,14 +145,21 @@ its nested totals.
 
 ## Identifying the release
 
-The national run took place on 28 December 2026. The SHA-256 digests
+The national run took place on 30 December 2026. The SHA-256 digests
 identify the two validated Parquet files. Rewriting the same data with a different library version
 can change the digest.
 
 | Grid | Bytes | SHA-256 |
 |---|---:|---|
-| 100 m | 10,942,235,619 | `cf5a11cb41b12b1da974ad3b31c665ec6eb10d7c4a941c45002bea9b5f62cbe0` |
+| 100 m | 10,940,329,803 | `5ede0f3a80d434f4b4913b6941bc31fd73e66c57350e9aa64a4653574ead6536` |
 | 1 km | 418,407,990 | `7797abef6a2e4f8e6c0d3c0264240b340ed413955ac88d0c9db2a1ddc10aff05` |
+
+This release replaces the one of 28 December 2026 for two reasons. First, that release counted residents of homes as room
+for households. This raised the households of six or more persons in cells with homes from 19,881 before the
+reconciliation to 38,730, compared with 10,174 now. Second, its optimization emptied published size classes, so that
+194,065 of them lay below one half ([current counts](#household-estimates)). Its 100 m file has 10,942,235,619 bytes and
+the SHA-256 digest `cf5a11cb41b12b1da974ad3b31c665ec6eb10d7c4a941c45002bea9b5f62cbe0`, and its 1 km file is the one above.
+It can still be computed with [`config_v81.toml`](../config_v81.toml) and then [`config_v9.toml`](../config_v9.toml).
 
 ## Annual estimates
 
@@ -157,8 +181,8 @@ projections, individual household records or building assignments.
 
 ### Regional update for 31 December 2025
 
-We repeated the two regional estimates with the production grids identified above. Both use the
-same 113 municipal populations by age group and sex. The cohort calculation ages the census
+We repeated the two regional estimates with the production grids of the superseded release of 28 December 2026.
+Both use the same 113 municipal populations by age group and sex. The cohort calculation ages the census
 population before matching those totals. The fixed calculation retains the local shares within
 each municipal age and sex group. Neither introduces new housing locations.
 
@@ -205,7 +229,7 @@ uv run python -m cleancensus.estimation --study ../study-v9 --year 2025 --region
 The study root contains the following files under `results/`.
 
 * `inputs/v9_100m_complete.parquet` and `inputs/v9_1km_complete.parquet` are regional extracts
-  from the two production files. Preserve the Parquet fit metadata and include all children of
+  from the two production files of that release. Preserve the Parquet fit metadata and include all children of
   intersected kilometre squares. When present, `inputs/extract.json` records the national filenames,
   local filenames and local SHA-256 digests under `100m` and `1km`.
 * `S01/` contains the census-based municipal inventory (`geography.csv`), population definitions

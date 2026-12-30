@@ -489,17 +489,27 @@ The national AB90 pass starts with the fitted and denoised grids. It treats each
 and a 1 km square separately. No household weight crosses either boundary. A cell without a municipality
 key keeps its original values. The grid uses municipal boundaries as of 1 January 2022.
 
-For cell $i$, let $h_{ik}$ be its household count in size class $k$ and $p_i$ its population.
-The shortfall is $d_i = \max(0, \sum_{k=1}^6 k h_{ik} - p_i)$. Six is the lower bound of the open class.
+For cell $i$, let $h_{ik}$ be its household count in size class $k$ and $p_i$ the number of its residents in private
+households. This is `POP_TOTAL_100m_adj` minus the estimated
+[residents outside private households](#residents-outside-private-households), at least zero. A missing estimate counts
+as zero. The shortfall is $d_i = \max(0, \sum_{k=1}^6 k h_{ik} - p_i)$. Six is the lower bound of the open class.
 An excess of residents in another cell cannot cancel a positive shortfall. In particular,
 the measure does not determine the size of the largest households.
 
 The [solver](../cleancensus/ab90.py) keeps population and household totals fixed per cell. It preserves
 the four household tables' shared groups, their class sums within the intersection and the existing
-limits on conflicts with the numbers of residents, seniors and younger people.
+limits on conflicts with the numbers of residents in private households, seniors and younger people. The two age limits
+still count all residents of a cell, including those outside private households.
+
+No entry may fall below a lower bound. Where the 100 m table of the census publishes a number above zero for one of the
+21 entries, the bound is the smaller of the initial value and one household. A dash, an empty field, a zero and a missing
+row give no bound. The reason lies in the protection of the data: a true zero is never altered, so that a published
+number above zero stands for at least one existing case. Without this bound, the optimization tends to move a whole class
+away from a cell instead of changing several classes a little.
 
 1. **B.** Minimize the sum of shortfalls. If the starting sum is $B_0$ and the attainable minimum is
-   $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$.
+   $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$. $B_*$ is the minimum under all the
+   limits above, including the lower bounds.
 2. **A.** Keep the total absolute distance to eligible published size counts at or below its initial value
    when feasible. Otherwise take only the extra distance needed to meet the preceding constraint.
 3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries

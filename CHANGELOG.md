@@ -11,10 +11,25 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
-## [v9] — National category reconciliation, 2026-12-28
+## [v10] — National category reconciliation on v8.2, 2026-12-30
 
-The national [production profile](config_denoise.toml) now creates `v9_ab90_midctrl_dn` from the complete
-v8.1 release. It preserves the 1 km grid and all AB90 household estimates. At 100 m, independent category
+The national [production profile](config_denoise.toml) now creates `v10_midctrl_dn` from the complete v8.2
+release with the same category correction as v9. The 1 km grid is the same file as before.
+[Results, digests and the reasons for the replacement](docs/RELEASES.md)
+
+## [v8.2] — National household reconciliation, 2026-12-30
+
+`config_v82.toml` builds `v8.2_midctrl_dn` from the v8 release with
+[AB90](docs/CONFIG.md#national-household-adjustment) and two new rules. Residents outside private households are no
+room for households, and a household count that the census publishes above zero is no longer emptied. As in v8.1,
+only the 21 household categories at 100 m can change. `tools/household_release.py` measures a household release
+against its reference and checks the acceptance conditions. `config_v81.toml` and `config_v9.toml` keep the former
+rules, so that the superseded releases can still be computed.
+
+## [v9] — National category reconciliation, 2026-12-28, superseded by v10
+
+[`config_v9.toml`](config_v9.toml), the national production profile of this release, creates `v9_ab90_midctrl_dn`
+from the complete v8.1 release. It preserves the 1 km grid and all AB90 household estimates. At 100 m, independent category
 tables are checked against each 1 km square. Any excess is reassigned within each cell. The same correction
 is available after the final rake in fresh fits of all 16 independent tables, including the nine optional ones.
 Six linked tables stay outside this step. [Results and migration](docs/RELEASES.md)
@@ -23,7 +38,7 @@ The separate household feasibility audit now distinguishes released zeros from m
 tracks partial bounds and distinguishes the selected cells of a square from the coverage of the source.
 It writes separate reports and leaves all estimates unchanged.
 
-## [v8.1] — National household reconciliation, 2026-12-28
+## [v8.1] — National household reconciliation, 2026-12-28, superseded by v8.2
 
 `config_v81.toml` builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-household-adjustment).
 Keep the completed `v8_midctrl_dn` files, reports and manifest. On a fresh installation first build that reference
