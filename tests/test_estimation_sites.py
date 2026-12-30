@@ -66,6 +66,17 @@ def test_transfer_respects_existing_capacity_and_never_uses_another_district():
     assert moves[0][2] == pytest.approx(.25)
 
 
+def test_stock_calibration_already_used_the_annual_headroom():
+    cells, evidence = example()
+    initial = cells[[h.POP, h.HH_ADJ_100, "dwellings"]].copy()
+    initial.loc[1, "dwellings"] = 40.
+    # 42 dwellings already exhaust the 5% budget, even with ample site capacity.
+    cells["dwelling_site_limit"] = 50.
+    assert regional.sites.transfers(cells, evidence, pd.Series(list("xxzx")),
+                                    pd.Series(False, index=cells.index), initial,
+                                    2025, "a" * 64) == []
+
+
 def test_prior_identity_and_all_contributing_uses_must_agree():
     objects = pd.DataFrame({
         "cell_id": list("aabcd"), "oid": [1, 2, 3, 4, 5], "anchor": True,
@@ -99,7 +110,7 @@ def test_split_districts_and_distinct_stock_districts_cannot_exchange():
 def test_remaining_capacity_follows_each_source_profile():
     cells, evidence = example()
     cells.loc[2, [h.POP, h.HH_ADJ_100, "dwellings", "has_reference_2022"]] = [3., 3., 3., False]
-    cells.loc[0, h.HH_ADJ_100] = 1.
+    cells.loc[0, [h.HH_ADJ_100, "dwellings"]] = 1.
     evidence.loc[2, evidence.columns[4:]] = evidence.loc[0, evidence.columns[4:]]
     evidence.loc[[0, 2], "inherited_across"] = 5.
     moves = regional.sites.transfers(cells, evidence, pd.Series(list("xxxx")),

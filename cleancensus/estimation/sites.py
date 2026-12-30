@@ -78,11 +78,11 @@ def transfers(cells, evidence, district, pooled, baseline, year, grid_sha256):
               & e.inherited_across.gt(0) & e.weight_after.gt(0))
     receiver = eligible & cells.has_reference_2022 & e.local_housing_m2.gt(0)
     # Use the remaining room after district calibration, not another five percent.
-    cols = [h.POP, h.HH_ADJ_100]
+    cols = [h.POP, h.HH_ADJ_100, "dwellings"]
     room = ((1 + cal.CAP) * baseline[cols] - cells[cols]).clip(lower=0.)
     if "dwelling_site_limit" in cells:
-        room["dwellings"] = (cells.dwelling_site_limit.fillna(np.inf)
-                             - cells.dwellings).clip(lower=0.)
+        site_room = (cells.dwelling_site_limit.fillna(np.inf) - cells.dwellings).clip(lower=0.)
+        room["dwellings"] = np.minimum(room.dwellings, site_room)
     moves = []
     for i in cells.loc[source].sort_values(h.CELL).index:
         row = cells.loc[i]

@@ -391,7 +391,7 @@ def run(annual, inputs, output):
     evidence = inputs / "site_evidence.parquet"
     use_sites = evidence.exists()
     if use_sites:
-        initial = cells[[h.POP, h.HH_ADJ_100]].copy()
+        initial = cells[[h.POP, h.HH_ADJ_100, "dwellings"]].copy()
         metadata["inputs_sha256"][evidence.name] = h.sha256(evidence)
     fit(cells, prior, ages, weights, zones)
     print("Calibrated", len(cells), "cells", flush=True)
