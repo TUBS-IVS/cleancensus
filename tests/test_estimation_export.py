@@ -118,6 +118,60 @@ def test_minor_families_require_children_in_private_households():
         check_private(result)
 
 
+def test_minor_families_move_only_to_eligible_cells_and_balance_the_rest(tmp_path):
+    frame, pop, rates = sample()
+    frame[OUTSIDE] = 0.
+    frame[SIZE[1]], frame[SIZE[2]] = 0., 4.
+    frame[MINORS] = 0.
+    frame[MINORS[0]] = [4., 0.]
+    pop.loc[pop.sex.eq("male") & pop.age.eq(17), "residents"] = [1., 2.]
+    pop.loc[pop.sex.eq("male") & pop.age.eq(25), "residents"] = [11., 10.]
+    rates["persons"] = rates.size_code.eq("PERSON03").astype(int)
+    rates = pd.concat([rates, rates.iloc[:6].assign(lower_age=15)], ignore_index=True)
+    result = fit_private(frame, pop, rates)
+    np.testing.assert_allclose(result[MINORS[0]], [1., 2.])
+    assert result[MINORS[1:]].sum().sum() == 0
+    export_year(result, tmp_path, 2025)
+    row = pd.read_csv(tmp_path / "balance.csv").iloc[0]
+    assert row.minor_families_prior == pytest.approx(4.)
+    assert row.minor_families_capped == pytest.approx(3.)
+    assert row.minor_families_redistributed == pytest.approx(2.)
+    assert row.minor_families_unallocated == pytest.approx(1.)
+    assert row.minor_families == pytest.approx(3.)
+    # There are no single parents, even though the number of children fits.
+    result.loc[0, [MINORS[0], MINORS[3]]] = [0., 1.]
+    with pytest.raises(ValueError, match="minor"):
+        check_private(result)
+
+
+def test_minor_families_require_the_matching_parent_type_and_adults():
+    frame, pop, rates = sample()
+    frame[OUTSIDE] = 0.
+    frame[SIZE[1]], frame[SIZE[2]] = 0., 4.
+    frame[MINORS] = 0.
+    frame[MINORS[0]] = 4.
+    frame.loc[1, LIVING[1:3]] = [0., 4.]
+    pop.loc[pop.sex.eq("male") & pop.age.eq(17), "residents"] = [10., 4.]
+    pop.loc[pop.sex.eq("male") & pop.age.eq(25), "residents"] = [2., 8.]
+    rates["persons"] = rates.size_code.eq("PERSON03").astype(int)
+    rates = pd.concat([rates, rates.iloc[:6].assign(lower_age=15)], ignore_index=True)
+    result = fit_private(frame, pop, rates)
+    np.testing.assert_allclose(result[MINORS].sum(axis=1), [1., 0.])
+
+
+def test_comparison_replays_private_shares_and_balances_after_csv_roundtrip(tmp_path):
+    frame, pop, rates = sample()
+    frame = frame.join(pd.DataFrame(0., index=frame.index, columns=AGES))
+    frame["M_AGE_25"] = 12.
+    frame[HH_ADJ_100] = np.array([4.123456, 4.234567], dtype=np.float32)
+    export_year(fit_private(frame, pop, rates), tmp_path, 2025)
+    row = pd.read_csv(tmp_path / "balance.csv").iloc[0]
+    assert row.households_v9 == pytest.approx(frame[HH_ADJ_100].astype(float).sum(), abs=1e-10)
+    assert row.households_model_2022 == pytest.approx(22 * 2 / 3)
+    assert row.households_v9 + row.household_method_effect + row.household_change == pytest.approx(
+        row.households, abs=1e-10)
+
+
 def test_parent_totals(tmp_path):
     result = fit_private(*sample())
     out = tmp_path / "estimate"
@@ -167,6 +221,19 @@ def test_size_rates_align_age_and_sex():
     result = fit_private(frame, pop, pd.concat([rates, other, senior]))
     np.testing.assert_allclose(result[SIZE].to_numpy(), [[0, 0, 1, 0, 0, 1]] * 2)
     np.testing.assert_allclose(result[SENIOR].sum(axis=1), 2)
+
+
+def test_nearly_unchanged_population_keeps_household_estimates_continuous():
+    frame, pop, rates = sample()
+    frame[OUTSIDE] = 0.
+    frame[SIZE[0]], frame[SIZE[1]] = [12., 0.], [0., 6.]
+    frame[HH_ADJ_100] = [12., 6.]
+    rates.loc[rates.sex.eq("male"), "persons"] = [1, 1, 0, 0, 0, 0]
+    pop.loc[pop.residents.gt(0), "residents"] = 12.
+    baseline = fit_private(frame, pop, rates)
+    pop.loc[pop.cell_id.eq("a") & pop.residents.gt(0), "residents"] += 1e-7
+    result = fit_private(frame, pop, rates)
+    np.testing.assert_allclose(result[SIZE], baseline[SIZE], atol=1e-6, rtol=0)
 
 
 def test_same_age_neighbourhoods_keep_local_sizes():

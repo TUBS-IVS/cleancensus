@@ -4,10 +4,11 @@ Only status counts move. Try each 1 km / municipality intersection first.
 """
 
 from functools import lru_cache
+import warnings
 
 import numpy as np
 from scipy import sparse
-from scipy.optimize import linprog
+from scipy.optimize import OptimizeWarning, linprog
 
 from . import households as h
 
@@ -52,19 +53,30 @@ def equations(row):
     return a, c, goal
 
 
+def _minimize(cost, matrix, goal):
+    # HiGHS shares a scheduler within a process. Match the census household solver.
+    options = {
+        "threads": 1,
+        "primal_feasibility_tolerance": 1.0e-8,
+        "dual_feasibility_tolerance": 1.0e-8,
+    }
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            category=OptimizeWarning,
+            message="Unrecognized options detected: .*threads.*",
+        )
+        result = linprog(cost, A_eq=matrix, b_eq=goal, options=options)
+    if result.status == 4 and "HiGHS Status 0: Not Set" in result.message:
+        # A previous caller may already have initialized the default scheduler.
+        del options["threads"]
+        return linprog(cost, A_eq=matrix, b_eq=goal, options=options)
+    return result
+
+
 def solve(row):
     a, c, goal = equations(row)
-    r = linprog(
-        c,
-        A_eq=a,
-        b_eq=goal,
-        bounds=(0, None),
-        method="highs",
-        options={
-            "primal_feasibility_tolerance": 1.0e-8,
-            "dual_feasibility_tolerance": 1.0e-8,
-        },
-    )
+    r = _minimize(c, a, goal)
     if not r.success:
         raise ValueError(f"Incompatible ages and household sizes: {r.message}")
     error = np.abs(a @ r.x - goal).max()
@@ -83,17 +95,7 @@ def fit(data):
     # The third class follows from the fixed household totals and the other two.
     a = sparse.vstack([whole, agg.tocsr()[:2]], format="csr")
     goal = np.concatenate([*right, target[:2]])
-    result = linprog(
-        np.concatenate(obj),
-        A_eq=a,
-        b_eq=goal,
-        bounds=(0, None),
-        method="highs",
-        options={
-            "primal_feasibility_tolerance": 1.0e-8,
-            "dual_feasibility_tolerance": 1.0e-8,
-        },
-    )
+    result = _minimize(np.concatenate(obj), a, goal)
     if result.status == 2:
         return None
     if not result.success or np.abs(a @ result.x - goal).max() >= 1.0e-6:

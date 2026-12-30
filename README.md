@@ -697,7 +697,8 @@ for the SSH name of the server used. Survey records, intermediate files and loca
 
 The main run describes the census date, 15 May 2022. The optional [Estimation module](docs/regional-estimates.md)
 takes that grid forward to 31 December of a later year. It writes a separate set of files. The example below
-covers Greater Braunschweig in 2025.
+covers a Greater Braunschweig study for 2025. It used additional local processing and data.
+The repository alone cannot rebuild the illustrated run. Its household inputs are under review.
 
 <p align="center">
   <picture>
@@ -707,8 +708,10 @@ covers Greater Braunschweig in 2025.
 </p>
 <p align="center"><b>Figure 14.</b> One square kilometre in Braunschweig. Blue shows the harmonized census and orange the year-end estimate.</p>
 
-The estimator follows residents as they age, accounts for changes in municipal boundaries and uses buildings
-and dwelling stocks to locate growth. The official population by age and sex fixes the municipal totals.
+The annual model moves age groups forward without a life table. Municipal age and sex counts constrain
+the totals, but mortality within the open oldest group is missing. Finer local age controls correct this
+in the regional step. The study also accounts for boundary changes and uses buildings and dwelling stocks
+to locate growth.
 Where district counts for the previous December exist, a final adjustment moves residents and households
 together. It changes the private population of an eligible cell by at most 5%. This limit applies to the last
 step alone. New sites and cells with residents outside private households retain their annual allocation.
@@ -723,8 +726,17 @@ step alone. New sites and cells with residents outside private households retain
 
 The regional estimate covers **1,133,421 residents**. The seven municipalities with local priors account for
 54.5% of them. Across 189 districts, the mean absolute difference from the December 2025 registers is
-**33.62 residents** after both distributions are scaled to the same municipal totals and **66.54** against
-the register counts as published. District totals cannot tell us whether a particular building is correct.
+**33.62 residents** at equal municipal totals. Carrying forward December 2024 district shares gives
+**29.64** on the same basis. The calibrated estimate has the smaller error in 78 of 189 districts.
+Its error against unscaled register counts is **66.54**. We used the 2025 registers to select the
+method, but kept their district counts out of the fit. District totals cannot verify individual buildings.
+
+On 96 recurring districts at later dates the same grid gives **38.08** residents of error.
+Keeping December 2025 shares gives **23.35**. A separate refit using those shares gives **28.45**.
+All three comparisons hold the 2025 municipal totals fixed.
+
+The [household sensitivity check](docs/regional-estimates.md#sensitivity-to-the-census-household-fit)
+retained more published size categories. Its district error was similar at **33.69 residents**.
 
 ### What another region needs
 
@@ -736,21 +748,23 @@ year's district tables to the same boundaries and linking those districts to the
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-coverage-phone.svg">
-    <img src="docs/assets/readme/annual-coverage.svg" width="100%" alt="All 113 municipalities received finer age data. Seven supplied previous December district counts. Wolfsburg also supplied dwelling counts. The mean absolute error across 189 districts fell from 51.64 to 33.62 residents at equal municipal totals.">
+    <img src="docs/assets/readme/annual-coverage.svg" width="100%" alt="All 113 municipalities received finer ages. Seven supplied district counts. Mean absolute errors at equal municipal totals were 51.64 for the annual grid, 33.62 after calibration and 29.64 with unchanged December 2024 shares.">
   </picture>
 </p>
-<p align="center"><b>Figure 16.</b> One dot per municipality. The seven orange dots mark places with district counts. The green ring marks Wolfsburg. Both estimates use the same municipal totals.</p>
+<p align="center"><b>Figure 16.</b> One dot per municipality. The seven orange dots mark places with district counts. The green ring marks Wolfsburg. All three comparisons use the same municipal totals.</p>
 
 The other **106 municipalities** kept the spatial distribution of the annual estimate.
-The 34.9% reduction in mean absolute error applies to the 189 districts in the seven municipalities
-with local data. See the [inputs by region and year](docs/regional-estimates.md#using-the-method-elsewhere)
+District accuracy there remains unknown. Carrying shares forward supplies district totals only.
+It does not enforce the cell, age, household and housing constraints.
+See the [inputs by region and year](docs/regional-estimates.md#using-the-method-elsewhere)
 for the data needed to repeat the estimate and check it against a separate register.
 
 ### How much work does the building model add?
 
 We tested how well building footprints, use, height and nearby development predict the number of
 residents in a cell. The models learned from published census counts outside Greater Braunschweig.
-The regional estimate uses the neural network as one input to the building weights. Official counts
+The regional study uses the neural network as one input to the building weights. It learned census-date
+population levels. A separate experiment on changes between the 2011 and 2022 censuses is outside this run. Official counts
 still determine the population of each municipality.
 
 <p align="center">

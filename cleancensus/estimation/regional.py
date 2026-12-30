@@ -82,7 +82,7 @@ def attach(cells, keys, children):
 
 
 def fit(cells, prior, ages, weights, zones):
-    fields = [*cal.AGETOTAL, *cal.HH, "dwellings", "adult_shortfall"]
+    fields = [*cal.AGETOTAL, *cal.HH, "dwellings", "adult_shortfall", "spatial_model"]
     read = [
         h.CELL,
         h.ARS,
@@ -95,6 +95,8 @@ def fit(cells, prior, ages, weights, zones):
         *fields,
     ]
     blocks = []
+    if "dwelling_site_limit" in cells:
+        read.append("dwelling_site_limit")
     for ars, z in cells[read].groupby(h.ARS, sort=False):
         g = prior.loc[prior.ars == ars].set_index("district")
         if not g.empty:
@@ -107,7 +109,8 @@ def fit(cells, prior, ages, weights, zones):
                 if min(ix) < 0:
                     raise ValueError("Unknown dwelling district")
                 z["dwellings"] = cal.redistribute(
-                    z.dwellings.to_numpy(), z[h.HH_ADJ_100].to_numpy(), ix, w, g.stock
+                    z.dwellings.to_numpy(), z[h.HH_ADJ_100].to_numpy(), ix, w, g.stock,
+                    z.get("dwelling_site_limit"),
                 )
         blocks.append(cal.refine(z, ages[ars])[fields])
     fitted = pd.concat(blocks).sort_index()
@@ -119,7 +122,6 @@ def fit(cells, prior, ages, weights, zones):
         lower=0.0
     )
     cells["method"] = METHOD
-    cells.loc[cells[h.ARS].isin(prior.ars), "spatial_model"] = "prior_district_shares"
     cells.drop(columns=["pooled", "children_target"], inplace=True)
 
 
@@ -138,7 +140,6 @@ def aggregate(cells, keys):
         *h.SENIOR,
         *h.FAMILY,
         *h.LIVING,
-        *h.MINORS,
         h.OWN_100,
         h.RENT_100,
     ]
@@ -312,10 +313,11 @@ def run(annual, inputs, output):
     coverage = manifest["coverage"]
     conflicts = manifest["conflicts"]
     if (
-        manifest.get("release_blockers")
-        or manifest.get("release_status") == "draft"
-        or manifest.get("coverage_status", "complete") != "complete"
-        or manifest.get("territory_status") == "unresolved"
+        manifest.get("release_status") != "checked"
+        or manifest.get("release_blockers") != []
+        or manifest.get("coverage_status") != "complete"
+        or manifest.get("territory_status") != "checked"
+        or ("conflict_status" in manifest and manifest["conflict_status"] != "clear")
         or conflicts["unassigned_ars"]
         or conflicts["unresolved_cells"]
         or coverage.get("unassigned_ars")
@@ -345,6 +347,10 @@ def run(annual, inputs, output):
         )
     metadata = {
         "coverage": coverage,
+        "release_status": manifest["release_status"],
+        "release_blockers": manifest["release_blockers"],
+        "coverage_status": manifest["coverage_status"],
+        "territory_status": manifest["territory_status"],
         "annual_sha256": h.sha256(annual / "manifest.json"),
         "inputs_sha256": {name: h.sha256(inputs / name) for name in files},
         "district_municipalities": int(prior.ars.nunique()),
@@ -352,6 +358,8 @@ def run(annual, inputs, output):
         "cell_change_limit": cal.CAP,
         "base_method": manifest["method"],
     }
+    if "conflict_status" in manifest:
+        metadata["conflict_status"] = manifest["conflict_status"]
     children = load_children(
         inputs / "with_minors_soft.parquet",
         year,

@@ -1,11 +1,15 @@
 """Fit prior district shares with one bounded multiplier per eligible cell."""
 
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy import linalg, optimize
 from scipy.sparse import csr_matrix
 
 from . import households as h
+
+logger = logging.getLogger(__name__)
 
 BANDS = np.array([0, 3, 6, 10, 15, 18, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 75])
 PRIV = ["private_" + k for k in h.AGES]
@@ -104,7 +108,11 @@ def calibrate(z, w, prior):
     p = z.loc[mask, "private_estimate"].values
     root = np.sqrt(p)
     start = w @ z[h.POP].values
+    ars = z[h.ARS].iat[0] if h.ARS in z else "unknown municipality"
     if not len(p):
+        logger.warning(
+            "Skipping district population fit for %s: no eligible cells", ars
+        )
         return z.copy()
     ages = z.loc[mask, h.AGES].to_numpy(dtype=float)
     ages = np.add.reduceat(ages.reshape(-1, 2, 101), BANDS, axis=2).reshape(len(p), -1)
@@ -113,6 +121,12 @@ def calibrate(z, w, prior):
     u, s, _ = linalg.svd(a, full_matrices=False)
     q = u[:, s > s[0] * 1.0e-12]
     if q.shape[1] >= len(p):
+        logger.warning(
+            "Skipping district population fit for %s: eligible cells=%d, independent constraints=%d",
+            ars,
+            len(p),
+            q.shape[1],
+        )
         return z.copy()
     upper = root * np.clip(
         (z.loc[mask, "dwellings"] / z.loc[mask, h.HH_ADJ_100]).to_numpy() - 1.0, 0, cap
@@ -177,6 +191,7 @@ def calibrate(z, w, prior):
     factor = np.ones(len(z))
     factor[mask] += step / root
     out = z.copy()
+    out["spatial_model"] = "prior_district_shares"
     out[AGETOTAL + HH] = z[AGETOTAL + HH].mul(factor, axis=0)
     out["adult_shortfall"] = z.adult_shortfall * factor
     if (
@@ -187,7 +202,7 @@ def calibrate(z, w, prior):
     return out
 
 
-def redistribute(units, hh, zones, weights, last):
+def redistribute(units, hh, zones, weights, last, site_limit=None):
     """Move only available dwelling capacity and preserve the annual total."""
     cap = CAP
     # This is the existing residual-stock rule, optionally limited for every grid cell.
@@ -202,11 +217,18 @@ def redistribute(units, hh, zones, weights, last):
     preferred = spare * ratio[zones] * (budget / model.sum())
     bound = units * cap
     lower = np.maximum(-bound, -spare)
+    upper = bound
+    if site_limit is not None:
+        limit = np.asarray(site_limit, dtype=float)
+        if limit.shape != units.shape or np.any(limit < units - 1.0e-7):
+            raise ValueError("Invalid annual dwelling site limit")
+        # A missing ceiling means that the site has no confirmed growth cap.
+        upper = np.fmin(bound, np.maximum(limit - units, 0.0))
     desired = preferred - spare
 
     # Find the smallest correction in proportion to stock that restores the municipal margin.
     def clipped(value):
-        return np.clip(desired - value * units, lower, bound)
+        return np.clip(desired - value * units, lower, upper)
 
     from scipy.optimize import brentq
 

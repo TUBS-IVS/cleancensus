@@ -196,6 +196,12 @@ def test_production_ab90_sizes_seed_local_shares_with_fixed_s01_margins(study):
         "date": "2025-12-31", "sha256": {}, "audit_sha256": {"../../inputs/" + grid.name: sha256(grid)},
     }))
     out, _ = _run(study, "fixed", "prior")
+    # 30 census residents, half in pairs under S01, against 50 annual residents.
+    row = pd.read_csv(out / "balance.csv", dtype={"ars": str}).set_index("ars").loc[CITY]
+    assert row.households_v9 == 20
+    assert row.households_model_2022 == pytest.approx(22.5)
+    assert row.household_method_effect == pytest.approx(2.5)
+    assert row.household_change == pytest.approx(15.)
     cells = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL).loc[["a", "i", "j"]]
     assert cells["reference_2022_" + SIZE[0]].tolist() == [10, 0, 0]
     assert cells.loc["a", SIZE[0]] > cells.loc["i", SIZE[0]] > 0

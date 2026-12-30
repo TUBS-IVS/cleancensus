@@ -106,7 +106,7 @@ def training(data, width):
 def coverage(data, width):
     """Count each municipality once. The stock example is nested in the district group."""
     wide = width == kit.WIDE
-    height = 716 if wide else 1056
+    height = 764 if wide else 1056
     m, n = data["municipalities"], data["local"]
     body = [label("Local data in Greater Braunschweig", 34, 55, 35, TEXT, 500)]
     if wide:
@@ -167,20 +167,20 @@ def coverage(data, width):
     body += [f'<rect x="0" y="{top}" width="{width}" height="{height-top}" fill="{PANEL}"/>',
              label("Mean absolute error", 34, top + 55, 31, TEXT, 500),
              label("Residents per district", 34, top + 96, 25, MUTED)]
-    for j, (name, key, color) in enumerate([("Before", "before", BLUE), ("After", "after", GOLD)]):
+    rows = [("Annual grid", "before", BLUE), ("Calibrated", "after", GOLD),
+            ("2024 shares", "previous_shares", GREEN)]
+    for j, (name, key, color) in enumerate(rows):
         value = data[key]
         xx = 433 if wide else 34
-        yy = top + (59 + j * 66 if wide else 183 + j * 88)
-        span = 485 if wide else 388
+        yy = top + (55 + j * 60 if wide else 174 + j * 82)
+        span = 408 if wide else 316
         body += [label(name, xx, yy, 27), label(f"{value:.2f}", width - 53, yy, 32, color, 500, "end"),
-                 f'<rect x="{xx+115}" y="{yy-21}" rx="8" width="{span*value/data["before"]:.2f}" '
+                 f'<rect x="{xx+178}" y="{yy-21}" rx="8" width="{span*value/data["before"]:.2f}" '
                  f'height="18" fill="{color}"/>']
-    change = 100 * (1 - data["after"] / data["before"])
     if wide:
-        body.append(label(f"{change:.1f}% lower", 34, top + 145, 30, GREEN, 500))
+        body.append(label("Equal municipal totals", 34, top + 155, 25, MUTED))
     else:
-        body += [label(f"{change:.1f}% lower", 34, top + 365, 41, GREEN, 500),
-                 label("Same municipal totals in both estimates", 34, top + 425, 26, MUTED)]
+        body.append(label("Equal municipal totals for all three", 34, top + 425, 26, MUTED))
     return kit.document(width, height, "Local data in Greater Braunschweig",
                         "All municipalities receive finer age controls. Seven have previous-year district counts. "
                         "Wolfsburg also has district dwelling counts. The errors use equal municipal totals.",

@@ -230,8 +230,18 @@ blocks release even if the municipal controls match. Check `balance.csv`, `contr
 The regional estimator allocates the municipal dwelling stock, including vacancies, using
 the adjusted census total by building type. This includes dwellings in residential halls
 and non-residential buildings. The original room and building-type fields refer to 2022.
-Confirmed increases in residential volume guide net growth where available. Otherwise,
-the estimator scales the existing stock. Confirmed demolitions remove the original stock.
+In capacity mode the increase at a confirmed site is capped at its estimated additional
+resident capacity, an upper bound of one dwelling per additional resident. Remaining growth
+uses other existing stock. The two components are `dwelling_growth_site` and
+`dwelling_growth_stock`. The 100 m field `dwelling_site_limit` carries finite limits into
+regional redistribution. A blank means no site-specific limit. A target without spatial support stops the run. Confirmed
+demolitions remove the original stock.
+
+Compare `households` with `households_model_2022` in `balance.csv` to measure the annual change.
+The latter applies the same model to the census ages. The raw difference from the harmonized
+census total (`households_v9`) combines `household_method_effect` and `household_change`.
+The family signal is capped locally and redistributed within a municipality where possible.
+`minor_families_unallocated` records any amount with no room left.
 
 `dwelling_prior` gives this initial allocation. `dwelling_shortfall` measures how much it
 falls short of one dwelling per estimated household. For `dwellings`, the estimator first
