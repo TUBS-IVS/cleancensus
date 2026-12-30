@@ -119,6 +119,11 @@ def _reference(folder, audit, geo, rates, original, year):
     return result, members, history.reset_index()
 
 
+def _region_codes(data, column):
+    codes = data[[ARS, column]].dropna().drop_duplicates()
+    return codes.set_index(ARS, verify_integrity=True)[column]
+
+
 def _territory(data, parents, geo, controls, folder, year, decisions=None, current_free=None):
     """Keep the original footprint and account for each cell before calibration."""
     target = data[ARS].isin(geo.index)
@@ -149,9 +154,7 @@ def _territory(data, parents, geo, controls, folder, year, decisions=None, curre
     # census code after a transfer. Unknown successor codes remain missing.
     for column in ("RegioStaR7", "RegioStaR2"):
         if column in data:
-            codes = data[[ARS, column]].dropna().drop_duplicates()
-            lookup = codes.set_index(ARS, verify_integrity=True)[column]
-            data.loc[target, column] = original.target_ars.map(lookup)
+            data.loc[target, column] = original.target_ars.map(_region_codes(data, column))
     data.loc[target, ARS] = original.target_ars
     included = ~original[CELL].isin(outside)
     unassigned = original.loc[included & ~original.target_ars.isin(controls.ars)]
@@ -202,6 +205,9 @@ def _expand(cells, new):
         extra[key] = extra[CELL].map(lambda cell: parent_gitter_id(cell, resolution))
     extra["complete_parent"] = False
     extra["has_reference_2022"] = False
+    for column in ("RegioStaR7", "RegioStaR2"):
+        if column in cells:
+            extra[column] = extra[ARS].map(_region_codes(cells, column))
     # Zero support sends residents to the explicit unresolved margin in fit_private.
     for col in [POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR, *MINORS, OWN_100, RENT_100,
                 *DWELLING_FIELDS]:

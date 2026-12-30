@@ -40,7 +40,9 @@ Do not repeat a pooled count for each member. For a new geography, change the cr
 change and harmonize prior districts to a common footprint. A municipality absent from `prior.csv` keeps
 the annual spatial distribution. It still receives the age refinement. For capacity and EstIP exports,
 retain the explicit `has_reference_2022` flag. Zero residents alone cannot distinguish an old empty
-cell from a new site. Re-export older ambiguous grids before calibration.
+cell from a new site. Re-export older ambiguous grids before calibration. New sites inherit
+the municipality's RegioStaR codes where available. If a successor has no known code,
+supply a current municipal classification before using the eqasim ownership model.
 
 ## How the fit works
 
