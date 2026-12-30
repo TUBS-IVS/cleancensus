@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from tools.readme_figures import charts, fit, households, releases, svgkit as kit
+from tools.readme_figures import annual, annual_study, charts, fit, households, releases, svgkit as kit
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
@@ -30,6 +30,7 @@ def figures() -> dict[str, Figure]:
     region, small, classes = load("diagonal.csv"), load("ipf.json"), load("small_cells.json")
     cell, germany = load("regression.json"), load("mean_age.json")
     release = load("releases.json")
+    study = load("annual-study.json")
     with (TABLES.parents[2] / "docs/results/v10/residuals.csv").open(encoding="utf-8", newline="") as stream:
         fuel = next(r for r in csv.DictReader(stream) if r["profile"] == "national" and r["topic"] == "Energietraeger")
     return {
@@ -50,6 +51,10 @@ def figures() -> dict[str, Figure]:
         "household-bound": households.household_bound,
         "household-mix": releases.household_mix,
         "household-gain": lambda width: releases.household_gain(release, width),
+        "annual-square": lambda width: annual.square(load("annual.json"), width),
+        "annual-region": lambda width: annual.region(load("annual.json"), width),
+        "annual-coverage": lambda width: annual_study.coverage(study["regional"], width),
+        "annual-training": lambda width: annual_study.training(study, width),
         "fuel-transfer": lambda width: releases.fuel_transfer(release, fuel, width),
     }
 
