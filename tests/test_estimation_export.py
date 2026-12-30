@@ -37,6 +37,52 @@ def sample():
     return frame, pop, rates
 
 
+def test_adult_exchange_preserves_local_age_totals_and_municipal_household_sizes():
+    frame, pop, rates = sample()
+    # The first cell has five adults and eight minors. The second has only adults.
+    frame.loc[:, OUTSIDE] = 0.
+    frame.loc[0, SIZE] = [12., 0., 0., 0., 0., 0.]
+    frame.loc[1, SIZE] = [0., 0., 4., 0., 0., 0.]
+    pop.loc[(pop.cell_id == "a") & (pop.sex == "male") & (pop.age == 17), "residents"] = 8.
+    pop.loc[(pop.cell_id == "a") & (pop.sex == "male") & (pop.age == 25), "residents"] -= 8.
+    rates = rates[rates.sex == "male"].copy()
+    rates["persons"] = [5., 0., 8., 0., 0., 0.]
+    rates = pd.concat([rates, rates.assign(lower_age=15)], ignore_index=True)
+    original = fit_private(frame, pop, rates)
+    assert original.loc[0, HH_ADJ_100] > 5.
+    fitted = fit_private(frame, pop, rates, balance_adults=True)
+    assert fitted.loc[0, HH_ADJ_100] == pytest.approx(5.)
+    np.testing.assert_allclose(fitted[SIZE].sum(), original[SIZE].sum(), atol=1e-8)
+    np.testing.assert_allclose(fitted[AGES], original[AGES])
+    assert fitted.adult_shortfall.max() < 1e-7
+    check_private(fitted)
+
+
+def test_adult_exchange_reports_impossible_cells_without_moving_people():
+    frame, pop, rates = sample()
+    pop.loc[(pop.cell_id == "a") & (pop.sex == "male") & (pop.age == 17), "residents"] = 13.
+    pop.loc[(pop.cell_id == "a") & (pop.sex == "male") & (pop.age == 25), "residents"] = 0.
+    rates = pd.concat([rates, rates.assign(lower_age=15)], ignore_index=True)
+    fitted = fit_private(frame, pop, rates, balance_adults=True)
+    assert fitted.loc[0, "adult_shortfall"] == pytest.approx(fitted.loc[0, HH_ADJ_100])
+    assert fitted.loc[0, "private_M_AGE_17"] == pytest.approx(13 * 5 / 6)
+    check_private(fitted)
+
+
+def test_balanced_middle_cell_can_pass_on_an_adult_exchange():
+    from cleancensus.estimation.households import _balance_adults
+
+    members = np.array([[0., 2., 0., 0., 0., 0.],
+                        [1., 0., 3., 0., 0., 0.],
+                        [0., 2., 0., 0., 0., 0.]])
+    occupancy = np.tile(np.arange(1., 7.), (3, 1))
+    adults = np.array([5 / 6, 2., 2.])
+    _balance_adults(pd.Series(["A"] * 3), members, np.zeros_like(members), occupancy, adults)
+    np.testing.assert_allclose(members.sum(axis=0), [1., 4., 3., 0., 0., 0.])
+    np.testing.assert_allclose(members.sum(axis=1), [2., 4., 2.])
+    assert ((members / occupancy).sum(axis=1) <= adults + 1e-8).all()
+
+
 def test_household_identity():
     frame, pop, rates = sample()
     result = fit_private(frame, pop, rates)

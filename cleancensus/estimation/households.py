@@ -190,8 +190,52 @@ def _open_sizes(ars, residual, counts):
     return result
 
 
+def _balance_adults(ars, members, seniors, occupancy, adults):
+    """Exchange equal weights of under-65 members across size classes within each ARS."""
+    slack = adults - (members / occupancy).sum(axis=1)
+    for rows in ars.groupby(ars, observed=True).indices.values():
+        free = slack[rows]
+        if free.min() >= -1e-8:
+            continue
+        young = np.maximum(0, members[rows] - seniors[rows])
+        # Occupancy is constant within a municipality. Try the most efficient
+        # exchanges first, keeping senior membership fixed for every size.
+        rates = 1 / occupancy[rows[0]]
+
+        def exchange(i, j, need, spare):
+            demand, supply = need.sum(), spare.sum()
+            if min(demand, supply) > 0:
+                move = need * min(1., supply / demand) - spare * min(1., demand / supply)
+                young[:, i] -= move
+                young[:, j] += move
+                free[:] += move * (rates[i] - rates[j])
+
+        for small in range(5):
+            for large in range(5, small, -1):
+                if free.min() >= -1e-8:
+                    break
+                saving = rates[small] - rates[large]
+                need = np.minimum(young[:, small], np.maximum(-free, 0) / saving)
+                spare = np.minimum(young[:, large], np.maximum(free, 0) / saving)
+                exchange(small, large, need, spare)
+                # A balanced cell can have the needed large class and a still
+                # smaller class. Free just enough room there for a second swap.
+                for other in range(small):
+                    need = np.minimum(young[:, small], np.maximum(-free, 0) / saving)
+                    if need.sum() < 1e-8:
+                        break
+                    price = rates[other] - rates[small]
+                    bridge = np.where(np.abs(free) < 1e-10,
+                                      np.minimum(young[:, other], young[:, large] * saving / price), 0)
+                    if bridge.sum() > 0:
+                        bridge *= min(1., need.sum() * saving / price / bridge.sum())
+                        exchange(other, small, bridge, np.minimum(young[:, small], free.clip(min=0) / price))
+                        exchange(small, large, need, np.minimum(young[:, large], free.clip(min=0) / saving))
+        members[rows] = young + seniors[rows]
+
+
 def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFrame,
-                *, prior_cells=None) -> pd.DataFrame:
+                *, prior_cells=None, balance_adults=False) -> pd.DataFrame:
     """Apply 2022 outside shares and membership rates to the annual population."""
     cells = cells.reset_index(drop=True)
     source = cells
@@ -219,6 +263,9 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     occupancy = np.tile(np.arange(1., 7.), (len(cells), 1))
     occupancy[:, -1] = cells[ARS].map(open_sizes.open_size_mean)
     members, seniors = _members(cells[ARS], private_ages, rates, cells[SIZE].to_numpy(float) * occupancy)
+    if balance_adults:
+        adults = private_ages[:, :, 18:].sum(axis=(1, 2))
+        _balance_adults(cells[ARS], members, seniors, occupancy, adults)
     sizes = members / occupancy
     family = _family(cells, sizes)
     status = _senior_status(cells, sizes, members, seniors, occupancy)
@@ -230,6 +277,8 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     result[POP], result[OUTSIDE] = residents, outside
     result["private_estimate"], result["unresolved"] = private, unresolved
     result["outside_estimate"] = outside
+    if balance_adults:
+        result["adult_shortfall"] = np.maximum(0, sizes.sum(axis=1) - adults)
     result = result.join(open_sizes, on=ARS, validate="many_to_one")
     result["reference_2022_minimum_gap"] = source[SIZE[-1]] * 6 - residual
     result["size_6plus_members"] = members[:, -1]
