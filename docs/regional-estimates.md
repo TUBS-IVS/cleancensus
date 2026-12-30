@@ -9,15 +9,16 @@ prepares Greater Braunschweig. A new region needs its own geographic extract and
 ## Greater Braunschweig 2025 for eqasim
 
 The regional receipt applies to one private-household input for 31 December 2025.
-The source remains a draft for national publication. The annual command and its
-regional calibration guard still reject modelled geography.
+With `--conservative` the annual command writes a draft that is blocked for
+national publication. The standard regional calibration rejects that draft
+because it contains modelled geography.
 
 The regional calculation retained the statistical source keys and changed the
 spatial municipality of 35 split squares before fitting the municipal controls.
 Dated cadastral residential footprints, both OSM snapshots and the alternative
 OSM boundary overlay all pointed to the same neighbouring municipality. A further
-square touched only 0.15 m² of cadastral housing and 0.44 m² in OSM. It kept its
-original key. Three squares near Helmstedt remain assigned to Saxony-Anhalt in
+square touched only 0.15 m² of cadastral housing and 0.44 m² in OSM. It kept the
+municipality assigned by the spatial model. Three squares near Helmstedt remain assigned to Saxony-Anhalt in
 the national ledger. Adding them locally would duplicate the reference.
 Ten assignments from unincorporated areas remain uncertain. Four rely on later
 parcel versions, five on buildings without a cadastral housing classification
