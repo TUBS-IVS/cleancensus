@@ -79,3 +79,57 @@ def test_invalid_class_count_is_not_missing(tmp_path, invalid):
     write_archive(tmp_path, f"A;3;3;{invalid};–;–;–;–")
     with pytest.raises(ValueError):
         ab90_inputs.load_anchors(cells(("A", 5, 3)), tmp_path)
+
+
+LIVING = "Typ_des_privaren_Haushalts_Lebensform.zip"
+FAMILY = "Typ_des_privaten_Haushalts_Familien.zip"
+SENIOR = "Seniorenstatus_eines_privaten_Haushalts.zip"
+HEADERS = {
+    LIVING: "GITTER_ID_100m;x_mp_100m;y_mp_100m;Insgesamt_Haushalte;EinpersHH_SingleHH;Ehepaare;EingetrLebensp;"
+            "NichtehelLebensg;AlleinerzMuetter;AlleinerzVaeter;MehrpersHHohneKernfam",
+    FAMILY: "GITTER_ID_100m;x_mp_100m;y_mp_100m;Insgesamt_Haushalte;EinpersHH_SingleHH;Paare_ohneKind;Paare_mitKind;"
+            "Alleinerziehende;MehrpersHHohneKernfam",
+    SENIOR: "GITTER_ID_100m;x_mp_100m;y_mp_100m;Insgesamt_Haushalte;HH_nurSenioren;HH_mitSenioren;HH_ohneSenioren",
+}
+
+
+def write_table(destatis, archive, *rows):
+    """Rows start with the cell ID. Coordinates are added, the member sits in its registered folder."""
+    from cleancensus import destatis_csv
+    member = destatis_csv.DESTATIS_TABLES[archive]["csv_names"]["100m"]
+    lines = [HEADERS[archive], *(row.replace(";", ";0;0;", 1) for row in rows)]
+    with ZipFile(destatis / archive, "w") as archive_file:
+        archive_file.writestr(member, "\r\n".join(lines).encode("utf-8-sig"))
+
+
+def test_sizes_return_every_numeric_entry_without_the_plausibility_gate(tmp_path):
+    write_archive(tmp_path, "A;3;0;–;2;;–;1", "short;4;3;–;–;–;–;–")
+    frame = pd.DataFrame({CELL: ["short", "none", "A"]})
+    expected = np.array([[3, np.nan, np.nan, np.nan, np.nan, np.nan], [np.nan] * 6, [0, np.nan, 2, np.nan, np.nan, 1]])
+    np.testing.assert_array_equal(ab90_inputs.load_sizes(frame, tmp_path), expected, strict=True)
+
+
+def test_published_marks_positive_entries_of_all_four_tables(tmp_path):
+    write_archive(tmp_path, "A;5;3;–;–;–;–;–", "B;4;0;4;–;;–;–")
+    write_table(tmp_path, LIVING, "A;5;3;3;–;–;–;–;–")
+    write_table(tmp_path, FAMILY, "A;5;3;–;3;–;–", "C;3;–;–;–;3;–")
+    write_table(tmp_path, SENIOR, "B;4;–;0;4")
+    frame = pd.DataFrame({CELL: ["C", "A", "B", "missing"]})
+    expected = np.zeros((4, 21), dtype=bool)
+    expected[1, [0, 6, 7, 13, 15]] = True   # A: one person, singles and married couples, singles and couples with children
+    expected[2, [1, 20]] = True             # B: two persons, households without seniors. Its explicit zeros give nothing.
+    expected[0, 16] = True                  # C: single parents, listed in the family table only
+    np.testing.assert_array_equal(ab90_inputs.load_published(frame, tmp_path), expected, strict=True)
+
+
+def test_published_rejects_duplicates_and_invalid_entries_in_any_table(tmp_path):
+    write_archive(tmp_path)
+    write_table(tmp_path, LIVING)
+    write_table(tmp_path, SENIOR)
+    frame = pd.DataFrame({CELL: ["A"]})
+    write_table(tmp_path, FAMILY, "A;3;3;–;–;–;–", "A;3;–;3;–;–;–")
+    with pytest.raises(ValueError, match=CELL):
+        ab90_inputs.load_published(frame, tmp_path)
+    write_table(tmp_path, FAMILY, "A;3;unknown;–;–;–;–")
+    with pytest.raises(ValueError):
+        ab90_inputs.load_published(frame, tmp_path)

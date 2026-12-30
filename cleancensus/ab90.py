@@ -106,11 +106,14 @@ def _stages(x, gap, targets):
     yield "L1", eye, np.zeros(x.size)
 
 
-def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray) -> np.ndarray:
+def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray,
+                 floors: np.ndarray | None = None) -> np.ndarray:
     """Adjust sorted v8 rows in household category order for a single square.
 
     Fixed columns are population, households, under 65 and 65+. Targets follow
     the six size classes, with NaN for entries excluded from the anchor loss.
+    Floors have the shape of x, 0 <= floors <= x, and no result falls below them.
+    A floor above x by rounding (at most 1e-9) counts as x.
     Run in fresh workers so HiGHS initializes with one thread per process.
     """
     n = len(x)
@@ -119,13 +122,22 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
     if (not np.isfinite(x).all() or (x < 0).any() or not np.isfinite(fixed).all()
             or (fixed < 0).any() or np.isinf(targets).any() or (targets < 0).any()):
         raise ValueError(f"{key}: invalid household, resident or anchor count")
+    if floors is not None and (floors.shape != x.shape or not np.isfinite(floors).all()
+                               or (floors < 0).any() or (floors > x + 1e-9).any()):
+        raise ValueError(f"{key}: invalid floor")
     gap = x @ _PEOPLE - fixed[:, 0]
     b0 = np.maximum(0., gap).sum()
     if n == 1 or b0 == 0:
         return x
 
     equal, upper, rhs, cases = _constraints(x, fixed)
-    bounds = np.column_stack([-x.ravel(), np.full(x.size, np.inf)])
+    if floors is None:
+        kept, lower = 0., -x
+    else:
+        # A floor above x by rounding counts as x, or the fixed totals leave no solution.
+        kept = np.minimum(floors, x)
+        lower = kept - x
+    bounds = np.column_stack([lower.ravel(), np.full(x.size, np.inf)])
     a_limit = np.nansum(np.abs(x[:, :6] - targets))
     for name, rows, offset in _stages(x, gap, targets):
         # Add one slack per loss term. Only excess is one-sided.
@@ -148,7 +160,9 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
             break
         if name == "B":
             b_limit = b0 - 0.90 * (b0 - sol.fun)
-            cap = b_limit
+            # Floors can leave almost nothing to move. B then gains a few 1e-9 through the solver
+            # tolerance alone, and without a reserve the later stages may find no solution.
+            cap = b_limit if floors is None else max(b_limit, sol.fun + 1e-7)
         else:
             # Keep v8 anchor error unless the excess quota forces a deterioration.
             cap = sol.fun + 1e-7 if sol.fun > a_limit else a_limit
@@ -157,9 +171,10 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
         rhs = np.r_[rhs, cap]
 
     result = x + sol.x[:x.size].reshape(x.shape)
-    if not np.isfinite(result).all() or result.min() < -1e-7:
-        raise RuntimeError(f"{key}: AB90 invalid counts, minimum {result.min()}")
-    result = np.maximum(0., result)
+    margin = (result - kept).min()
+    if not np.isfinite(result).all() or margin < -1e-7:
+        raise RuntimeError(f"{key}: AB90 invalid counts, lowest margin to the floor {margin}")
+    result = np.maximum(kept, result)
     # Check the returned counts, not the LP slacks. The 1e-7 reserve is part of the tolerance.
     excess = np.maximum(0., result @ _PEOPLE - fixed[:, 0]).sum()
     anchor_error = np.nansum(np.abs(result[:, :6] - targets))

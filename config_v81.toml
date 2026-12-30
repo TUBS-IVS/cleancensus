@@ -1,3 +1,4 @@
+# Superseded by config_v82.toml. This profile keeps the former rule, for reproducing v8.1 and v9.
 # National AB90 adjustment of the complete v8 output. Keep v8 and its manifest in
 # data/outputs. The settings below must match that reference. Only household
 # categories at 100 m are fitted again. The 1 km file is copied byte for byte.

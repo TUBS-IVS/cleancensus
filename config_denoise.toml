@@ -1,5 +1,5 @@
-# National residual correction of the complete v8.1 AB90 output.
-# Keep v8.1, its manifest and its reports in data/outputs. Only independent
+# National residual correction of the complete v8.2 output.
+# Keep v8.2, its manifest and its reports in data/outputs. Only independent
 # 100 m categories outside the reporting tolerance can change.
 #
 # Harmonization scope = the MiD-controllable topics plus the building table:
@@ -11,8 +11,8 @@
 
 [data]
 # denoised files are marked by the ending "_dn"
-version_tag = "v9_ab90_midctrl_dn"
-ab90_reference = "v8.1_midctrl_dn"
+version_tag = "v10_midctrl_dn"
+ab90_reference = "v8.2_midctrl_dn"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]

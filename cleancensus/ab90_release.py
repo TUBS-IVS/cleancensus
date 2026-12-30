@@ -12,12 +12,17 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from cleancensus import households as h, names, parallel
-from cleancensus.ab90_grid import log, solve_grid
-from cleancensus.config import REFERENCES, V9
+from cleancensus.ab90_grid import OUTSIDE, log, private_residents, solve_grid
+from cleancensus.config import REFERENCES, V81, balances_residuals
 from cleancensus.denoise_stage import kept_files
 from cleancensus.sanity import run_sanity
 from cleancensus.stages import fit_metadata, load_frame, read_fit
 from cleancensus.topics import build_new_topic_specs
+
+
+def protects(version_tag: str) -> bool:
+    """Whether households fit the private residents and keep published counts. Only v8.1 has the old rule."""
+    return version_tag != V81
 
 
 def _national_controls(cfg):
@@ -60,12 +65,16 @@ def _reference(cfg):
     return base
 
 
-def write_grid(source, target, values):
-    """Replace only the 21 fitted double columns. Preserve row order, types and other metadata."""
+def write_grid(source, target, values, *, private=False):
+    """Replace only the 21 fitted double columns. Preserve row order, types and other metadata.
+
+    With private, the deficit counts only residents in private households, and the metadata names the rule.
+    """
     src = pq.ParquetFile(source)
     if values.shape != (src.metadata.num_rows, len(h._CATEGORIES)):
         raise ValueError("AB90 result does not cover the source grid")
-    meta = fit_metadata({**read_fit(source), "ab90_reference": "v8_midctrl_dn"})
+    rule = {"household_rule": "private_floors"} if private else {}
+    meta = fit_metadata({**read_fit(source), "ab90_reference": "v8_midctrl_dn", **rule})
     schema = src.schema_arrow.with_metadata({**(src.schema_arrow.metadata or {}), **meta})
     positions = [schema.get_field_index(name) for name in h._CATEGORIES]
     if any(i < 0 or schema[i].type != pa.float64() for i in positions):
@@ -77,6 +86,9 @@ def write_grid(source, target, values):
             arrays = list(batch.columns)
             segment = values[offset:offset + len(batch)]
             pop = batch.column(h._POP).to_numpy()
+            if private:
+                # A missing estimate is stored as null, which needs a copy to become NaN.
+                pop = private_residents(pop, batch.column(OUTSIDE).to_numpy(zero_copy_only=False))
             need = sum(k * arrays[i].to_numpy() for k, i in enumerate(positions[:6], 1))
             old = np.maximum(need - pop, 0)
             new = np.maximum(segment[:, :6] @ h._k - pop, 0)
@@ -113,7 +125,7 @@ def check_reports(base, candidate):
             or (current.at_least_one > previous.at_least_one).any()
             or (current.maximum > previous.maximum + 1e-6).any()):
         raise ValueError("Required consistency checks failed")
-    if candidate.version_tag == V9:
+    if balances_residuals(candidate.version_tag):
         from cleancensus.residual_grid import independent_specs
         for spec in independent_specs(candidate):
             rules = current.loc[("1km", spec.name)]
@@ -137,13 +149,13 @@ def build(cfg, *, force=False):
     controls = _national_controls(base)
     with TemporaryDirectory(dir=cfg.outputs_dir, prefix="ab90-") as directory:
         staged = replace(cfg, outputs_dir=Path(directory))
-        if cfg.version_tag == V9:
+        if balances_residuals(cfg.version_tag):
             from cleancensus.residual_grid import write_balanced_grid
             write_balanced_grid(base, staged.out_100)
         else:
             values = solve_grid(base.out_100, cfg.destatis_raw_dir, parallel.default_workers(),
-                                cache=None if force else cfg.work_dir / "ab90")
-            write_grid(base.out_100, staged.out_100, values)
+                                cache=None if force else cfg.work_dir / "ab90", protect=protects(cfg.version_tag))
+            write_grid(base.out_100, staged.out_100, values, private=protects(cfg.version_tag))
             del values
         shutil.copyfile(base.out_1, staged.out_1)
         for src, dst in zip(kept_files(base), kept_files(staged)):
@@ -155,5 +167,5 @@ def build(cfg, *, force=False):
         for path in [*kept_files(staged), staged.outputs_dir / names.consistency(cfg.version_tag),
                      staged.outputs_dir / names.conflicts(cfg.version_tag), staged.out_1, staged.out_100]:
             path.replace(cfg.outputs_dir / path.name)
-    step = "residuals" if cfg.version_tag == V9 else "ab90"
+    step = "residuals" if balances_residuals(cfg.version_tag) else "ab90"
     return {step: middle - start, "sanity": time.monotonic() - middle}

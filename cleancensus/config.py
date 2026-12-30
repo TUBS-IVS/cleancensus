@@ -10,7 +10,15 @@ from cleancensus import names
 V8 = "v8_midctrl_dn"
 V81 = "v8.1_midctrl_dn"
 V9 = "v9_ab90_midctrl_dn"
-REFERENCES = {V81: V8, V9: V81}
+V82 = "v8.2_midctrl_dn"
+V10 = "v10_midctrl_dn"
+# Each derived version and the finished version it starts from. V81 and V9 are superseded.
+REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82}
+
+
+def balances_residuals(version_tag: str) -> bool:
+    """Whether the version corrects the residuals of another derived version, instead of fitting households."""
+    return REFERENCES.get(version_tag) in REFERENCES
 
 
 @dataclass(frozen=True)
@@ -423,7 +431,8 @@ def load_config(path: str | Path) -> Config:
     reference = data.get("ab90_reference")
     if reference is not None or version_tag in REFERENCES:
         if version_tag not in REFERENCES or reference != REFERENCES[version_tag]:
-            raise ValueError(f"Expected {V8} -> {V81} or {V81} -> {V9}")
+            pairs = " or ".join(f"{source} -> {target}" for target, source in REFERENCES.items())
+            raise ValueError(f"Expected {pairs}")
         if (mode != "national" or sanity != "fail" or not run.get("consistency_report", True)
                 or not run.get("write_manifest", True)):
             raise ValueError("AB90 requires national mode, sanity=fail, consistency report and manifest")

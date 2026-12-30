@@ -175,7 +175,7 @@ and the rows to the totals of the cells in turn. Although each scaling disturbs 
 
 ### Fitting household sizes to the population
 
-A cell with two four-person households needs at least eight residents. If its fitted population is six, the shortfall is two.
+A cell with two four-person households needs at least eight residents. If its fitted population in private households is six, the shortfall is two.
 An extra two residents in another cell cannot cancel that conflict. The open class of six or more counts as six when calculating this minimum.
 
 CleanCensus adjusts the mix of households within **one municipality and one 1 km square at a time**.
@@ -196,13 +196,17 @@ The national fit uses fractional counts. The 90% target refers to the **attainab
 
 - **Boundaries.** A balance cannot cross either the municipal boundary or the edge of a 1 km square. The fit uses municipal boundaries as of 1 January 2022. Cells without a municipal key keep their values.
 - **Four linked tables.** Household size, living arrangement, family type and senior status share the same cell total. Singles, couples, single parents and other groups keep their shared counts consistent wherever the same groups occur.
+- **Residents of homes.** People estimated to live [outside private households](docs/METHOD.md#residents-outside-private-households) are no room for households. The two age limits still count all residents.
 - **Age and size.** A mixed-age household needs at least one resident under 65 and one aged 65 or older. A couple with children needs at least three people. The fit cannot make existing conflicts with these limits worse.
 - **Published counts.** The fit gives priority to numeric size counts when their sum matches the reported household total and their minimum demand fits the reported population. Both totals must be positive. An explicit numeric zero counts. A dash or missing observation carries no weight here.
+- **Published households stay.** A household count that the census publishes above zero keeps at least the smaller of its initial estimate and one household. This holds in all four tables. A class can still shrink to one household.
 - **Order of decisions.** First meet the 90% target. Then avoid increasing the total distance to eligible published counts wherever feasible. Finally choose a feasible solution with the smallest total absolute change across all 21 categories.
 
 </details>
 
 The [household check](#can-the-listed-households-fit-in-the-cell) reports the remaining conflicts in the national grid.
+The adjustment has a price. It raises the total distance to the published size counts by 14.0 %
+([national results](docs/RELEASES.md#household-estimates)).
 
 ### Balancing categories within a cell
 
@@ -561,15 +565,16 @@ require 15 people. The other classes are unknown. Counting the 6+ class at six g
 
 For a like-for-like comparison, we use the same **2,533,099 cells** with positive published counts of residents and households.
 We count the minimum number of residents required by the six household size classes, counting six for the open class of six or more.
-We compare the published classes with the published population, then the fitted classes with the fitted population.
+We compare the published classes with the published population. The fitted classes are compared with the fitted residents
+in private households, since residents of homes belong to no household.
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.08% after harmonization."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.31% after harmonization."></picture>
 
 The published breakdown can omit households, so the blue bars show only conflicts visible in the published data.
 Cells short by more than five people also count towards the threshold of more than one person. The percentages describe contradictions between tables.
 They do not measure how many residents were missed or how accurately individual households were located.
 
-Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **33,396 cells**.
+Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **39,321 cells**.
 
 The optional [household audit](tools/check_household_feasibility.py) compares published counts,
 harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
@@ -582,7 +587,7 @@ It writes two separate Parquet reports and leaves all targets unchanged. Run
 
 ### Comparison with local registers
 
-In Braunschweig, the estimated share of one-person households differs from the local register by **3.88 percentage points** on average across 74 areas.
+In Braunschweig, the estimated share of one-person households differs from the local register by **3.89 percentage points** on average across 74 areas.
 In Wolfsburg the corresponding figure is **2.48 percentage points** across 41 areas.
 Both figures are mean absolute errors weighted by household counts.
 The registers refer to 31 December and 31 March 2022 respectively. Their dates and definitions differ from the census.
