@@ -6,6 +6,43 @@ population by age and sex, household membership rates and annual dwelling stocks
 `--region de --controls-only` command checks the official controls. The grid workflow currently
 prepares Greater Braunschweig. A new region needs its own geographic extract and dated observations.
 
+## Greater Braunschweig 2025 for eqasim
+
+The regional receipt applies to one private-household input for 31 December 2025.
+The source remains a draft for national publication. The annual command and its
+regional calibration guard still reject modelled geography.
+
+The regional calculation retained the statistical source keys and changed the
+spatial municipality of 35 split squares before fitting the municipal controls.
+Dated cadastral residential footprints, both OSM snapshots and the alternative
+OSM boundary overlay all pointed to the same neighbouring municipality. A further
+square touched only 0.15 m² of cadastral housing and 0.44 m² in OSM. It kept its
+original key. Three squares near Helmstedt remain assigned to Saxony-Anhalt in
+the national ledger. Adding them locally would duplicate the reference.
+Ten assignments from unincorporated areas remain uncertain. Four rely on later
+parcel versions, five on buildings without a cadastral housing classification
+and one on mixed coverage. Together they carry 48.04 estimated residents.
+
+The refit covers 113 municipalities and 45,359 cells. The 1,133,421 residents
+include 19,042.83 estimated outside private households. All 45,073 household
+controls passed independent composition checks at an absolute tolerance of
+0.000001. There are 3,010 warnings about soft family targets. Over 189 districts
+in seven municipalities the mean absolute error was 32.97 residents, compared
+with 33.02 before these changes and 29.64 for the previous year's population
+shares alone. The shares alone supply no consistent household or age grid.
+The district sample has been used in earlier experiments. There is no independent
+observation of the population of each 100 m cell in 2025.
+
+To check the archived run, use `python -m cleancensus.estimation.bs2025 RUN`.
+The folder must contain the original `clean/` export, `decisions.csv`,
+`audit/summary.json`, `enumeration.csv` and `scores.csv`. The command verifies
+the reviewed files and prints a receipt. It never rewrites the manifest. Each
+new fit requires a new review. The eqasim release record also pins the five
+prepared input tables. The calculation uses Zensus data, LSN controls, municipal
+registers, LGLN cadastral data, LVermGeo Sachsen-Anhalt and © OpenStreetMap contributors.
+
+## Earlier regional study
+
 **Reproducibility.** The figures below document a regional study. Its `cohort_care_lagged`
 population surface, `adaptive` building weights and the builders for the two household inputs
 were prepared outside this repository. Running the packaged annual and regional commands alone

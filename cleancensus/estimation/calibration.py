@@ -98,6 +98,26 @@ def household_targets(z, w, g):
     return other
 
 
+def _polish(step, q, lower, upper):
+    """Reduce numerical residuals without leaving the available housing bounds."""
+    free = (step > lower + 1e-8) & (step < upper - 1e-8)
+    if not free.any():
+        return step
+    residual = q.T @ step
+    # A direction supported almost entirely by cells at their limits can
+    # amplify round-off. Retry without those directions before the primal fit.
+    for cutoff in (1e-11, 1e-6):
+        fix = step.copy()
+        fix[free] -= linalg.lstsq(q[free].T, residual, cond=cutoff)[0]
+        if (
+            (fix >= lower - 1.0e-10).all()
+            and (fix <= upper + 1.0e-10).all()
+            and np.linalg.norm(q.T @ fix) < np.linalg.norm(residual)
+        ):
+            return fix
+    return step
+
+
 def calibrate(z, w, prior):
     """Minimize squared district misses plus a penalty on squared changes per resident."""
     damping = 0.1
@@ -166,17 +186,7 @@ def calibrate(z, w, prior):
         options={"gtol": 1.0e-10, "maxiter": 500},
     )
     step = np.clip(mat @ opt.x, lower, upper)
-    # Clean up only the residuals due to solver precision, away from bounds.
-    free = (step > lower + 1e-8) & (step < upper - 1.0e-8)
-    if free.any():
-        fix = step.copy()
-        fix[free] -= linalg.lstsq(q[free].T, q.T @ step, cond=1e-11)[0]
-        if (
-            (fix >= lower - 1.0e-10).all()
-            and (fix <= upper + 1.0e-10).all()
-            and np.linalg.norm(q.T @ fix) < np.linalg.norm(q.T @ step)
-        ):
-            step = fix
+    step = _polish(step, q, lower, upper)
     if np.abs(opt.jac).max() >= 2.0e-5 or np.abs(a.T @ step).max() >= 1.0e-7:
 
         def primal(v):

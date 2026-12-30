@@ -14,6 +14,18 @@ from cleancensus.estimation import (
 )
 
 
+def test_nearly_dependent_free_cells_do_not_force_an_unbounded_correction():
+    # One constraint can only be adjusted through a near-zero coefficient.
+    # Solving it exactly would move the second cell beyond the housing limit.
+    q = np.array([[1., 0.], [0., 1e-8], [0., 1.]])
+    step = np.array([3e-7, 0., 1e-8])
+    hi = np.array([0.05, 0.05, 1e-8])
+    fixed = cal._polish(step, q, -hi, hi)
+    assert np.abs(q.T @ fixed).max() < 1e-7
+    assert np.all(np.abs(fixed) <= hi)
+    np.testing.assert_array_equal(fixed[1:], step[1:])
+
+
 def test_local_shares_capacity_and_fixed_cells():
     # Identical local profiles leave one transferable direction between districts.
     n = 6
