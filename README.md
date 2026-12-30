@@ -175,7 +175,7 @@ and the rows to the totals of the cells in turn. Although each scaling disturbs 
 
 ### Fitting household sizes to the population
 
-A cell with two four-person households needs at least eight residents. If its fitted population is six, the shortfall is two.
+A cell with two four-person households needs at least eight residents. If its fitted population in private households is six, the shortfall is two.
 An extra two residents in another cell cannot cancel that conflict. The open class of six or more counts as six when calculating this minimum.
 
 CleanCensus adjusts the mix of households within **one municipality and one 1 km square at a time**.
@@ -196,13 +196,17 @@ The national fit uses fractional counts. The 90% target refers to the **attainab
 
 - **Boundaries.** A balance cannot cross either the municipal boundary or the edge of a 1 km square. The fit uses municipal boundaries as of 1 January 2022. Cells without a municipal key keep their values.
 - **Four linked tables.** Household size, living arrangement, family type and senior status share the same cell total. Singles, couples, single parents and other groups keep their shared counts consistent wherever the same groups occur.
+- **Residents of homes.** People estimated to live [outside private households](docs/METHOD.md#residents-outside-private-households) are no room for households. The two age limits still count all residents.
 - **Age and size.** A mixed-age household needs at least one resident under 65 and one aged 65 or older. A couple with children needs at least three people. The fit cannot make existing conflicts with these limits worse.
 - **Published counts.** The fit gives priority to numeric size counts when their sum matches the reported household total and their minimum demand fits the reported population. Both totals must be positive. An explicit numeric zero counts. A dash or missing observation carries no weight here.
+- **Published households stay.** A household count that the census publishes above zero keeps at least the smaller of its initial estimate and one household. This holds in all four tables.
 - **Order of decisions.** First meet the 90% target. Then avoid increasing the total distance to eligible published counts wherever feasible. Finally choose a feasible solution with the smallest total absolute change across all 21 categories.
 
 </details>
 
 The [household check](#can-the-listed-households-fit-in-the-cell) reports the remaining conflicts in the national grid.
+The adjustment has a price. It raises the total distance to the published size counts by 14.0 %
+([national results](docs/RELEASES.md#household-estimates)).
 
 ### Balancing categories within a cell
 
