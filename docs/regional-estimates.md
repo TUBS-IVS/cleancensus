@@ -6,6 +6,77 @@ population by age and sex, household membership rates and annual dwelling stocks
 `--region de --controls-only` command checks the official controls. The grid workflow currently
 prepares Greater Braunschweig. A new region needs its own geographic extract and dated observations.
 
+## Using the method elsewhere
+
+The method transfers to other regions when the inputs describe the same population, area and
+date. A new area needs preparation before it can use the regional command. The national command
+currently stops at the municipal controls. For example, with the study files in `study`, run
+
+```bash
+python -m cleancensus.estimation --study study --year 2025 --region de --controls-only
+```
+
+| Scale | What can be reused | What needs work for another year or area |
+| --- | --- | --- |
+| Germany | The 2025 extract has population and housing targets for 10,753 municipalities. | Refresh the population, age, sex, building and dwelling tables. Check municipal identifiers against dated mergers and splits. |
+| Regional annual grid | The procedure for ageing cohorts, splitting off residents outside private households and balancing totals. | Prepare the census extract, a consistent building history, membership rates, household controls and local evidence for changed sites. The bundled grid command currently supports `--region zgb`. |
+| Finer ages | All 113 municipalities received finer age intervals. Seven had counts by single year of age. | Provide age targets for **every** municipality in the regional step. Five of the seven places with single ages also had district data. The two sets differ. |
+| Within municipalities | The final fit uses last December's district shares for 189 districts in seven municipalities. | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
+| Housing | The final fit also uses the previous dwelling stock for 41 Wolfsburg districts. | Supply a complete stock series and a cell assignment for a participating municipality, or leave this extra constraint out. |
+| Evaluation | Match each comparison to its observation date and geographic level. | Reserve target-year district counts for evaluation. Document differences between registers and official totals. If those counts are unavailable, label local accuracy as unknown. |
+
+For the optional last fit the annual grid already contains building weights, local housing market
+information and evidence on communal accommodation. It also contains older district shares for five
+municipalities and a dwelling adjustment in Salzgitter. The comparison in Figure 16 isolates the
+additional regional step on that grid. It does not measure the effect of the neural network.
+
+## Building model experiment
+
+The [training figure](../README.md#how-much-work-does-the-building-model-add) uses a separate
+experiment with **35,115,853 OpenStreetMap buildings** in the Geofabrik Germany extract dated
+1 January 2023. The census labels refer to 15 May 2022. A building contributes its footprint to the
+100 m cell containing its interior point. Inputs include use, area and addresses. The wider set
+adds height, storeys, shape and two rings of neighbouring cells. Missing height or storey data and
+late mapping can make an existing building look new.
+
+The training target is the square root of the published cell population. Each map tile represents
+a 10 km bin with at least one published label. Entire 50 km blocks were held out. The split uses
+EPSG:3035 coordinates in metres. A block is in the test set when
+`(floor(x / 50000) + 3 * floor(y / 50000)) % 7 == 0`. The rectangle covering Greater Braunschweig
+and its buffer was excluded from both sets. Unpublished cells supplied no training targets.
+
+| Model | Features | Fit and save | 2022 count per cell | 2022–25 change per district | 2024–25 change per district |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| XGBoost, local buildings | 9 | 43.43 s | 12.03 | 46.00 | 31.05 |
+| XGBoost, including surroundings | 50 | 94.71 s | 11.09 | 44.96 | 32.17 |
+| Neural network, including surroundings | 50 | 100.93 s | 11.12 | 41.79 | 32.74 |
+
+Errors are mean absolute differences in residents. The first column of errors uses 406,322 held-out
+cells. The other two measure changes in 39 districts of **Braunschweig city**, normalizing each city
+year to the same population. The district results were already known from earlier methods. The
+city test and the final regional check of 189 districts answer different questions.
+
+The two tree fits used 240 trees each. The network used two hidden layers of 64 and 32 units,
+12 epochs and seed 501. On this run the fastest model used nine inputs. With the same 50 inputs
+the network took 6.22 s longer than the trees. The network had the smallest three-year city error.
+The trees did better for the one-year change. All three raw estimates undercounted the national
+test cells in aggregate. The regional workflow uses changes in building weights alongside cohorts
+and other evidence, with official municipal totals fixed.
+
+| Timed part of the experiment | Wall time | Scope |
+| --- | ---: | --- |
+| Prepare features | 64.42 s | Aggregate the extracted buildings. |
+| Fit the three models | 243.55 s | Includes shared setup and loading as well as the three fits above. |
+| Test the models | 9.10 s | Score the held-out 2022 cells. |
+| Apply all three models | 21.01 s | Compute building weights for four city snapshots from 2022 through 2025. |
+
+These are elapsed times on the study machine. They exclude acquiring data, preparing district
+boundaries and running the entire annual estimator. No staff time or monetary costs were measured.
+Compatible weights can be reused without retraining. The regional command consumes an annual
+grid prepared upstream. It neither downloads training data nor trains the network.
+The [compact input table](../tools/readme_figures/tables/annual-study.json) records the measurements,
+spatial split and errors used for the figures. It contains no fitted models.
+
 ## Optional regional calibration
 
 Start every year from its **uncalibrated annual export**. Reapplying a 5% adjustment can otherwise
@@ -101,5 +172,5 @@ These are possible assignment differences, not confirmed errors. The rows below 
 
 The [README figures](../README.md#annual-estimates) use a 1 km square with complete census references
 and a classified regional grid. [The compact figure table](../tools/readme_figures/tables/annual.json)
-contains the cell weights, square classes and the seven district comparisons. Regenerate the four SVGs
+contains the cell weights, square classes and the seven district comparisons. Regenerate all eight SVGs
 with `python -m tools.readme_figures draw`.

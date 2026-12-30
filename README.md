@@ -737,11 +737,47 @@ The regional estimate covers **1,133,421 residents**. The seven municipalities w
 **33.62 residents** after both distributions are scaled to the same municipal totals and **66.54** against
 the register counts as published. District totals cannot tell us whether a particular building is correct.
 
-**For another region**, start with municipal population, age, sex, boundary changes and dwelling counts.
-Add district counts from the previous year, a crosswalk to the grid and finer age totals for the optional
-regional fit. Germany-wide controls are available through the national command. The calibrated 100 m example
-covers Greater Braunschweig. See the [input tables, commands and checks](docs/regional-estimates.md)
-and the [earlier study of annual methods](docs/RELEASES.md#annual-estimates).
+### What another region needs
+
+The national command checks population and housing totals for **10,753 municipalities** in 2025.
+The 100 m workflow currently covers Greater Braunschweig. A new area needs a matching grid, dated
+municipal boundaries, building changes and household data. The main local task is matching each
+year's district tables to the same boundaries and linking those districts to the cells.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-coverage-phone.svg">
+    <img src="docs/assets/readme/annual-coverage.svg" width="100%" alt="All 113 municipalities received finer age data. Seven supplied previous December district counts. Wolfsburg also supplied dwelling counts. The mean absolute error across 189 districts fell from 51.64 to 33.62 residents at equal municipal totals.">
+  </picture>
+</p>
+<p align="center"><b>Figure 16.</b> One dot per municipality. The seven orange dots mark places with district counts. The green ring marks Wolfsburg. Both estimates use the same municipal totals.</p>
+
+The other **106 municipalities** kept the spatial distribution of the annual estimate.
+The 34.9% reduction in mean absolute error applies to the 189 districts in the seven municipalities
+with local data. See the [inputs by region and year](docs/regional-estimates.md#using-the-method-elsewhere)
+for the data needed to repeat the estimate and check it against a separate register.
+
+### How much work does the building model add?
+
+We tested how well building footprints, use, height and nearby development predict the number of
+residents in a cell. The models learned from published census counts outside Greater Braunschweig.
+The regional estimate uses the neural network as one input to the building weights. Official counts
+still determine the population of each municipality.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-training-phone.svg">
+    <img src="docs/assets/readme/annual-training.svg" width="100%" alt="2,609,040 cells for training and 406,322 for testing. Trees with 50 inputs had the lowest error per cell in 2022. The neural network had the lowest error for population changes in 39 Braunschweig districts from 2022 to 2025.">
+  </picture>
+</p>
+<p align="center"><b>Figure 17.</b> Building models in a separate experiment. Blue and orange mark training and test areas. The green window around Braunschweig was kept out of both. The network drawing is schematic.</p>
+
+With the same 50 inputs, the neural network took **6.22 seconds longer** to fit than the trees.
+It estimated the three-year change more closely in this city test. For 2024 to 2025 alone, the
+trees had the smaller error. The trained models can be reused with compatible building data.
+The **21.01 seconds** cover building weights for all three models and four city snapshots together.
+See the [timings, data and limits](docs/regional-estimates.md#building-model-experiment) for what
+that measurement includes and how it differs from a full annual run.
 
 ## Repository layout
 

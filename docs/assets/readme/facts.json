@@ -443,5 +443,64 @@
     36.37
    ]
   ]
+ },
+ "annual-coverage": {
+  "municipalities": 113,
+  "local": 7,
+  "districts": 189,
+  "stock": 1,
+  "stock_districts": 41,
+  "national": 10753,
+  "single": 7,
+  "both": 5,
+  "before": 51.6446,
+  "after": 33.6212
+ },
+ "annual-training": {
+  "train": 2609040,
+  "test": 406322,
+  "districts": 39,
+  "models": [
+   {
+    "id": "C3",
+    "features": 9,
+    "seconds": 43.43,
+    "cell_mae": 12.03385,
+    "change_mae": 46.00413,
+    "last_year_mae": 31.04755
+   },
+   {
+    "id": "C4",
+    "features": 50,
+    "seconds": 94.71,
+    "cell_mae": 11.08761,
+    "change_mae": 44.96222,
+    "last_year_mae": 32.16592
+   },
+   {
+    "id": "C4NN",
+    "features": 50,
+    "seconds": 100.93,
+    "cell_mae": 11.1164,
+    "change_mae": 41.79491,
+    "last_year_mae": 32.74062
+   }
+  ],
+  "training_seconds": 243.55,
+  "aggregation_seconds": 64.42,
+  "validation_seconds": 9.1,
+  "four_years_seconds": 21.01,
+  "network": [
+   64,
+   32
+  ],
+  "epochs": 12,
+  "buildings": 35115853,
+  "excluded_km10": [
+   28.9,
+   24.6,
+   7.7,
+   13.4
+  ]
  }
 }
