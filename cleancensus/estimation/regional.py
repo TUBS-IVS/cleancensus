@@ -205,10 +205,23 @@ def apply_seniors(cells, keys, controls, pooled, senior):
         raise ValueError("Senior totals differ from the calibrated grid")
 
 
+def add_support(cells):
+    """Derive optional diagnostics absent from the ordinary fit_private export."""
+    if "has_reference_2022" not in cells:
+        cells["has_reference_2022"] = cells[h.REF + h.POP].notna()
+    if "adult_shortfall" not in cells:
+        ages = cells[cal.PRIV].to_numpy().reshape(len(cells), 2, 101)
+        adults = ages[:, :, 18:].sum((1, 2))
+        cells["adult_shortfall"] = (cells[h.HH_ADJ_100] - adults).clip(lower=0.0)
+    if "spatial_model" not in cells:
+        cells["spatial_model"] = cells.method
+
+
 def prepare_cells(annual, year):
     cells = pd.read_parquet(annual / "cells_100m.parquet")
     if not cells.year.eq(year).all() or cells.method.eq(METHOD).any() or cells.empty:
         raise ValueError("Expected an uncalibrated annual grid for the specified year")
+    add_support(cells)
     seed = [*h.AGES, h.HH_ADJ_100, "private_estimate", h.OWN_100]
     derived = h._grid(cells[seed].head(1), "100m").columns.difference(seed).tolist()
     cells.drop(
@@ -281,6 +294,22 @@ def run(annual, inputs, output):
     year = manifest["year"]
     if manifest["reference_date"] != f"{year}-12-31" or manifest["method"] == METHOD:
         raise ValueError("Expected an uncalibrated year-end export")
+    coverage = manifest["coverage"]
+    conflicts = manifest["conflicts"]
+    if (
+        manifest.get("release_blockers")
+        or manifest.get("release_status") == "draft"
+        or manifest.get("coverage_status", "complete") != "complete"
+        or manifest.get("territory_status") == "unresolved"
+        or conflicts["unassigned_ars"]
+        or conflicts["unresolved_cells"]
+        or coverage.get("unassigned_ars")
+        or coverage.get("unresolved_territory_cells")
+        or coverage.get("unassigned_cells_2022")
+    ):
+        raise ValueError(
+            "Resolve annual coverage and release blockers before calibration"
+        )
     for name in ["cells_100m.parquet", "controls.csv", "balance.csv"]:
         if h.sha256(annual / name) != manifest["outputs_sha256"][name]:
             raise ValueError(f"Annual checksum mismatch for {name}")
@@ -300,6 +329,7 @@ def run(annual, inputs, output):
             "cell_id", verify_integrity=True
         )
     metadata = {
+        "coverage": coverage,
         "annual_sha256": h.sha256(annual / "manifest.json"),
         "inputs_sha256": {name: h.sha256(inputs / name) for name in files},
         "district_municipalities": int(prior.ars.nunique()),

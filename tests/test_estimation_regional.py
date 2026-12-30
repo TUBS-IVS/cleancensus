@@ -108,3 +108,31 @@ def test_wrong_prior_date_and_compounded_run_are_rejected(tmp_path):
     with pytest.raises(ValueError, match="uncalibrated"):
         regional.run(tmp_path, tmp_path, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_normal_export_derives_missing_support_without_marking_new_sites_as_old():
+    cells = pd.DataFrame(0.0, index=range(2), columns=cal.PRIV)
+    cells["private_M_AGE_40"] = [1.0, 2.0]
+    cells[h.HH_ADJ_100] = 2.0
+    cells[h.REF + h.POP] = [2.0, np.nan]
+    cells["method"] = "cohort"
+    regional.add_support(cells)
+    assert cells.has_reference_2022.tolist() == [True, False]
+    assert cells.adult_shortfall.tolist() == [1.0, 0.0]
+    cells["has_reference_2022"] = False
+    regional.add_support(cells)
+    assert not cells.has_reference_2022.any()
+
+
+def test_annual_geography_blocker_survives_calibration(tmp_path):
+    meta = dict(
+        year=2025,
+        reference_date="2025-12-31",
+        method="cohort",
+        coverage={},
+        conflicts=dict(unassigned_ars=["031010000000"], unresolved_cells=0),
+    )
+    (tmp_path / "manifest.json").write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="coverage"):
+        regional.run(tmp_path, tmp_path, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
