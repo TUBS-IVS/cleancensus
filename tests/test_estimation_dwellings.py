@@ -42,6 +42,26 @@ def test_housing_uses_confirmed_growth_and_excludes_demolition():
     assert frame.dwellings.tolist() == pytest.approx([494, 0, 16, 7])
 
 
+def test_capacity_limits_site_growth_even_after_household_transfers():
+    frame = cells()
+    frame[HH_ADJ_100] = [465., 9., 7., 8.]
+    changes = pd.DataFrame({"cell_id": ["x", "y"], "status": ["changed", "changed"],
+                            "volume_change": [100., 100.], "change": [1., 3.]})
+    fit_dwellings(frame, pd.Series({"a": 518., "b": 8.}), changes)
+    assert frame.dwelling_prior.tolist() == pytest.approx([500, 5, 13, 8])
+    assert frame.dwelling_growth_site.tolist() == pytest.approx([0, 1, 3, 0])
+    assert frame.dwelling_growth_stock.tolist() == pytest.approx([6, 0, 0, 0])
+    assert frame.dwellings.tolist() == pytest.approx([500, 5, 13, 8])
+    assert frame.uncovered_households.tolist() == pytest.approx([0, 4, 0, 0])
+
+
+def test_capacity_does_not_overload_only_site_without_other_stock():
+    changes = pd.DataFrame({"cell_id": ["z"], "status": ["changed"],
+                            "volume_change": [100.], "change": [1.]})
+    with pytest.raises(ValueError, match="spatial support"):
+        fit_dwellings(cells(), pd.Series({"a": 508., "b": 10.}), changes)
+
+
 def test_short_municipality_is_visible_without_taking_from_its_neighbour():
     frame = cells()
     fit_dwellings(frame, pd.Series({"a": 508., "b": 6.}))

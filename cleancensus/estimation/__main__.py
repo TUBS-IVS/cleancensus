@@ -119,6 +119,11 @@ def _reference(folder, audit, geo, rates, original, year):
     return result, members, history.reset_index()
 
 
+def _region_codes(data, column):
+    codes = data[[ARS, column]].dropna().drop_duplicates()
+    return codes.set_index(ARS, verify_integrity=True)[column]
+
+
 def _territory(data, parents, geo, controls, folder, year, decisions=None, current_free=None):
     """Keep the original footprint and account for each cell before calibration."""
     target = data[ARS].isin(geo.index)
@@ -149,9 +154,7 @@ def _territory(data, parents, geo, controls, folder, year, decisions=None, curre
     # census code after a transfer. Unknown successor codes remain missing.
     for column in ("RegioStaR7", "RegioStaR2"):
         if column in data:
-            codes = data[[ARS, column]].dropna().drop_duplicates()
-            lookup = codes.set_index(ARS, verify_integrity=True)[column]
-            data.loc[target, column] = original.target_ars.map(lookup)
+            data.loc[target, column] = original.target_ars.map(_region_codes(data, column))
     data.loc[target, ARS] = original.target_ars
     included = ~original[CELL].isin(outside)
     unassigned = original.loc[included & ~original.target_ars.isin(controls.ars)]
@@ -191,6 +194,7 @@ def _expand(cells, new):
     """Keep new sites in the grid, with no prior household or residence evidence."""
     extra = new.loc[~new.cell_id.isin(cells[CELL]), ["cell_id", "ars"]].rename(
         columns={"cell_id": CELL, "ars": ARS})
+    cells = cells.assign(has_reference_2022=True)
     if extra.empty:
         return cells
     coords = extra[CELL].str.extract(r"^CRS3035RES100mN([0-9]+00)E([0-9]+00)$")
@@ -200,7 +204,12 @@ def _expand(cells, new):
     for key, resolution in [(PARENT, 1000), ("GITTER_ID_10km", 10000)]:
         extra[key] = extra[CELL].map(lambda cell: parent_gitter_id(cell, resolution))
     extra["complete_parent"] = False
+    extra["has_reference_2022"] = False
+    for column in ("RegioStaR7", "RegioStaR2"):
+        if column in cells:
+            extra[column] = extra[ARS].map(_region_codes(cells, column))
     # Zero support sends residents to the explicit unresolved margin in fit_private.
+    extra = pd.concat([extra, pd.DataFrame(0., index=extra.index, columns=AGES)], axis=1)
     for col in [POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR, *MINORS, OWN_100, RENT_100,
                 *DWELLING_FIELDS]:
         if col in cells:
@@ -386,7 +395,10 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
         folder = root / "spatial"
         cells, population, changes = _capacity(cells, excluded, controls, folder, year, hashes)
         spatial["capacity"] = changes.status.value_counts().to_dict()
-        spatial_note = "Cohort estimate with confirmed volume changes and demolished sites excluded."
+        spatial_note = ("Cohort estimate with confirmed volume changes and demolished sites excluded. "
+                        "Allow at most one additional dwelling per added resident equivalent at a site. "
+                        "Allocate remaining growth by other surviving census stock. dwelling_growth_site "
+                        "and dwelling_growth_stock describe the prior before household transfers.")
         reports["capacity.csv"] = changes
         if method == "estip":
             population, blend = _blend(cells, population, controls, changes, folder, year, alpha, hashes)
@@ -473,11 +485,16 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
             "size_dashes": int(rates.persons.isna().sum()), "pooled_rows": int(pooled.sum()),
             "open_size": "Use municipal v9 residual occupancy if stable to one added household. "
                          "Otherwise pool at district, then region level. Minimum six.",
+            "household_comparison": "Replay the household model on unchanged census ages on the same "
+                                    "geography. household_method_effect = households_model_2022 minus "
+                                    "households_v9. household_change = households minus households_model_2022.",
             "households": "Seed local v9 AB90 size profiles with one person's weight from local S01 "
                           "estimates. Rake members below 65 and 65+ separately within municipalities, "
                           "preserving cell persons and municipal members per size. Rescale v9 living, "
                           "family and tenure shares. Bound mixed households by private age margins. "
-                          "Families with minors are capped by family group and the cell's private under-18 population.",
+                          "Families with minors are a separate family signal, bounded by living arrangement, "
+                          "family group, private minors and adults. Redistribute capped amounts by available "
+                          "room within type and municipality in column order. Report unallocated amounts.",
             "housing": "Annual dwellings use the municipal stock including vacancies and the broad "
                        "v9 building-type baseline. The original room and building-type fields refer "
                        "to 2022. One dwelling per household is a balancing assumption.",

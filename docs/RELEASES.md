@@ -1,111 +1,111 @@
 # Germany at the 2022 census date
 
-The three national profiles share a grid of 3,148,482 cells of 100 m and 212,758 squares of 1 km.
-The data describe **15 May 2022**. A new data version changes how the estimates fit together.
-The reference date stays the same. The version of the Python package is separate.
+The national grids describe **15 May 2022**. They contain **3,148,482 cells of 100 m** and **212,758 squares of 1 km**.
+The [national profile](../config_denoise.toml) fits twelve topics. The other ten are available separately.
+The [configuration guide](CONFIG.md#configuration) lists the required inputs, commands and output tags.
+Use both Parquet files from the same completed run.
 
-| Profile | Output tag | Where to start | What changes |
-|---|---|---|---|
-| [v8](../config_v8.toml) | `v8_midctrl_dn` | Raw census tables | Denoised national reference, including the original final rake |
-| [v8.1](../config_v81.toml) | `v8.1_midctrl_dn` | Completed v8 | AB90 reconciles 21 household categories |
-| [v9](../config_denoise.toml) | `v9_ab90_midctrl_dn` | Completed v8.1 | Balances independent categories within 100 m cells |
+## Published and harmonized counts
 
-Use the [quick start](../README.md#quick-start) to build missing versions. On an existing installation,
-retain the input release, including its reports, manifest and denoising files. Select **both** Parquet
-files by the exact target tag. The similarly named experimental `v9_midctrl_dn` predates the national
-AB90 release. It is not an input to this chain. The [full catalog](../config_full.toml) is a separate
-raw-data profile with all 22 topics. The national profile fits eight base and four additional topics.
+Each row sums the visible categories of one 100 m table across Germany, then the fitted counts in those same categories.
+A missing entry does not establish that the count was zero. The visible sum may differ from a separately published total.
+
+| Table | Published categories, millions | Harmonized categories, millions |
+|---|---:|---:|
+| Dwellings by floor area | 33.89 | 41.80 |
+| Dwellings by number of rooms | 39.02 | 41.80 |
+| Buildings by type | 17.52 | 19.95 |
+| Households by size | 37.55 | 40.23 |
+| Households by family type | 37.95 | 40.23 |
+| Households by senior status | 38.79 | 40.23 |
+
+See [Figures 9 and 10](../README.md#corrected-values) for a breakdown by cell size and the
+[figure sources](../tools/readme_figures/README.md#origin-of-the-numbers) for the calculation.
 
 ## Household estimates
 
-The [AB90 objective](METHOD.md#household-reconciliation) measures the minimum number of people needed by
-the estimated households of a cell. It sums positive differences from the cell population, including
-differences below one. This simple total therefore differs from a report filtered to the largest
-conflicts. The count in the last row below uses a strict threshold of five people.
+The [household adjustment](METHOD.md#household-reconciliation) measures the minimum number of residents required by the
+six household size classes. The open class counts as six. A shortfall arises when this minimum exceeds a cell’s population.
+A surplus elsewhere cannot cancel it. The measure detects contradictions between tables, not missing people.
 
-| Nationwide measure | v8 | v8.1 and v9 |
+The [paired comparison](../README.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
+published totals for both households and residents. Each side uses its own population and size counts. The published side
+can miss conflicts where the breakdown is incomplete. Both thresholds are strict and the second group is a subset of the first.
+
+| Cells with a shortfall | Published | Harmonized |
 |---|---:|---:|
-| Minimum shortfall in people, rounded | 3,537,067 | 1,086,515 |
-| Cells with a shortfall above one | 986,244 | 335,695 |
-| Cells with a shortfall above five | 172,115 | 33,396 |
+| Above one person | 871,793 (34.42%) | 291,681 (11.51%) |
+| Above five people | 502,543 (19.84%) | 27,317 (1.08%) |
 
-AB90 compared 397,129 eligible numeric entries from the original household-size table. It operated
-within 229,547 intersections of municipalities and 1 km squares. Of the 10,877 distinct regional keys,
-10,794 had a lower shortfall and 83 were unchanged within `1e-6`. The 258 cells without a key kept their
-original values. The maximum difference in a household class total within an intersection was below
-`3.3e-9`. The 1 km grid was unchanged.
+Across the **entire grid**, 335,695 cells have a fitted shortfall above one and 33,396 above five. Summing all positive
+shortfalls, including fractions below one, gives 1,086,515 person equivalents after rounding.
 
-The extent of the adjustment matters. Half the sum of absolute changes in the six size classes was
-4.74 % of their total. Measured within the open class of six or more, it was 31.47 %. These are
-changes in estimated counts. They do not represent observed moves. For studies of large households
-compare the results with v8. More than one distribution can reach the same optimum.
+The optimization covered 229,547 intersections of municipalities and 1 km squares and used 397,129 eligible published
+size counts. It left the 258 cells without a municipality key unchanged. The largest drift in a household class total
+within an intersection was below `3.3e-9`. The 1 km totals stayed fixed.
+
+For each area the optimizer requires at least 90% of the attainable reduction. It can change the mix of households
+substantially. Half the sum of absolute changes in the six size classes was 4.74% of their total. Within the open class
+of six or more, it was 31.47%. These changes describe a fitting step, not observed moves. Results for large households
+deserve particular caution. Several distributions can achieve the same objective.
 
 ### Evidence from cities and rural areas
 
-The regional study compared protection of plausible published values (A), joint household fitting
-(B), building-based estimates (C) and their combinations. The building-based variant did not provide
-sufficient evidence to use it for household allocation. The follow-up covered 43,532 cells in 113
-municipalities. Independent data were available for areas of Braunschweig and Wolfsburg.
+The regional study covered 43,532 cells in 113 municipalities. Independent household counts were available for
+areas of Braunschweig and Wolfsburg. The table shows household-weighted mean absolute errors of the one-person
+household share in percentage points, using area overlap.
 
-| Area and register date in 2022 | Areas | v8 | AB90 |
-|---|---:|---:|---:|
-| Braunschweig, 31 December | 74 | 3.909 | 3.885 |
-| Wolfsburg, 31 March | 41 | 2.480 | 2.478 |
+| Register and date in 2022 | Areas | Mean absolute error, percentage points |
+|---|---:|---:|
+| Braunschweig, 31 December | 74 | 3.885 |
+| Wolfsburg, 31 March | 41 | 2.478 |
 
-Values are household-weighted mean absolute errors of the one-person household share in percentage
-points, using area overlap. Register dates and definitions differ from the census. The small
-differences support a limited conclusion. The improvements in consistency are much larger than the
-observed improvements in these comparisons. Independent evidence at the level of rural cells is lacking.
+Register dates and definitions differ from the census. The area comparisons cannot establish true household locations.
+Independent evidence at the level of rural cells is lacking. The national fit does not assign households to buildings.
 
 ## Category totals
 
-Each category is checked in 211,444 squares with matching cells. The threshold is
-`0.00001 + 0.000001 × |square value|`. One square can count more than once if several categories
-miss their targets. A residual above this threshold can be less than one dwelling, building or person.
+The final check compares sums of 100 m categories with the fitted 1 km values in **211,444 squares** with matching cells.
+The 3,148,437 matched cells exclude 45 recorded cells without a corresponding square.
+The tolerance is `0.00001 + 0.000001 × |square value|`. For each of the following seven independent tables, every checked
+category meets this tolerance after the last adjustment.
 
-| Active independent table | Squares corrected | Category violations in v8.1 | In v9 |
+| Independent table | Squares needing adjustment | Cells adjusted | Remaining violations |
 |---|---:|---:|---:|
-| Marital status | 3 | 8 | 0 |
-| Dwellings by heating fuel | 43 | 205 | 0 |
+| Marital status | 3 | 6 | 0 |
+| Dwellings by heating fuel | 43 | 1,289 | 0 |
 | Buildings by heating system | 0 | 0 | 0 |
-| Dwellings by number of rooms | 6 | 34 | 0 |
-| Dwellings by floor area | 5 | 64 | 0 |
-| Buildings by type | 224 | 449 | 0 |
-| Dwellings by building type | 827 | 2,247 | 0 |
-| **Total category violations** | | **3,007** | **0** |
+| Dwellings by number of rooms | 6 | 107 | 0 |
+| Dwellings by floor area | 5 | 89 | 0 |
+| Buildings by type | 224 | 1,844 | 0 |
+| Dwellings by building type | 827 | 11,904 | 0 |
 
-The saved v9 file differs in 14,633 cells (0.46 %) across 1,009 distinct squares. Of 579 columns,
-518 are identical, including all population and household fields. The largest change to the sum
-of a cell's categories was below `1.2e-13`. The largest remaining difference between the sum of
-100 m cells and its 1 km category was 0.000244, within the relative tolerance for that category.
-
-Nine of the original discrepancies reached at least one dwelling. The others were smaller.
-The [per-topic results](results/v9/residuals.csv) contain all 16 independent tables, including the
-separate optional run. Each row gives the number of comparable squares and the maximum absolute
-discrepancy before and after the adjustment. A relative tolerance means that the largest absolute
-discrepancy need not be the one closest to failing.
+One cell or square can appear in several rows. The final adjustment affected 14,633 distinct cells in 1,009 squares.
+It left population and household counts unchanged. The largest remaining absolute category discrepancy was 0.000244,
+within the relative tolerance for that category. In the [per-topic results](results/v9/residuals.csv), `before` and
+`after` refer to the final balancing step on the fitted values. The published census is the baseline only in the
+two comparisons above.
 
 ### Reading the checks
 
-The two national reports cover the same 327 rules, with the same number of comparisons for every rule.
-Of the 251 rules marked `guaranteed`, 166 passed in v8.1 and 223 in v9. The 28 remaining rules outside
-tolerance concern country of birth and the four linked household tables. They contain 1,002 discrepancies,
-the largest about 0.5435. Across all guaranteed rules, the count fell from 4,009 to 1,002. The file of
-household conflicts is byte-identical to v8.1.
-
-The other 76 rules are comparisons between census tables that may cover different populations.
-In the checks on building capacity, six rules had one additional discrepancy each and three rules
-had six fewer in total. The number of discrepancies of at least one unit stayed fixed. The sum of
-absolute differences decreased by about 0.14 dwelling equivalents. See the [report guide](DATA.md#consistency-report)
-for the distinction between release checks and diagnostics.
+Of 327 rules, 251 are labelled `guaranteed` and 223 of these meet their tolerance. The 28 remaining rules concern
+country of birth and four linked household tables. Of 1,002 discrepancies, 986 occur in 27 rules comparing the
+100 m cells with their 1 km squares. The remaining 16 concern country-of-birth subgroups within 100 m cells.
+The largest discrepancy is about 0.5435.
+The other 76 rules are diagnostics. They can compare different populations and include the minimum household
+size check above. The [report guide](DATA.md#consistency-report) explains how to interpret the flags.
 
 ### Heating fuels
 
-In square `CRS3035RES1000mN3155000E4121000`, electricity accounted for 221.58642 dwellings summed over
-55 cells, compared with 217.72583 at 1 km. Gas accounted for 980.82188 compared with 984.48896.
-The adjustment reduced electricity by 3.86 and added 3.67 to gas and 0.19 to the other fuels, rounded.
-Every transfer took place within one cell. The [animated figure](assets/readme/fuel-transfer.svg) combines
-them to show the change for the whole square.
+The [animated example](assets/readme/fuel-transfer.svg) shows one square in Bochum,
+`CRS3035RES1000mN3155000E4121000`. Its 55 recorded cells all have municipal key `059110000000`.
+The other 45 positions in this particular square have no row in the grid. They are unrelated to the nationwide
+count of recorded cells without a matching parent.
+
+The published 100 m counts sum to 221 electrically heated dwellings. The initial fit gives 221.58642 and the
+fitted 1 km target is 217.72583. To close the gap, the last step reallocates 3.86 dwelling equivalents from
+electricity to gas (3.67) and other fuels (0.19), rounded. Each transfer stays inside one cell.
+The example illustrates the largest absolute discrepancy for this table.
 
 ### Optional tables
 
@@ -121,17 +121,14 @@ and age of children. The tenth table, citizenship groups, fits a subtotal and it
 steps. A direct transfer would make these constraints compete. It stays outside the adjustment, as do
 country of birth and the four household tables in the national profile.
 
-The nine independent optional tables went from 589 category discrepancies to zero. This includes
-292 discrepancies in the heating system of dwellings and 222 in the two-way citizenship table. The
-separate hierarchy of citizenship groups has 516 category discrepancies before and after the fit's
-final correction step. Five reach one person, with a maximum of 1.91. This optional hierarchy is
+All nine independent optional tables meet the tolerance. The separate hierarchy of citizenship groups has 516
+category discrepancies. Five reach one person, with a maximum of 1.91. This optional hierarchy is
 absent from the production profile. The transfer used for disjoint categories cannot guarantee
 its nested totals.
 
 ## Identifying the release
 
-The national run of 28 December 2026 used the candidate profile `config_v9.toml`, now named
-`config_denoise.toml`. Its settings and the numerical code are unchanged. The SHA-256 digests
+The national run took place on 28 December 2026. The SHA-256 digests
 identify the two validated Parquet files. Rewriting the same data with a different library version
 can change the digest.
 
@@ -142,7 +139,7 @@ can change the digest.
 
 ## Annual estimates
 
-A separate 2025 experiment in the Braunschweig region started from v8. Fixed age and sex shares and
+A separate 2025 experiment in the Braunschweig region started from the initial denoised census grids. Fixed age and sex shares and
 ageing cohorts both reproduced the 3,842 municipal controls across 113 municipalities after accounting
 for territorial changes. A merger permits aggregation of the previous territories. A split needs
 dated assignments or other evidence of the new boundaries. An unresolved assignment limits the use
@@ -233,8 +230,18 @@ blocks release even if the municipal controls match. Check `balance.csv`, `contr
 The regional estimator allocates the municipal dwelling stock, including vacancies, using
 the adjusted census total by building type. This includes dwellings in residential halls
 and non-residential buildings. The original room and building-type fields refer to 2022.
-Confirmed increases in residential volume guide net growth where available. Otherwise,
-the estimator scales the existing stock. Confirmed demolitions remove the original stock.
+In capacity mode the increase at a confirmed site is capped at its estimated additional
+resident capacity, an upper bound of one dwelling per additional resident. Remaining growth
+uses other existing stock. The two components are `dwelling_growth_site` and
+`dwelling_growth_stock`. The 100 m field `dwelling_site_limit` carries finite limits into
+regional redistribution. A blank means no site-specific limit. A target without spatial support stops the run. Confirmed
+demolitions remove the original stock.
+
+Compare `households` with `households_model_2022` in `balance.csv` to measure the annual change.
+The latter applies the same model to the census ages. The raw difference from the harmonized
+census total (`households_v9`) combines `household_method_effect` and `household_change`.
+The family signal is capped locally and redistributed within a municipality where possible.
+`minor_families_unallocated` records any amount with no room left.
 
 `dwelling_prior` gives this initial allocation. `dwelling_shortfall` measures how much it
 falls short of one dwelling per estimated household. For `dwellings`, the estimator first

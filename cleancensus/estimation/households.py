@@ -113,6 +113,39 @@ def _senior_status(cells, sizes, members, seniors, occupancy):
     return np.column_stack([x.sum(axis=1) for x in (only, mixed, sizes - mixed - only)])
 
 
+def _minor_families(cells, result, children):
+    """Keep family types distinct from estimates of households containing minors."""
+    old = cells[MINORS].to_numpy(float)
+    if not np.isfinite(old).all() or (old < 0).any():
+        raise ValueError("Invalid reference families with minors")
+    prior = old * _ratio(result[HH_ADJ_100].to_numpy(), cells[HH_ADJ_100].to_numpy())[:, None]
+    limits = result[LIVING[1:6]].to_numpy(float)
+    adults = (result.private_estimate.to_numpy() - children).clip(min=0)
+    counts = np.minimum(prior, limits)
+    groups = ((slice(0, 3), FAMILY[2]), (slice(3, 5), FAMILY[3]))
+    for cols, key in groups:
+        counts[:, cols] *= np.minimum(1, _ratio(result[key].to_numpy(), counts[:, cols].sum(1)))[:, None]
+    parents = np.array([2., 2., 2., 1., 1.])
+    factor = np.minimum(_ratio(children, counts.sum(1)), _ratio(adults, counts @ parents))
+    counts *= np.minimum(1, factor)[:, None]
+    capped = prior - counts
+
+    # Return only the same family type within the municipality. Update shared
+    # child, adult and family margins after each type consumes some of the room.
+    for cols, key in groups:
+        for i in range(cols.start, cols.stop):
+            room = np.minimum.reduce([limits[:, i] - counts[:, i],
+                                      result[key].to_numpy() - counts[:, cols].sum(1),
+                                      children - counts.sum(1),
+                                      (adults - counts @ parents) / parents[i]]).clip(min=0)
+            pool = pd.DataFrame({"ars": cells[ARS], "room": room, "excess": capped[:, i]})
+            totals = pool.groupby("ars").transform("sum")
+            counts[:, i] += room * np.minimum(1, _ratio(totals.excess, totals.room))
+    result[MINORS] = counts
+    result["minor_families_prior"] = prior.sum(1)
+    result["minor_families_capped"] = capped.sum(1)
+
+
 def check_private(cells):
     """Reject impossible floating-point margins before any downstream rounding."""
     minimum = cells[SIZE].to_numpy() @ np.arange(1, 7)
@@ -132,9 +165,15 @@ def check_private(cells):
     if MINORS[0] in cells:
         ages = [f"private_{sex}_AGE_{age}" for sex in ("M", "F") for age in range(18)]
         counts = cells[MINORS].to_numpy(dtype=float)
+        children = cells[ages].sum(axis=1)
+        pairs = counts[:, :3].sum(1)
+        singles = counts[:, 3:].sum(1)
         if (not np.isfinite(counts).all() or (counts < 0).any()
-                or (counts.sum(axis=1) > cells[ages].sum(axis=1) + 1e-7).any()):
-            raise ValueError("Invalid family counts for the available private minors")
+                or (counts > cells[LIVING[1:6]].to_numpy() + 1e-7).any()
+                or (pairs > cells[FAMILY[2]] + 1e-7).any() or (singles > cells[FAMILY[3]] + 1e-7).any()
+                or (pairs + singles > children + 1e-7).any()
+                or (2 * pairs + singles > cells.private_estimate - children + 1e-7).any()):
+            raise ValueError("Invalid family counts for the available parents and private minors")
 
 
 def _matrix(cells, population):
@@ -262,15 +301,19 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     open_sizes = _open_sizes(source[ARS], observed, source[SIZE[-1]])
     occupancy = np.tile(np.arange(1., 7.), (len(cells), 1))
     occupancy[:, -1] = cells[ARS].map(open_sizes.open_size_mean)
-    members, seniors = _members(cells[ARS], private_ages, rates, cells[SIZE].to_numpy(float) * occupancy)
-    if balance_adults:
-        adults = private_ages[:, :, 18:].sum(axis=(1, 2))
-        _balance_adults(cells[ARS], members, seniors, occupancy, adults)
+
+    def membership(ages):
+        members, seniors = _members(cells[ARS], ages, rates, cells[SIZE].to_numpy(float) * occupancy)
+        if balance_adults:
+            _balance_adults(cells[ARS], members, seniors, occupancy, ages[:, :, 18:].sum(axis=(1, 2)))
+        return members, seniors
+
+    members, seniors = membership(private_ages)
     sizes = members / occupancy
     family = _family(cells, sizes)
     status = _senior_status(cells, sizes, members, seniors, occupancy)
     geo = [CELL, PARENT, ARS, "GITTER_ID_10km", "x_mp_100m", "y_mp_100m",
-           "RegioStaR7", "RegioStaR2", "complete_parent"]
+           "RegioStaR7", "RegioStaR2", "complete_parent", "has_reference_2022"]
     result = cells[[c for c in geo if c in cells]].copy()
     for key in ("year", "method"):
         result[key] = np.asarray(population[key].unique()).item()
@@ -278,7 +321,16 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     result["private_estimate"], result["unresolved"] = private, unresolved
     result["outside_estimate"] = outside
     if balance_adults:
+        adults = private_ages[:, :, 18:].sum(axis=(1, 2))
         result["adult_shortfall"] = np.maximum(0, sizes.sum(axis=1) - adults)
+    if AGES[0] in source:
+        # Replay the same fit on census ages, including the same support and outside shares.
+        census = source[AGES].to_numpy(dtype=float, copy=True).reshape(-1, 2, 101)
+        if not np.isfinite(census).all() or (census < 0).any():
+            raise ValueError("Invalid census ages for the household comparison")
+        census *= np.where(cells[HH_ADJ_100].gt(0), 1 - outside_share, 0)[:, None, None]
+        census_members, _ = membership(census)
+        result["households_model_2022"] = (census_members / occupancy).sum(axis=1)
     result = result.join(open_sizes, on=ARS, validate="many_to_one")
     result["reference_2022_minimum_gap"] = source[SIZE[-1]] * 6 - residual
     result["size_6plus_members"] = members[:, -1]
@@ -291,18 +343,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
             cells[OWN_100].to_numpy(float), (cells[OWN_100] + cells[RENT_100]).to_numpy(float))
         result[RENT_100] = result[HH_ADJ_100] - result[OWN_100]
     if MINORS[0] in cells:
-        # Preserve the signal for children, bounded by the fitted family classes.
-        for cols, cap in ((MINORS[:3], FAMILY[2]), (MINORS[3:], FAMILY[3])):
-            old = cells[cols].to_numpy(float)
-            estimate = old * _ratio(result[HH_ADJ_100].to_numpy(), cells[HH_ADJ_100].to_numpy())[:, None]
-            scale = np.maximum(1, _ratio(estimate.sum(axis=1), result[cap].to_numpy()))
-            result[cols] = estimate / scale[:, None] * (result[cap].to_numpy() > 0)[:, None]
-        # Every family with a minor needs at least one child in the cell.
-        # Reduce the five estimates proportionally, leaving household totals intact.
-        children = private_ages[:, :, :18].sum(axis=(1, 2))
-        counts = result[MINORS].to_numpy()
-        factor = np.minimum(1, _ratio(children, counts.sum(axis=1)))
-        result[MINORS] = counts * factor[:, None]
+        _minor_families(cells, result, private_ages[:, :, :18].sum(axis=(1, 2)))
     for col in DWELLING_FIELDS:
         if col in cells:
             result[col] = cells[col].astype(float)
@@ -331,17 +372,34 @@ def fit_dwellings(cells: pd.DataFrame, targets: pd.Series, changes=None) -> None
         return pd.Series(values, index=cells.index).groupby(keys).transform("sum").to_numpy()
 
     growth = np.zeros(len(cells))
+    ceiling = np.full(len(cells), np.inf)
     if changes is not None:
         sites = changes.set_index("cell_id", verify_integrity=True).reindex(cells[CELL])
-        stock[sites.status.eq("demolished").to_numpy()] = 0
-        growth = sites.volume_change.where(sites.status.isin(["new", "changed"]), 0).clip(lower=0).to_numpy()
-    # Allocate net increases to confirmed additions, otherwise use census shares.
+        gone = sites.status.eq("demolished").to_numpy()
+        stock[gone] = ceiling[gone] = 0
+        added = sites.status.isin(["new", "changed"]) & sites.volume_change.gt(0)
+        # capacity_change supplies resident equivalents. Volume-only inputs
+        # from older direct callers supply relative weights without a rate.
+        growth = sites.get("change", sites.volume_change).where(added, 0).to_numpy(float)
+        if not np.isfinite(growth).all() or (growth[added] <= 0).any():
+            raise ValueError("Invalid confirmed dwelling growth")
+        if "change" in sites:
+            ceiling[added] = stock[added] + growth[added]
     baseline = totals(stock, area)
-    weights = np.where(totals(growth, area) > 0, growth, stock)
+    gap = np.maximum(target - baseline, 0)
+    site = np.minimum(ceiling - stock, gap * _ratio(growth, totals(growth, area)))
+    # Keep capped sites out of the fallback, including their original stock.
+    remaining = np.maximum(0, gap - totals(site, area))
+    weights = np.where(growth > 0, 0, stock)
+    fallback = remaining * _ratio(weights, totals(weights, area))
     prior = stock * np.minimum(1, _ratio(target, baseline))
-    prior += np.maximum(target - baseline, 0) * _ratio(weights, totals(weights, area))
+    prior += site + fallback
     if not np.allclose(totals(prior, area), target, atol=1e-6, rtol=0):
         raise ValueError("Municipal dwelling target lacks spatial support")
+    if changes is not None:
+        cells["dwelling_growth_site"] = site
+        cells["dwelling_growth_stock"] = fallback
+        cells["dwelling_site_limit"] = np.where(np.isfinite(ceiling), ceiling, np.nan)
 
     # One dwelling per household is a modelling assumption. Use spare capacity
     # in the same part of a kilometre square before drawing on other squares.
@@ -349,7 +407,7 @@ def fit_dwellings(cells: pd.DataFrame, targets: pd.Series, changes=None) -> None
     cells["dwelling_shortfall"] = np.maximum(0, households - prior)
     fitted = prior.copy()
     for keys in ([area, cells[PARENT]], area):
-        need = np.maximum(0, households - fitted)
+        need = np.maximum(0, np.minimum(households, ceiling) - fitted)
         spare = np.maximum(0, fitted - households)
         demand, supply = totals(need, keys), totals(spare, keys)
         transfer = np.minimum(demand, supply)
@@ -422,11 +480,24 @@ def _balance(cells, controls):
                          outside_estimate=(OUTSIDE, "sum"), unresolved=("unresolved", "sum"),
                          households=(HH_ADJ_100, "sum"),
                          residents_v9=(REF + POP, "sum"), outside_v9=(REF + OUTSIDE, "sum"),
-                         households_v9=(REF + HH_ADJ_100, "sum"),
                          minimum_gap_v9=(REF + "minimum_gap", "sum"))
     result.index.name = "ars"
+    # Sum in double precision so the method effect still reconciles after CSV export.
+    result["households_v9"] = cells[REF + HH_ADJ_100].astype(float).groupby(cells[ARS]).sum()
+    if "households_model_2022" in cells:
+        result["households_model_2022"] = grouped.households_model_2022.sum()
+        result["household_method_effect"] = result.households_model_2022 - result.households_v9
+        result["household_change"] = result.households - result.households_model_2022
+    if "minor_families_prior" in cells:
+        result = result.join(grouped[["minor_families_prior", "minor_families_capped"]].sum())
+        result["minor_families"] = grouped[MINORS].sum().sum(axis=1)
+        left = (result.minor_families_prior - result.minor_families).clip(lower=0)
+        result["minor_families_unallocated"] = left
+        result["minor_families_redistributed"] = (result.minor_families_capped - left).clip(lower=0)
     if "dwellings" in cells:
         fields = ["dwelling_prior", "dwelling_shortfall", "dwellings", "uncovered_households"]
+        if "dwelling_growth_site" in cells:
+            fields += ["dwelling_growth_site", "dwelling_growth_stock"]
         result = result.join(grouped[fields].sum())
     result = result.join(grouped[[c for c in cells if c.startswith("open_size_")]].first())
     for label, cols in zip(("size", "living", "family", "senior"), (SIZE, LIVING, FAMILY, SENIOR)):
@@ -471,7 +542,7 @@ def export_year(cells: pd.DataFrame, out: Path, year: int, *, controls=None, met
     group = children.groupby(PARENT)
     additive = [c for c in children.select_dtypes("number") if c not in (
         "year", "open_size_mean", "x_mp_100m", "y_mp_100m", "RegioStaR7", "RegioStaR2",
-        REF + AVERAGE_SIZE)]
+        REF + AVERAGE_SIZE, "dwelling_site_limit")]
     parents = group[additive].sum().rename(columns=lambda c: c.replace("100m", "1km"))
     parents["complete_parent"] = group.complete_parent.all()
     parents["year"], parents["method"] = year, cells.method.iloc[0]

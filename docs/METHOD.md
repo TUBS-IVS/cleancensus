@@ -42,9 +42,9 @@ flowchart TD
 
 Steps 1 and 3 are carried out for every topic at both levels. Step 2 is only needed for the 10 km squares, since the categories of
 the 1 km squares already add up to their totals after their own fit. Step 4 is limited to the 100 m cells, and step 5
-(`run_sanity`) follows after all topics. The national profile then builds two releases from validated
-grids. [AB90](#household-reconciliation) reconciles linked household tables. The [v9 step](#raking-rake_to_margins)
-balances remaining discrepancies in independent categories. Each release has its own final checks.
+(`run_sanity`) follows after all topics. The national profile then performs two final adjustments on the fitted
+grids. [AB90](#household-reconciliation) reconciles linked household tables. The [category adjustment](#raking-rake_to_margins)
+balances remaining discrepancies in independent categories. Each adjustment has its own final checks.
 
 ### Rules for small cells and homes
 
@@ -383,12 +383,12 @@ remaining deviation before storage. A run stops if a row misses its total by mor
 of the children and the categories of the parent differ by more than 0.01 % in sum before the fit, since the raking has
 no solution in this case.
 
-For the archived v8.1 grid, the national v9 step starts from the saved cells. It compares all
+The national category adjustment starts from the saved household fit. It compares all
 categories with the fitted 1 km totals using the same tolerance. It checks that the two grand totals
 agree within tolerance and scales the target vector to the stored sum before applying the same
 within-row transfer. This accounts for rounding of the archived fit. The final comparison uses the
 original 1 km targets. No part of the transfer can cross a cell boundary. Orphan cells are unchanged.
-The [national example](RELEASES.md#heating-fuels) shows a square with 55 cells.
+The [national example](RELEASES.md#heating-fuels) shows a square in Bochum with 55 recorded cells.
 
 ### Two-level topics
 
@@ -485,7 +485,7 @@ Three ways to share the groups were compared:
 
 ### Household reconciliation
 
-The national AB90 pass starts with the completed v8 grids. It treats each intersection of a municipality
+The national AB90 pass starts with the fitted and denoised grids. It treats each intersection of a municipality
 and a 1 km square separately. No household weight crosses either boundary. A cell without a municipality
 key keeps its original values. The grid uses municipal boundaries as of 1 January 2022.
 
@@ -500,7 +500,7 @@ limits on conflicts with the numbers of residents, seniors and younger people.
 
 1. **B.** Minimize the sum of shortfalls. If the starting sum is $B_0$ and the attainable minimum is
    $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$.
-2. **A.** Keep the total absolute distance to eligible published size counts at or below its v8 value
+2. **A.** Keep the total absolute distance to eligible published size counts at or below its initial value
    when feasible. Otherwise take only the extra distance needed to meet the preceding constraint.
 3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries
    per cell for size, living arrangement, family type and senior status. Several solutions can tie.
@@ -512,7 +512,7 @@ deliberately gives that symbol no weight. An absent row provides no anchor.
 
 The implementation allows a numerical reserve of `1e-7` where needed and checks the solution at `1e-6`.
 These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.
-See the [national comparison](RELEASES.md) for what changed and what the objective cannot establish.
+See the [national results](RELEASES.md) for the measured shortfalls and limits of this check.
 
 ## 4. Orphan imputation (`impute_orphan_rows_100m`)
 

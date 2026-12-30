@@ -50,36 +50,39 @@
   "dwellings_published_cells": 22196
  },
  "pipeline": {
-  "stages": 16,
-  "links": 18
+  "initial_stages": 16,
+  "links": 18,
+  "final_steps": [
+   "ab90",
+   "sanity",
+   "residuals",
+   "sanity"
+  ]
  },
  "corrections": {
-  "Residents born in Germany": {
-   "before": 69.04,
-   "now": 81.15,
-   "published": 81.15
+  "Wohnflaeche": {
+   "published": 33885237.0,
+   "harmonized": 41803733.9
   },
-  "Owner share of the cells with a published rate": {
-   "before": 49.7,
-   "now": 51.9,
-   "published": 52.5
+  "Raeume": {
+   "published": 39015276.0,
+   "harmonized": 41803733.9
   },
-  "Vacant dwellings in Germany": {
-   "before": 1.909,
-   "now": 1.813,
-   "published": 1.813
+  "Geb_Gebaeudetyp": {
+   "published": 17524331.0,
+   "harmonized": 19953618.2
   },
-  "Buildings in a wrong class, simulated test": {
-   "before": 13.58,
-   "now": 4.65
+  "Haushaltsgroesse": {
+   "published": 37550847.0,
+   "harmonized": 40233498.3
   },
-  "Dwellings in a wrong class, simulated test": {
-   "before": 10.2,
-   "now": 3.3
+  "HH_Familientyp": {
+   "published": 37954651.0,
+   "harmonized": 40233498.3
   },
-  "Children under 3 per municipality, error": {
-   "before": 5.28,
-   "now": 1.67
+  "HH_Seniorenstatus": {
+   "published": 38794220.0,
+   "harmonized": 40233498.3
   }
  },
  "trust": {
@@ -296,46 +299,57 @@
    "12": 0.0058
   }
  },
- "small-cells": {
-  "households_in_a_wrong_class": {
-   "before": 729688,
-   "now": 95183
+ "small-cells": [
+  {
+   "group": "3",
+   "cells": 459011,
+   "published_mean": 3,
+   "visible_mean": 1.43773,
+   "harmonized_mean": 2.89745
   },
-  "difference_per_cell": {
-   "none": [
-    -1.301,
-    0.034
-   ],
-   "3": [
-    0.887,
-    0.181
-   ],
-   "4": [
-    0.479,
-    0.021
-   ],
-   "5–6": [
-    0.338,
-    -0.03
-   ],
-   "7–9": [
-    0.215,
-    0.017
-   ],
-   "10–14": [
-    0.09,
-    -0.048
-   ],
-   "15–29": [
-    0.024,
-    -0.061
-   ],
-   "30+": [
-    0.023,
-    -0.061
-   ]
+  {
+   "group": "4",
+   "cells": 212381,
+   "published_mean": 4,
+   "visible_mean": 2.3749,
+   "harmonized_mean": 4.06658
+  },
+  {
+   "group": "5–6",
+   "cells": 297769,
+   "published_mean": 5.459937,
+   "visible_mean": 4.24499,
+   "harmonized_mean": 5.43933
+  },
+  {
+   "group": "7–9",
+   "cells": 368845,
+   "published_mean": 7.969776,
+   "visible_mean": 7.04623,
+   "harmonized_mean": 7.84973
+  },
+  {
+   "group": "10–14",
+   "cells": 431243,
+   "published_mean": 11.791992,
+   "visible_mean": 11.4172,
+   "harmonized_mean": 11.69813
+  },
+  {
+   "group": "15–29",
+   "cells": 482405,
+   "published_mean": 20.169615,
+   "visible_mean": 19.95316,
+   "harmonized_mean": 20.10114
+  },
+  {
+   "group": "30+",
+   "cells": 305607,
+   "published_mean": 58.926739,
+   "visible_mean": 58.81556,
+   "harmonized_mean": 58.8939
   }
- },
+ ],
  "estimate": {
   "published": 3,
   "prediction": 4.0,
@@ -360,15 +374,149 @@
   "residents": 14,
   "minimum": 15
  },
+ "household-mix": {
+  "population": [
+   24,
+   34
+  ],
+  "households": [
+   12,
+   12
+  ],
+  "initial_shortfall": 12,
+  "minimum": 2,
+  "final_shortfall": 3
+ },
  "household-gain": {
-  "cells": 3148482,
-  "minimum_deficit": [
-   3537067,
-   1086515
+  "comparable_cells": 2533099,
+  "above_one": [
+   871793,
+   291681
   ],
   "above_five": [
-   172115,
-   33396
+   502543,
+   27317
+  ]
+ },
+ "annual-square": {
+  "parent": "CRS3035RES1000mN3238000E4355000",
+  "cells": 72,
+  "census": 7239,
+  "estimate": 7439
+ },
+ "annual-region": {
+  "squares": 2542,
+  "districts": 189,
+  "towns": [
+   [
+    "Braunschweig",
+    34,
+    61,
+    74,
+    37.32
+   ],
+   [
+    "Salzgitter",
+    22,
+    73,
+    31,
+    26.02
+   ],
+   [
+    "Wolfsburg",
+    50,
+    47,
+    41,
+    40.77
+   ],
+   [
+    "Langelsheim",
+    23,
+    99,
+    8,
+    14.72
+   ],
+   [
+    "Peine",
+    15,
+    56,
+    14,
+    33.84
+   ],
+   [
+    "Cremlingen",
+    42,
+    61,
+    10,
+    12.31
+   ],
+   [
+    "Wolfenbüttel",
+    38,
+    72,
+    11,
+    36.37
+   ]
+  ]
+ },
+ "annual-coverage": {
+  "municipalities": 113,
+  "local": 7,
+  "districts": 189,
+  "stock": 1,
+  "stock_districts": 41,
+  "national": 10753,
+  "single": 7,
+  "both": 5,
+  "before": 51.6446,
+  "after": 33.6212,
+  "previous_shares": 29.64
+ },
+ "annual-training": {
+  "train": 2609040,
+  "test": 406322,
+  "districts": 39,
+  "models": [
+   {
+    "id": "C3",
+    "features": 9,
+    "seconds": 43.43,
+    "cell_mae": 12.03385,
+    "change_mae": 46.00413,
+    "last_year_mae": 31.04755
+   },
+   {
+    "id": "C4",
+    "features": 50,
+    "seconds": 94.71,
+    "cell_mae": 11.08761,
+    "change_mae": 44.96222,
+    "last_year_mae": 32.16592
+   },
+   {
+    "id": "C4NN",
+    "features": 50,
+    "seconds": 100.93,
+    "cell_mae": 11.1164,
+    "change_mae": 41.79491,
+    "last_year_mae": 32.74062
+   }
+  ],
+  "training_seconds": 243.55,
+  "aggregation_seconds": 64.42,
+  "validation_seconds": 9.1,
+  "four_years_seconds": 21.01,
+  "network": [
+   64,
+   32
+  ],
+  "epochs": 12,
+  "buildings": 35115853,
+  "excluded_km10": [
+   28.9,
+   24.6,
+   7.7,
+   13.4
   ]
  },
  "fuel-transfer": {
@@ -381,6 +529,31 @@
   "gas": [
    980.82188,
    984.48896
-  ]
+  ],
+  "coverage": [
+   "*****...**",
+   "****.*..**",
+   "****...**.",
+   "****...**.",
+   "**.*....*.",
+   "**...*****",
+   "..*..*..**",
+   ".*****....",
+   "...*.****.",
+   "...*.**.*."
+  ],
+  "national": {
+   "profile": "national",
+   "topic": "Energietraeger",
+   "squares": "211444",
+   "corrected_squares": "43",
+   "changed_cells": "1289",
+   "violations_before": "205",
+   "violations_after": "0",
+   "at_least_one_before": "8",
+   "at_least_one_after": "0",
+   "maximum_before": "3.86059113",
+   "maximum_after": "0.0001149195658"
+  }
  }
 }
