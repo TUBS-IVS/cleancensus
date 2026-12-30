@@ -191,6 +191,7 @@ def _expand(cells, new):
     """Keep new sites in the grid, with no prior household or residence evidence."""
     extra = new.loc[~new.cell_id.isin(cells[CELL]), ["cell_id", "ars"]].rename(
         columns={"cell_id": CELL, "ars": ARS})
+    cells = cells.assign(has_reference_2022=True)
     if extra.empty:
         return cells
     coords = extra[CELL].str.extract(r"^CRS3035RES100mN([0-9]+00)E([0-9]+00)$")
@@ -200,6 +201,7 @@ def _expand(cells, new):
     for key, resolution in [(PARENT, 1000), ("GITTER_ID_10km", 10000)]:
         extra[key] = extra[CELL].map(lambda cell: parent_gitter_id(cell, resolution))
     extra["complete_parent"] = False
+    extra["has_reference_2022"] = False
     # Zero support sends residents to the explicit unresolved margin in fit_private.
     for col in [POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR, *MINORS, OWN_100, RENT_100,
                 *DWELLING_FIELDS]:

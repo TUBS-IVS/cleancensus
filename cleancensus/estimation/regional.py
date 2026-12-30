@@ -208,6 +208,8 @@ def apply_seniors(cells, keys, controls, pooled, senior):
 def add_support(cells):
     """Derive optional diagnostics absent from the ordinary fit_private export."""
     if "has_reference_2022" not in cells:
+        if (cells.method.isin(["capacity", "estip"]) & cells[h.REF + h.POP].eq(0)).any():
+            raise ValueError("Re-export capacity sites with explicit has_reference_2022")
         cells["has_reference_2022"] = cells[h.REF + h.POP].notna()
     if "adult_shortfall" not in cells:
         ages = cells[cal.PRIV].to_numpy().reshape(len(cells), 2, 101)
@@ -286,6 +288,19 @@ def minor_controls(v, base, original):
     return soft
 
 
+def load_children(path, year, grid_sha256):
+    """Reject stale household targets even when the cells and bounds still match."""
+    data = pd.read_parquet(path)
+    if (
+        data.empty
+        or not {"year", "grid_sha256"}.issubset(data)
+        or not data.year.eq(year).fillna(False).all()
+        or not data.grid_sha256.eq(grid_sha256).fillna(False).all()
+    ):
+        raise ValueError("Expected child targets for this year and annual grid")
+    return data.drop(columns=["year", "grid_sha256"])
+
+
 def run(annual, inputs, output):
     """Publish only a complete export. Never apply the adjustment twice."""
     if output.exists():
@@ -337,7 +352,11 @@ def run(annual, inputs, output):
         "cell_change_limit": cal.CAP,
         "base_method": manifest["method"],
     }
-    children = pd.read_parquet(inputs / "with_minors_soft.parquet")
+    children = load_children(
+        inputs / "with_minors_soft.parquet",
+        year,
+        manifest["outputs_sha256"]["cells_100m.parquet"],
+    )
     keys = attach(cells, pd.read_parquet(inputs / "control_keys.parquet"), children)
     original = cells[h.HH_ADJ_100].groupby(keys.control_id).sum()
     weights = pd.read_parquet(inputs / "district_weights.parquet")

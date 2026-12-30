@@ -365,6 +365,8 @@ def test_capacity_retains_new_cells_and_keeps_demolitions_empty_even_for_missing
     assert cells.loc[NEW, POP] > 0 and cells.loc[NEW, POP] == cells.loc[NEW, "unresolved"]
     assert cells.loc[NEW, PARENT] == "CRS3035RES1000mN3172000E4366000"
     assert not cells.loc[NEW, "complete_parent"]
+    assert not cells.loc[NEW, "has_reference_2022"]
+    assert cells.loc["a", "has_reference_2022"]
     assert info["release_status"] == "draft"
     assert cells.loc["a", "reference_2022_" + POP] == 10
     assert cells[POP].sum() == pytest.approx(400)

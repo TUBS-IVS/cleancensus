@@ -31,14 +31,16 @@ Use UTF-8 CSV with a header, comma separators and decimal points. Keep the 12-di
 | `district_weights.parquet` | cell and intersecting district | `ars,cell_id,district,weight`. Use matching district identifiers and nonnegative fractional overlaps adding to one for every participating cell. |
 | `stock_zones.csv` | cell in a municipality with a stock prior | `cell_id,district`. For the housing adjustment only. In Wolfsburg the nearest district to the cell centre determines the spare capacity pool. |
 | `control_keys.parquet` | annual cell | `cell_id,ars,parent,control_id,resolution`. Use the 100 m grid ID as control ID for `100m`. Pool only within a municipality and a 1 km parent, using one distinct ID and `1km_within_ars`. |
-| `with_minors_soft.parquet` | control ID as the unique index | `with_minors_soft` is the annual estimate of households with minors. `with_minors_by_size` is its size-compatible target. Supply weighted counts once per control. |
+| `with_minors_soft.parquet` | control ID as the unique index | `with_minors_soft` is the annual estimate of households with minors. `with_minors_by_size` is its size-compatible target. Record `year` and `grid_sha256` (SHA-256 of the uncalibrated `cells_100m.parquet`) when generating these targets. Supply weighted counts once per control. |
 
 The control keys and minor targets come from the regional household preparation. The basic annual grid
 alone does not supply these two tables. Check household sizes, private ages and dwellings before fitting.
 Every household needs an adult. Cells with too few adults can be checked together within a shared parent.
 Do not repeat a pooled count for each member. For a new geography, change the crosswalk when boundaries
 change and harmonize prior districts to a common footprint. A municipality absent from `prior.csv` keeps
-the annual spatial distribution. It still receives the age refinement.
+the annual spatial distribution. It still receives the age refinement. For capacity and EstIP exports,
+retain the explicit `has_reference_2022` flag. Zero residents alone cannot distinguish an old empty
+cell from a new site. Re-export older ambiguous grids before calibration.
 
 ## How the fit works
 

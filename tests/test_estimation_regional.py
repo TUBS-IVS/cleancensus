@@ -124,6 +124,22 @@ def test_normal_export_derives_missing_support_without_marking_new_sites_as_old(
     assert not cells.has_reference_2022.any()
 
 
+def test_legacy_capacity_zero_is_ambiguous():
+    cells = pd.DataFrame({h.REF + h.POP: [0.0], "method": ["capacity"]})
+    with pytest.raises(ValueError, match="has_reference_2022"):
+        regional.add_support(cells)
+
+
+def test_child_targets_must_match_both_year_and_grid(tmp_path):
+    path = tmp_path / "with_minors_soft.parquet"
+    data = pd.DataFrame(dict(year=[2025], grid_sha256=["abc"], with_minors_by_size=[1.0]))
+    data.to_parquet(path)
+    assert regional.load_children(path, 2025, "abc").with_minors_by_size.item() == 1
+    for year, checksum in [(2024, "abc"), (2025, "old")]:
+        with pytest.raises(ValueError, match="year and annual grid"):
+            regional.load_children(path, year, checksum)
+
+
 def test_annual_geography_blocker_survives_calibration(tmp_path):
     meta = dict(
         year=2025,

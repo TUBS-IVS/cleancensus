@@ -270,7 +270,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     family = _family(cells, sizes)
     status = _senior_status(cells, sizes, members, seniors, occupancy)
     geo = [CELL, PARENT, ARS, "GITTER_ID_10km", "x_mp_100m", "y_mp_100m",
-           "RegioStaR7", "RegioStaR2", "complete_parent"]
+           "RegioStaR7", "RegioStaR2", "complete_parent", "has_reference_2022"]
     result = cells[[c for c in geo if c in cells]].copy()
     for key in ("year", "method"):
         result[key] = np.asarray(population[key].unique()).item()
