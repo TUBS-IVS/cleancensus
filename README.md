@@ -11,6 +11,7 @@
   <a href="#method"><kbd>&nbsp;Method&nbsp;</kbd></a>&nbsp;
   <a href="#corrected-values"><kbd>&nbsp;Corrected values&nbsp;</kbd></a>&nbsp;
   <a href="#data"><kbd>&nbsp;Data&nbsp;</kbd></a>&nbsp;
+  <a href="#annual-estimates"><kbd>&nbsp;Annual estimates&nbsp;</kbd></a>&nbsp;
   <a href="#citation"><kbd>&nbsp;Citation&nbsp;</kbd></a>
 </p>
 
@@ -703,11 +704,44 @@ cells in eight districts, 193 of them in the city of Braunschweig. The experimen
 The [pilot instructions](docs/JOINT_PILOT_REPORT.md) describe the additional input data. In the commands, `project-server` stands
 for the SSH name of the server used. Survey records, intermediate files and local environments are not part of this repository.
 
-### Annual estimates and validation
+## Annual estimates
 
-The regional [2025 study](docs/RELEASES.md#annual-estimates) compared fixed cell shares, ageing cohorts,
-building changes and statistical models. It considered municipal boundary changes and used held-out districts
-in Braunschweig. The published v9 grids still describe the census date in 2022.
+The main run describes the census date, 15 May 2022. The optional [Estimation module](docs/regional-estimates.md)
+takes that grid forward to 31 December of a later year. It writes a separate set of files. The example below
+covers Greater Braunschweig in 2025.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-square-phone.svg">
+    <img src="docs/assets/readme/annual-square.svg" width="100%" alt="In one square of Braunschweig, the estimated number of residents rises from 7,238.6 in May 2022 to 7,439.2 in December 2025. Columns show the same 72 cells at both dates.">
+  </picture>
+</p>
+<p align="center"><b>Figure 14.</b> One square kilometre in Braunschweig. Blue shows the harmonized census and orange the year-end estimate.</p>
+
+The estimator follows residents as they age, accounts for changes in municipal boundaries and uses buildings
+and dwelling stocks to locate growth. The official population by age and sex fixes the municipal totals.
+Where district counts for the previous December exist, a final adjustment moves residents and households
+together. It changes the private population of an eligible cell by at most 5%. This limit applies to the last
+step alone. New sites and cells with residents outside private households retain their annual allocation.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-region-phone.svg">
+    <img src="docs/assets/readme/annual-region.svg" width="100%" alt="Population in the 2,542 squares of Greater Braunschweig. Seven municipalities have district data for calibration. The bars give the mean absolute error in residents per district in each municipality.">
+  </picture>
+</p>
+<p align="center"><b>Figure 15.</b> The 113 municipalities of the region and the seven with district comparisons. For the 15 squares that cross the boundary, the map counts only the part inside the region.</p>
+
+The regional estimate covers **1,133,421 residents**. The seven municipalities with local priors account for
+54.5% of them. Across 189 districts, the mean absolute difference from the December 2025 registers is
+**33.62 residents** after both distributions are scaled to the same municipal totals and **66.54** against
+the register counts as published. District totals cannot tell us whether a particular building is correct.
+
+**For another region**, start with municipal population, age, sex, boundary changes and dwelling counts.
+Add district counts from the previous year, a crosswalk to the grid and finer age totals for the optional
+regional fit. Germany-wide controls are available through the national command. The calibrated 100 m example
+covers Greater Braunschweig. See the [input tables, commands and checks](docs/regional-estimates.md)
+and the [earlier study of annual methods](docs/RELEASES.md#annual-estimates).
 
 ## Repository layout
 

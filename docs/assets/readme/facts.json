@@ -382,5 +382,66 @@
    980.82188,
    984.48896
   ]
+ },
+ "annual-square": {
+  "parent": "CRS3035RES1000mN3238000E4355000",
+  "cells": 72,
+  "census": 7239,
+  "estimate": 7439
+ },
+ "annual-region": {
+  "squares": 2542,
+  "districts": 189,
+  "towns": [
+   [
+    "Braunschweig",
+    34,
+    61,
+    74,
+    37.32
+   ],
+   [
+    "Salzgitter",
+    22,
+    73,
+    31,
+    26.02
+   ],
+   [
+    "Wolfsburg",
+    50,
+    47,
+    41,
+    40.77
+   ],
+   [
+    "Langelsheim",
+    23,
+    99,
+    8,
+    14.72
+   ],
+   [
+    "Peine",
+    15,
+    56,
+    14,
+    33.84
+   ],
+   [
+    "Cremlingen",
+    42,
+    61,
+    10,
+    12.31
+   ],
+   [
+    "Wolfenbüttel",
+    38,
+    72,
+    11,
+    36.37
+   ]
+  ]
  }
 }

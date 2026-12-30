@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from tools.readme_figures import charts, fit, households, releases, svgkit as kit
+from tools.readme_figures import annual, charts, fit, households, releases, svgkit as kit
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
@@ -48,6 +48,8 @@ def figures() -> dict[str, Figure]:
         "household-bound": households.household_bound,
         "household-gain": lambda width: releases.household_gain(release, width),
         "fuel-transfer": lambda width: releases.fuel_transfer(release, width),
+        "annual-square": lambda width: annual.square(load("annual.json"), width),
+        "annual-region": lambda width: annual.region(load("annual.json"), width),
     }
 
 
