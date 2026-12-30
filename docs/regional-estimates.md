@@ -126,11 +126,49 @@ alone does not supply these two tables. Check household sizes, private ages and 
 Every household needs an adult. Cells with too few adults can be checked together within a shared parent.
 Do not repeat a pooled count for each member. For a new geography, change the crosswalk when boundaries
 change and harmonize prior districts to a common footprint. A municipality absent from `prior.csv` keeps
-the annual spatial distribution. It still receives the age refinement. For capacity and EstIP exports,
+the annual spatial distribution unless the optional site check below applies. It still receives the age refinement. For capacity and EstIP exports,
 retain the explicit `has_reference_2022` flag. Zero residents alone cannot distinguish an old empty
 cell from a new site. Re-export older ambiguous grids before calibration. New sites inherit
 the municipality's RegioStaR codes where available. If a successor has no known code,
 supply a current municipal classification before using the eqasim ownership model.
+
+### Checking changes of building location
+
+A new cell can appear when a map edit shifts the point used to assign an existing building.
+For example, the outline of a school in Peine crossed the 100 m grid. All the building weight
+at the new location came from earlier footprints in neighbouring cells. In Reislingen a service
+housing development had a residential OSM footprint despite missing local cadastral support.
+The first case merits a correction. The second keeps its estimate.
+
+To enable the check, supply `site_evidence.parquet` in the regional input directory. Without it
+the calculation is unchanged. Produce one row per annual cell from the same historical snapshots
+and municipal boundaries used to fit the grid. Never use observed target-year district counts.
+
+| Columns | Meaning |
+|---|---|
+| `cell_id`, `ars`, `year`, `grid_sha256` | Annual keys, target year and SHA-256 of the uncalibrated 100 m Parquet file. |
+| `local_housing_m2`, `osm_home` | Residential footprint area in the assigned municipality and a boolean for any intersecting OSM dwelling in that part of the cell. Include mixed residential use and clip to the municipality. |
+| `weight_before`, `weight_after`, `inherited_across` | Nonnegative old and new building weights and the part of the new weight inherited from another cell. Compute the last field from intersecting footprints and the old weight per square metre. |
+| `other_use`, `all_moved` | Every contributing building carries an alternative use in the municipality and every point moved from another cell with positive prior weight, respectively. Both are booleans. |
+
+The optional helper `cleancensus.estimation.sites.building_evidence` aggregates the latter two
+flags and the current and inherited weights. Supply one row per positive current building with
+`cell_id`, unique `oid`, point coordinates snapped to the grid (`x,y`), previous coordinates for
+the same object (`x22,y22`), current and previous weights (`prob,prob22`), inherited weight
+(`from_elsewhere`), a boolean `anchor` for the point inside the municipal cell, `use` (1 residential,
+0 other, −1 unspecified), and OSM `shop` and `amenity` values (empty strings if absent). For new
+IDs the three prior values can be missing. The upstream spatial overlay must still account for
+all intersecting old objects. Derive `osm_home` from all local residential intersections, including
+unweighted ones. Unknown evidence must never be treated as a confirmed alternative use.
+
+Only extra cells with zero earlier weight, both flags and no local residential evidence qualify.
+The transferable share is the inherited fraction of current weight. The procedure moves the same
+share of ages, household attributes, child targets and dwellings to occupied census cells with
+cadastral housing in the same municipality. It uses remaining headroom under the original 5% limits,
+preferring the same kilometre square. It skips pooled controls, institutional residents and split
+district assignments, and respects stock districts and site ceilings. Any unallocated share stays
+in place. Inspect `site_transfers.csv` for source and destination keys and the fraction of each
+source profile transferred. The original annual release checks still apply.
 
 ## How the fit works
 

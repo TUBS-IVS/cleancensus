@@ -787,6 +787,11 @@ The **21.01 seconds** cover building weights for all three models and four city 
 See the [timings, data and limits](docs/regional-estimates.md#building-model-experiment) for what
 that measurement includes and how it differs from a full annual run.
 
+An edited building outline can move its map point into the next square. The optional
+[site check](docs/regional-estimates.md#checking-changes-of-building-location) uses earlier
+footprints, OpenStreetMap uses and municipal cadastral evidence to distinguish this effect
+from new housing. A missing residential code alone leaves the estimate unchanged.
+
 ## Repository layout
 
 <details>

@@ -8,7 +8,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-from . import calibration as cal, households as h, seniors
+from . import calibration as cal, households as h, seniors, sites
 
 METHOD = "district_calibration"
 
@@ -302,6 +302,19 @@ def load_children(path, year, grid_sha256):
     return data.drop(columns=["year", "grid_sha256"])
 
 
+def correct_sites(cells, keys, soft, baseline, weights, zones, evidence, year, grid_sha256):
+    """Keep local profiles together when moving inherited non-residential weight."""
+    district = sites.areas(cells, weights, zones)
+    moves = sites.transfers(cells, evidence, district, keys.resolution.ne("100m"),
+                            baseline, year, grid_sha256)
+    plan = sites.apply(cells, soft, moves)
+    controls, pooled = aggregate(cells, keys)
+    soft = minor_controls(controls, soft, controls.households)
+    for column in ["source", "receiver"]:
+        plan[column] = plan[column].map(cells[h.CELL])
+    return controls, pooled, soft, plan
+
+
 def run(annual, inputs, output):
     """Publish only a complete export. Never apply the adjustment twice."""
     if output.exists():
@@ -368,10 +381,21 @@ def run(annual, inputs, output):
     keys = attach(cells, pd.read_parquet(inputs / "control_keys.parquet"), children)
     original = cells[h.HH_ADJ_100].groupby(keys.control_id).sum()
     weights = pd.read_parquet(inputs / "district_weights.parquet")
+    evidence = inputs / "site_evidence.parquet"
+    use_sites = evidence.exists()
+    if use_sites:
+        initial = cells[[h.POP, h.HH_ADJ_100]].copy()
+        metadata["inputs_sha256"][evidence.name] = h.sha256(evidence)
     fit(cells, prior, ages, weights, zones)
     print("Calibrated", len(cells), "cells", flush=True)
     controls, pooled = aggregate(cells, keys)
     soft = minor_controls(controls, children, original)
+    if use_sites:
+        controls, pooled, soft, plan = correct_sites(
+            cells, keys, soft, initial, weights, zones, pd.read_parquet(evidence), year,
+            manifest["outputs_sha256"]["cells_100m.parquet"],
+        )
+        metadata["site_corrections"] = int(plan.source.nunique())
     senior, issues = seniors.balance(controls, soft.with_minors_by_size)
     metadata.update(
         senior_conflicts_resolved=issues,
@@ -398,6 +422,10 @@ def run(annual, inputs, output):
         ):
             raise ValueError("Annual municipal margins changed")
         receipt = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
+        if use_sites:
+            path = dest / "site_transfers.csv"
+            plan.to_csv(path, index=False)
+            receipt["outputs_sha256"][path.name] = h.sha256(path)
         for name, frame in [
             ("control_keys", keys),
             ("pooled_controls", pooled),

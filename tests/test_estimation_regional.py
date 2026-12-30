@@ -274,6 +274,44 @@ def regional_case(tmp_path):
     return annual, inputs, tmp_path / "out"
 
 
+def test_optional_sites_transfer_private_and_child_profiles(regional_case):
+    annual, inputs, out = regional_case
+    path = annual / "cells_100m.parquet"
+    cells = pd.read_parquet(path)
+    cells["has_reference_2022"] = cells[h.CELL].ne("a")
+    cells.to_parquet(path, index=False)
+    manifest = json.loads((annual / "manifest.json").read_bytes())
+    digest = h.sha256(path)
+    manifest["outputs_sha256"][path.name] = digest
+    (annual / "manifest.json").write_text(json.dumps(manifest))
+    children = inputs / "with_minors_soft.parquet"
+    pd.read_parquet(children).assign(grid_sha256=digest).to_parquet(children)
+    prior = regional.read_csv(inputs / "prior.csv")
+    prior.loc[0, "population"] = 40
+    prior["stock"] = prior["hh"] = np.nan
+    prior.drop(index=1).to_csv(inputs / "prior.csv", index=False)
+    weights = inputs / "district_weights.parquet"
+    d = pd.read_parquet(weights)
+    d.loc[d.district.eq("B"), "district"] = "A"
+    d.to_parquet(weights)
+    evidence = pd.DataFrame(dict(
+        cell_id=cells[h.CELL], ars=cells[h.ARS], year=2025, grid_sha256=digest,
+        local_housing_m2=[0., 50., 2., 2., 0.], osm_home=False,
+        other_use=True, all_moved=True, weight_before=0., weight_after=10.,
+        inherited_across=10.,
+    ))
+    evidence.to_parquet(inputs / "site_evidence.parquet")
+    regional.run(annual, inputs, out)
+    adjusted = pd.read_parquet(out / path.name).set_index(h.CELL)
+    np.testing.assert_allclose(adjusted.loc[["a", "b"], h.POP], [19, 21])
+    np.testing.assert_allclose(adjusted.loc[["a", "b"], "dwellings"], [11.4, 12.6])
+    soft = pd.read_parquet(out / children.name)
+    np.testing.assert_allclose(soft.loc[["a", "b"], "with_minors_by_size"], [3.8, 4.2])
+    receipt = json.loads((out / "manifest.json").read_bytes())
+    assert receipt["site_corrections"] == 1
+    assert receipt["outputs_sha256"]["site_transfers.csv"] == h.sha256(out / "site_transfers.csv")
+
+
 def test_regional_run_preserves_margins_and_counts_pool_once(regional_case, caplog):
     annual, inputs, out = regional_case
     regional.run(annual, inputs, out)
