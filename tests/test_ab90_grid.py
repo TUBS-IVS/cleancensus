@@ -256,3 +256,74 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     np.testing.assert_array_equal(seen[0][1], floors[order])
     np.testing.assert_array_equal(seen[1][0][:, 0], population[order])
     assert seen[1][1] is None
+
+
+CHAINS = [("config_v81.toml", "v8.1_midctrl_dn", "v8_midctrl_dn", "ab90"),
+          ("config_v82.toml", "v8.2_midctrl_dn", "v8_midctrl_dn", "ab90"),
+          ("config_v9.toml", "v9_ab90_midctrl_dn", "v8.1_midctrl_dn", "residuals"),
+          ("config_denoise.toml", "v10_midctrl_dn", "v8.2_midctrl_dn", "residuals")]
+
+
+@pytest.mark.parametrize("profile,tag,reference,step", CHAINS)
+def test_every_profile_names_its_reference_and_step(profile, tag, reference, step, tmp_path):
+    from cleancensus.config import balances_residuals
+    cfg = load_config(ROOT / profile)
+    assert (cfg.version_tag, cfg.ab90_reference) == (tag, reference)
+    assert [s["name"] for s in plan(cfg)] == [step, "sanity"]
+    assert balances_residuals(tag) == (step == "residuals")
+    with pytest.raises(FileNotFoundError, match="reference"):
+        release.build(replace(cfg, outputs_dir=tmp_path))
+
+
+def test_only_the_superseded_release_keeps_the_old_rule():
+    from cleancensus.config import V81, V82
+    assert [release.protects(tag) for tag in (V81, V82)] == [False, True]
+
+
+def test_private_deficit_gates_the_file_and_marks_the_rule(tmp_path):
+    frame, x, population, outside = three_cells()
+    frame[h._POP] = population
+    frame[OUTSIDE] = outside
+    src = tmp_path / "v8.parquet"
+    frame.to_parquet(src, index=False)
+    into_home, beside = x.copy(), x.copy()
+    into_home[:2, [1, 5]] = [[.9, .1], [.1, .9]]
+    beside[[0, 2]] = into_home[:2]
+    release.write_grid(src, tmp_path / "all.parquet", into_home)
+    assert "household_rule" not in read_fit(tmp_path / "all.parquet")
+    with pytest.raises(ValueError, match="deficit"):
+        release.write_grid(src, tmp_path / "home.parquet", into_home, private=True)
+    release.write_grid(src, tmp_path / "private.parquet", beside, private=True)
+    assert read_fit(tmp_path / "private.parquet")["household_rule"] == "private_floors"
+
+
+def test_a_missing_outside_estimate_counts_as_nobody_in_the_file_check(tmp_path):
+    frame, x, population, _ = three_cells()
+    frame[h._POP] = population
+    frame[OUTSIDE] = [0., np.nan, 0.]
+    src, dst = tmp_path / "v8.parquet", tmp_path / "v82.parquet"
+    frame.to_parquet(src, index=False)
+    y = x.copy()
+    y[:2, [1, 5]] = [[.9, .1], [.1, .9]]
+    release.write_grid(src, dst, y, private=True)
+    np.testing.assert_array_equal(pd.read_parquet(dst)[h._CATEGORIES], y)
+
+
+@pytest.mark.parametrize("profile,rule", [("config_v81.toml", False), ("config_v82.toml", True)])
+def test_build_hands_the_rule_of_the_version_to_both_steps(profile, rule, tmp_path, monkeypatch):
+    class Written(Exception):
+        pass
+
+    def write_grid(*_, private):
+        seen.append(private)
+        raise Written
+
+    seen = []
+    cfg = replace(load_config(ROOT / profile), outputs_dir=tmp_path)
+    monkeypatch.setattr(release, "_reference", lambda cfg: cfg)
+    monkeypatch.setattr(release, "_national_controls", lambda base: None)
+    monkeypatch.setattr(release, "solve_grid", lambda *_, protect, **__: seen.append(protect))
+    monkeypatch.setattr(release, "write_grid", write_grid)
+    with pytest.raises(Written):
+        release.build(cfg)
+    assert seen == [rule, rule]

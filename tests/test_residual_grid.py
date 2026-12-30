@@ -12,25 +12,28 @@ from cleancensus.pipeline import plan
 from cleancensus.residual_grid import corrections, independent_specs
 
 ROOT = Path(__file__).resolve().parents[1]
+CHAINS = [("config_v9.toml", "config_v81.toml"), ("config_denoise.toml", "config_v82.toml")]
 
 
-def test_national_chain_and_reference_guard(tmp_path):
-    cfg = load_config(ROOT / "config_denoise.toml")
-    prev = load_config(ROOT / "config_v81.toml")
+@pytest.mark.parametrize("profile,previous", CHAINS)
+def test_national_chain_and_reference_guard(profile, previous, tmp_path):
+    cfg = load_config(ROOT / profile)
+    prev = load_config(ROOT / previous)
     assert load_config(ROOT / "config_v8.toml").work_dir != cfg.work_dir
-    assert cfg.ab90_reference == prev.version_tag == "v8.1_midctrl_dn"
-    assert cfg.version_tag == "v9_ab90_midctrl_dn"
+    assert cfg.ab90_reference == prev.version_tag
+    assert cfg.version_tag in ("v9_ab90_midctrl_dn", "v10_midctrl_dn")
     assert replace(cfg, version_tag=prev.version_tag, ab90_reference=prev.ab90_reference) == prev
     assert [s["name"] for s in plan(cfg)] == ["residuals", "sanity"]
-    with pytest.raises(FileNotFoundError, match="v8.1"):
+    with pytest.raises(FileNotFoundError, match=prev.version_tag):
         ab90_release.build(replace(cfg, outputs_dir=tmp_path))
     with pytest.raises(ValueError, match="distinct"):
         ab90_release.build(replace(cfg, ab90_reference="v8_midctrl_dn"))
 
 
-def test_report_requires_the_targeted_rules_to_pass(tmp_path):
-    cfg = replace(load_config(ROOT / "config_denoise.toml"), outputs_dir=tmp_path)
-    base = replace(load_config(ROOT / "config_v81.toml"), outputs_dir=tmp_path)
+@pytest.mark.parametrize("profile,previous", CHAINS)
+def test_report_requires_the_targeted_rules_to_pass(profile, previous, tmp_path):
+    cfg = replace(load_config(ROOT / profile), outputs_dir=tmp_path)
+    base = replace(load_config(ROOT / previous), outputs_dir=tmp_path)
     before = pd.DataFrame([
         ["1km", s.name, "child_category/" + col, True, "fail", 10, 1, 1, 1.]
         for s in independent_specs(cfg) for col in s.child_cat_cols

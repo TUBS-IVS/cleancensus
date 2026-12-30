@@ -997,8 +997,8 @@ def plan(cfg: Config, force: bool = False, from_stage: str | None = None,
     action in {"run", "skip-disabled", "skip-cached", "planned"}.
     """
     if getattr(cfg, "ab90_reference", None) is not None:
-        from cleancensus.config import V9
-        step = "residuals" if cfg.version_tag == V9 else "ab90"
+        from cleancensus.config import balances_residuals
+        step = "residuals" if balances_residuals(cfg.version_tag) else "ab90"
         if from_stage not in (None, step) or registry is not None:
             raise ValueError(f"Start from the finished reference with --from {step}")
         return [
