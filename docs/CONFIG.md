@@ -294,7 +294,8 @@ staged until the checks pass. The saved deficit must be lower than v8, with no l
 in material discrepancies among the guaranteed consistency rules. For this deficit, the consistency report (rule
 `minimum_persons_vs_population`) counts all residents of a cell, including those outside private households.
 
-See the [household results](RELEASES.md#household-estimates) for the national checks and limitations.
+See the [household results](RELEASES.md#household-estimates) for the national checks and limitations, and check a new
+household release with [`tools.household_release`](DATA.md#tools-that-check-the-output).
 
 ## National residual correction
 

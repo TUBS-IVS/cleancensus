@@ -48,9 +48,22 @@ def test_every_key_follows_its_definition(monkeypatch):
     assert s["size_error_home"] == [0., 2.5] and s["size_error_other"] == [2., .5]
     assert (s["published_sizes"], s["emptied_sizes"], s["distance_sizes"]) == (4, [0, 2], [8., 10.])
     assert (s["published_other"], s["emptied_other"]) == (1, [0, 1])
+    assert s["at_most_one_sizes"] == [4, 4] and s["below_half_sizes"] == [4, 4]
     assert s["moved_share"] == 2 / 6 and s["moved_share_six"] == 1.
     failed = tool.accept(s)
     assert len(failed) == 5 and not any("other cells" in text for text in failed)
+
+
+def test_shrunken_classes_are_measured_against_one_household_and_half_the_published_count():
+    ref, cand, published_sizes, published = frames()
+    stated = [(0, 1), (0, 5), (1, 0), (1, 1)]                  # the four published size counts
+    for (row, size), count, old, new in zip(stated, [3., 3., 8., 3.], [1., 1. + 5e-7, 4., 1.5], [.5, 1.2, 3.9, 3.]):
+        published_sizes[row, size] = count
+        ref.loc[row, h._CATEGORIES[size]] = old
+        cand.loc[row, h._CATEGORIES[size]] = new
+    s = tool.summarize(ref, cand, published_sizes, published)
+    assert s["at_most_one_sizes"] == [2, 1]                    # 1 + 5e-7 still counts as one household
+    assert s["below_half_sizes"] == [2, 3]                     # 1.5 of 3 is half, not below it
 
 
 def test_a_candidate_within_all_limits_is_accepted():

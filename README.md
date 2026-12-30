@@ -199,7 +199,7 @@ The national fit uses fractional counts. The 90% target refers to the **attainab
 - **Residents of homes.** People estimated to live [outside private households](docs/METHOD.md#residents-outside-private-households) are no room for households. The two age limits still count all residents.
 - **Age and size.** A mixed-age household needs at least one resident under 65 and one aged 65 or older. A couple with children needs at least three people. The fit cannot make existing conflicts with these limits worse.
 - **Published counts.** The fit gives priority to numeric size counts when their sum matches the reported household total and their minimum demand fits the reported population. Both totals must be positive. An explicit numeric zero counts. A dash or missing observation carries no weight here.
-- **Published households stay.** A household count that the census publishes above zero keeps at least the smaller of its initial estimate and one household. This holds in all four tables.
+- **Published households stay.** A household count that the census publishes above zero keeps at least the smaller of its initial estimate and one household. This holds in all four tables. A class can still shrink to one household.
 - **Order of decisions.** First meet the 90% target. Then avoid increasing the total distance to eligible published counts wherever feasible. Finally choose a feasible solution with the smallest total absolute change across all 21 categories.
 
 </details>

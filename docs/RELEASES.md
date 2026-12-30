@@ -39,6 +39,11 @@ This applies to all four household tables. Counts that were already lower can st
 counts, 18,860 were below one half before the reconciliation and 15,508 are afterwards. Of the 15,173,707 published counts
 in the other three tables, the numbers are 52,413 and 47,535.
 
+This follows from the rule by construction and is no evidence of a better fit. A published class can still shrink to one
+household, although the smallest published count is 3. The number of published size counts with an estimate of at most one
+household grew from 145,318 before the reconciliation to 383,608 after it. The number with an estimate below half the
+published count grew from 594,843 to 833,532.
+
 The reconciliation moves the estimates further from the published size classes. Summed over all published size counts,
 the absolute difference between estimate and published number grows from 5,558,254 to 6,335,293, i.e. by 14.0 %. This is
 the price of the adjustment.
@@ -149,6 +154,11 @@ The national run took place on 30 December 2026. The SHA-256 digests
 identify the two validated Parquet files. Rewriting the same data with a different library version
 can change the digest.
 
+In the household adjustment, several solutions can be equally good
+([method, step 3](METHOD.md#household-reconciliation)). Another platform can therefore give different household values in
+single cells with the same shortfall and total change. In a regional rerun of the former rule on a second platform, 3 of
+43,660 cells differed.
+
 | Grid | Bytes | SHA-256 |
 |---|---:|---|
 | 100 m | 10,940,329,803 | `5ede0f3a80d434f4b4913b6941bc31fd73e66c57350e9aa64a4653574ead6536` |
@@ -163,7 +173,9 @@ It can still be computed with [`config_v81.toml`](../config_v81.toml) and then [
 
 Not every figure is better than before. Measured against the residents in private households, 342,679 of the 2,533,099
 comparable cells are now short by more than one person, compared with 315,621 then, which is less favourable. The number
-of cells short by more than five fell from 47,086 to 33,151.
+of cells short by more than five fell from 47,086 to 33,151. On the two measures of
+[shrunken size classes](#household-estimates), this release is also no better than the superseded one, which had 382,514
+estimates of at most one household and 810,930 below half the published count.
 
 ## Annual estimates
 

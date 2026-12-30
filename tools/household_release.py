@@ -51,7 +51,11 @@ def _mean_error(need, households, published, mask) -> float:
 
 
 def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarray, published: np.ndarray) -> dict:
-    """Compare two releases; sizes and published come from load_sizes and load_published for their cells."""
+    """Compare two releases; sizes and published come from load_sizes and load_published for their cells.
+
+    The pairs ``at_most_one_sizes`` and ``below_half_sizes`` are reported only. The lower bound of one household
+    keeps neither of them from growing.
+    """
     if not np.array_equal(reference[h._CELL].to_numpy(), candidate[h._CELL].to_numpy()):
         raise ValueError("Reference and candidate need the same cells in the same order")
     before, after = values = [frame[h._CATEGORIES].to_numpy(dtype=float) for frame in (reference, candidate)]
@@ -95,6 +99,8 @@ def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarra
         "published_sizes": int(stated_sizes.sum()),
         "emptied_sizes": [int((v[:, :6][stated_sizes] < .5).sum()) for v in values],
         "distance_sizes": [float(np.abs(v[:, :6][stated_sizes] - sizes[stated_sizes]).sum()) for v in values],
+        "at_most_one_sizes": [int((v[:, :6][stated_sizes] <= 1 + 1e-6).sum()) for v in values],
+        "below_half_sizes": [int((v[:, :6][stated_sizes] < .5 * sizes[stated_sizes]).sum()) for v in values],
         "published_other": int(stated_other.sum()),
         "emptied_other": [int((v[:, 6:][stated_other] < .5).sum()) for v in values],
         "moved_share": float(np.abs(after[:, :6] - before[:, :6]).sum() / 2 / before[:, :6].sum()),
