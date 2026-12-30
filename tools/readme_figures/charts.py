@@ -141,50 +141,6 @@ def square(example: dict, width: int = kit.WIDE) -> tuple[str, dict]:
              "sum_harmonized_cells": round(sums["cells_harmonized"], 3), "square_harmonized": example["square_harmonized"]})
 
 
-def corrections(entries: list[dict], width: int = kit.WIDE) -> tuple[str, dict]:
-    """Small multiples, one scale each: value of the former version, of the current version and of the census."""
-    wide = width == kit.WIDE
-    columns = 3 if wide else 1
-    pad, gap = 44, 52
-    room = (width - 2 * pad - (columns - 1) * gap) / columns
-    titles = [kit.wrap(entry["title"], 28, room, 500) for entry in entries]
-    first_bar = 56 + max(map(len, titles)) * 36
-    block, rows = first_bar + 134, -(-len(entries) // columns)
-    height = rows * block + 80
-    body, css = [], ""
-    for i, entry in enumerate(entries):
-        x, y = pad + i % columns * (room + gap), 24 + i // columns * block
-        target = entry.get("published")
-        top = max(entry["before"], entry["now"], target or 0) * 1.02
-        reach = room - 118
-        body.append(kit.lines(titles[i], x, y + 40, 28, kit.TEXT, 500))
-        first = y + first_bar
-        for k, (value, color) in enumerate(((entry["before"], "#5a6896"), (entry["now"], kit.RESTORED))):
-            line = first + k * 48
-            long = value / top * reach
-            bar = _bar(x, line, long, 28, color)
-            if k:
-                css += (f"@keyframes c{i}{{0%,8%{{transform:scaleX({kit.num(entry['before'] / value, 3)})}}24%,92%{{transform:none}}"
-                        f"100%{{transform:scaleX({kit.num(entry['before'] / value, 3)})}}}}"
-                        f".c{i}{{transform-origin:{kit.num(x)}px 0;animation:c{i} 12s ease-in-out infinite both}}")
-                bar = f'<g class="c{i}">{bar}</g>'
-            body.append(bar + kit.text(entry["format"].format(value), x + room, line + 23, 29, kit.TEXT, 500, "end"))
-        if target:
-            at = x + target / top * reach
-            body.append(f'<path stroke="{kit.PUBLISHED}" stroke-width="4" stroke-linecap="round"'
-                        f' d="M{kit.num(at)} {first - 8}v{28 + 48 + 16}"/>')
-    at, line = float(pad), height - 34
-    for words, color in (("previous version", "#5a6896"), ("this version", kit.RESTORED), ("published", kit.PUBLISHED)):
-        body.append(_bar(at, line - 18, 22, 20, color) if color != kit.PUBLISHED else
-                    f'<path stroke="{color}" stroke-width="4" stroke-linecap="round" d="M{kit.num(at + 11)} {line - 20}v24"/>')
-        body.append(kit.text(words, at + 34, line, 25, kit.MUTED))
-        at += 34 + kit.text_width(words, 25) + 40
-    description = "; ".join(f"{e['title']}: {e['format'].format(e['before'])} before, {e['format'].format(e['now'])} now"
-                            + (f", {e['format'].format(e['published'])} published" if e.get("published") else "") for e in entries)
-    return (kit.document(width, height, "Effect of the corrections", description, css, body),
-            {e["title"]: {k: e[k] for k in ("before", "now", "published") if k in e} for e in entries})
-
-
 def trust(width: int = kit.WIDE) -> tuple[str, dict]:
     """Weight of a cell's own numbers against the pattern of its square, computed with the blends of the package."""
     wide = width == kit.WIDE

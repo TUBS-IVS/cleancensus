@@ -108,7 +108,7 @@ Files with the names of the former notebooks are still found (`cleancensus/names
 | `07_aggs_100m.parquet` | Ten-year groups `AGE_0_9_agg` to `AGE_80_plus_agg`, also for men (`M_…`) and women (`F_…`) |
 | `08_regiostar_100m.parquet` | `RegioStaR2`, `RegioStaR4`, `RegioStaR7`, `RegioStaR17` and `RegioStaRGem5`. The columns `RegioStaR5` and `RegioStaRGem7` are empty, since the reference file of 2022 does not contain these classes. 258 cells have no class, since they cannot be assigned to a municipality of this file |
 
-With `[denoise] enabled`, intermediate files go into `data/work_denoise/` (the archived v8 fit uses
+With `[denoise] enabled`, intermediate files go into `data/work_denoise/` (the initial national fit uses
 `data/work_denoise/v8_reference/`). The stage `denoise` adds three files
 ([CONFIG.md](CONFIG.md#denoise)):
 
@@ -306,21 +306,18 @@ topics that the file does not contain are left out and counted in the log. For a
 | `checked`, `violations` | Number of cells or squares compared, and of those that exceed a tolerance of 1e-5 plus 1e-6 of the value |
 | `at_least_one`, `absolute_sum`, `maximum` | Number of deviations of at least 1, and sum and maximum of all deviations |
 
-For the [national releases](RELEASES.md), compare rows by `level`, `topic` and `rule`.
+For the [national grids](RELEASES.md), compare rows by `level`, `topic` and `rule`.
 A single square can exceed the tolerance in several categories. The number of violations therefore
 differs from both the number of squares and the number of rules affected. A deviation of one or more
-is a separate reporting threshold. The v9 release check requires **zero violations** in the independent
+is a separate reporting threshold. The national check requires **zero violations** in the independent
 1 km category rules, including differences below one.
 
 Use the column `guaranteed` to interpret a rule.
 
 - **`true`:** A value of `at_least_one` above 0 or the status `error` causes a warning in the log, one per topic and level. It
   indicates a defect, unless the log also reports that the [raking](METHOD.md#raking-rake_to_margins) of this topic stopped at its
-  limit with a deviation of the same size. In the finished national files (`v7_midctrl` and `v8_midctrl_dn`), this concerns five
-  classes of the heating fuel (`Energietraeger`) and one class of the floor area
-  (`Wohnflaeche`) at 1 km, each in one or two squares and by at most 3.9 dwellings. These files predate the
-  [final adjustment](METHOD.md#raking-rake_to_margins) in the 100 m fit. For new fits of any of the 16 independent
-  topics, including optional topics, investigate any remaining warning about the category sums.
+  limit with a deviation of the same size. After the [final adjustment](METHOD.md#raking-rake_to_margins), investigate any remaining
+  warning about category sums for the 16 independent topics, including the optional topics.
   Smaller discrepancies can arise from storage precision, the iteration limit or constraints shared
   between tables. Check the magnitude and the relevant fit before attributing a discrepancy to rounding.
   The rules `singles`, `couples`, `single_parents` and `multi_person_without_nuclear_family` are
