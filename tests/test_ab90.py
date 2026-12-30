@@ -124,6 +124,18 @@ def test_floor_above_the_count_by_rounding_keeps_the_count():
     np.testing.assert_allclose(result.sum(axis=0), x.sum(axis=0), rtol=0, atol=1e-8)
 
 
+def test_solver_tolerance_cannot_make_floors_infeasible():
+    # Only rounding residuals can move here. The solver tolerance lets stage B gain a few 1e-9
+    # that a later stage may not repeat. Without a reserve about one square in ten fails.
+    rng = np.random.default_rng(1)
+    shape = 10, len(_CATEGORIES)
+    for square in range(50):
+        x = rng.integers(0, 2, shape) * rng.normal(1, 1e-9, shape)
+        fixed, targets = np.full((len(x), 4), 5.), np.round(x[:, :6])
+        result = solve_square(f"residual {square}", x, fixed, targets, np.minimum(x, 1.))
+        np.testing.assert_allclose(result, x, rtol=0, atol=1e-8)
+
+
 def test_final_counts_are_checked_against_the_floors(monkeypatch):
     x, fixed, targets = example(2, 4)
     floors = np.zeros_like(x)
