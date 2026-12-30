@@ -8,9 +8,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from cleancensus import ab90_release as release, households as h, names
-from cleancensus.ab90_grid import ARS, reconcile
+from cleancensus.ab90_grid import ARS, OUTSIDE, RAW_POP, check, private_residents, reconcile, solve_grid
 from cleancensus.config import load_config
 from cleancensus.pipeline import plan
+from cleancensus.plausibility import HH_RAW
 from cleancensus.stages import read_fit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,3 +109,131 @@ def test_reports_must_confirm_gain_and_preserve_existing_rules(tmp_path):
         broken.to_csv(report, index=False)
         with pytest.raises(ValueError, match="consistency"):
             release.check_reports(base, cfg)
+
+
+def three_cells():
+    """A six-person household in A (two residents), a home in B (four of six residents), room in C."""
+    x = np.zeros((3, 21))
+    x[0, 5] = x[1:, 1] = 1.
+    x[:, [7, 14, 20]] = 1.
+    frame = pd.DataFrame(x, columns=h._CATEGORIES)
+    frame[h._CELL] = ["A", "B", "C"]
+    frame[h._GROUP] = "square"
+    frame[ARS] = "031010000000"
+    return frame, x, np.array([2., 6., 6.]), np.array([0., 4., 0.])
+
+
+def fit(frame, residents, population, floors=None):
+    fixed = np.column_stack([residents, np.ones(3), population, np.zeros(3)])
+    return fixed, reconcile(frame, fixed, np.full((3, 6), np.nan), workers=1, floors=floors)
+
+
+def test_private_residents_never_negative_and_missing_estimates_count_as_zero():
+    result = private_residents(np.array([10., 5., 3.]), np.array([4., np.nan, 7.]))
+    np.testing.assert_array_equal(result, [6., 5., 0.])
+
+
+def test_residents_of_a_home_are_no_room_for_households():
+    frame, x, population, outside = three_cells()
+    # Counting everyone, the large household moves into the home. Counting private residents, it moves to C.
+    np.testing.assert_allclose(fit(frame, population, population)[1][:, 5], [.1, .9, 0.], atol=1e-8, rtol=0)
+    private = private_residents(population, outside)
+    np.testing.assert_allclose(fit(frame, private, population)[1][:, 5], [.1, 0., .9], atol=1e-8, rtol=0)
+
+
+def test_published_counts_survive_and_the_check_rejects_a_loss():
+    frame, x, population, outside = three_cells()
+    private = private_residents(population, outside)
+    floors = np.zeros_like(x)
+    floors[0, 5] = .7
+    fixed, y = fit(frame, private, population, floors)
+    np.testing.assert_allclose(y[:, 5], [.73, 0., .27], atol=1e-8, rtol=0)
+    _, unprotected = fit(frame, private, population)
+    with pytest.raises(ValueError, match="published"):
+        check(x, unprotected, fixed, np.array([0]), floors)
+
+
+def test_solve_grid_reads_the_outside_estimate_and_the_published_tables(tmp_path):
+    from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_archive, write_table
+    frame, x, population, outside = three_cells()
+    ages = np.zeros((3, 101))
+    ages[:, 30] = population
+    frame[h._AGES] = ages
+    frame[h._POP] = frame[RAW_POP] = population
+    frame[h.HH_ADJ_100] = 1.
+    frame[HH_RAW] = np.nan                     # no published total, so no anchors and no total to agree with
+    frame[OUTSIDE] = [np.nan, 4., 0.]
+    source = tmp_path / "grid.parquet"
+    frame.to_parquet(source, index=False)
+    for archive in (LIVING, FAMILY, SENIOR):
+        write_table(tmp_path, archive)
+    write_archive(tmp_path)
+    np.testing.assert_allclose(solve_grid(source, tmp_path, 1)[:, 5], [.1, .9, 0.], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(solve_grid(source, tmp_path, 1, protect=True)[:, 5], [.1, 0., .9], atol=1e-8, rtol=0)
+    write_archive(tmp_path, "A;3;–;–;–;–;–;3")     # the six-person class of A is published
+    np.testing.assert_allclose(solve_grid(source, tmp_path, 1, protect=True), x, atol=1e-8, rtol=0)
+    frame.drop(columns=OUTSIDE).to_parquet(source, index=False)
+    with pytest.raises(ValueError, match=OUTSIDE):
+        solve_grid(source, tmp_path, 1, protect=True)
+
+
+def test_floors_follow_their_cells_and_split_the_block_store(tmp_path):
+    # Two squares, file order unlike the sorted order. Floors left in file order would be valid
+    # for the sorted rows too, but swapped between A and D, so only the values show it.
+    frame, _, population, outside = three_cells()
+    both = pd.concat([frame, frame.assign(**{h._CELL: ["D", "E", "F"], h._GROUP: "square 2"})], ignore_index=True)
+    population = np.tile(population, 2)
+    residents = private_residents(population, np.tile(outside, 2))
+    fixed = np.column_stack([residents, np.ones(6), population, np.zeros(6)])
+    floors = np.zeros((6, 21))
+    floors[[0, 3], 5] = .7, .4
+    order = [3, 5, 1, 0, 2, 4]
+    for given, expected in [(floors[order], [.73, 0., .27, .46, 0., .54]), (None, [.1, 0., .9, .1, 0., .9])]:
+        y = reconcile(both.iloc[order], fixed[order], np.full((6, 6), np.nan), workers=1, cache=tmp_path, floors=given)
+        np.testing.assert_allclose(y[:, 5], np.array(expected)[order], atol=1e-8, rtol=0)
+    assert len(list(tmp_path.glob("*.npy"))) == 2
+
+
+@pytest.mark.parametrize("value", [-.1, 1.1, np.nan])
+def test_floors_must_lie_between_zero_and_the_v8_count(value):
+    # The cells are alone in their squares, where no solver looks at the floors.
+    frame, x, population, _ = three_cells()
+    frame[h._GROUP] = ["1", "2", "3"]
+    floors = np.zeros_like(x)
+    floors[0, 5] = value
+    with pytest.raises(ValueError, match="floor"):
+        fit(frame, population, population, floors)
+    with pytest.raises(ValueError, match="floor"):
+        fit(frame, population, population, np.zeros((4, 21)))
+
+
+def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(tmp_path, monkeypatch):
+    from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_archive, write_table
+    frame, x, population, outside = three_cells()
+    x[0, [0, 20]] = 2.5, .3
+    frame[h._CATEGORIES] = x
+    ages = np.zeros((3, 101))
+    ages[:, 30], ages[:, 70] = population - 1, 1
+    frame = frame.join(pd.DataFrame(ages, columns=h._AGES))
+    frame[h._POP] = frame[RAW_POP] = population
+    frame[h.HH_ADJ_100] = 1.
+    frame[HH_RAW] = np.nan
+    frame[OUTSIDE] = outside
+    order = [2, 0, 1]                          # the file starts with C
+    source = tmp_path / "grid.parquet"
+    frame.iloc[order].to_parquet(source, index=False)
+    write_archive(tmp_path, "A;3;3;–;–;–;–;–", "B;3;0;3;–;–;–;–")
+    write_table(tmp_path, LIVING, "B;3;–;3;–;–;–;–;–")
+    write_table(tmp_path, FAMILY)
+    write_table(tmp_path, SENIOR, "A;3;–;–;3")
+    seen = []
+    monkeypatch.setattr("cleancensus.ab90_grid.reconcile",
+                        lambda cells, fixed, anchors, *, floors=None, **_: seen.append((fixed, floors)))
+    solve_grid(source, tmp_path, 1, protect=True)
+    solve_grid(source, tmp_path, 1)
+    floors = np.zeros_like(x)
+    floors[0, 0], floors[0, 20], floors[1, 1], floors[1, 7] = 1., .3, 1., 1.
+    np.testing.assert_array_equal(seen[0][0], np.array([[2., 1., 1., 1.], [2., 1., 5., 1.], [6., 1., 5., 1.]])[order])
+    np.testing.assert_array_equal(seen[0][1], floors[order])
+    np.testing.assert_array_equal(seen[1][0][:, 0], population[order])
+    assert seen[1][1] is None
