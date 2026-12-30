@@ -229,3 +229,16 @@ Read `manifest.json` before using `cells_100m.parquet` or `cells_1km.parquet`. A
 blocks release even if the municipal controls match. Check `balance.csv`, `controls.csv` and
 `territory_unresolved.csv` for details. Counts are fractional estimates. Fields starting with
 `reference_2022_` describe the census date. National runs support only `--controls-only`.
+
+The regional estimator allocates the municipal dwelling stock, including vacancies, using
+the adjusted census total by building type. This includes dwellings in residential halls
+and non-residential buildings. The original room and building-type fields refer to 2022.
+Confirmed increases in residential volume guide net growth where available. Otherwise,
+the estimator scales the existing stock. Confirmed demolitions remove the original stock.
+
+`dwelling_prior` gives this initial allocation. `dwelling_shortfall` measures how much it
+falls short of one dwelling per estimated household. For `dwellings`, the estimator first
+draws on spare capacity within the same municipality and 1 km square, then elsewhere in
+that municipality. This is a feasibility assumption. The allocation does not establish
+which buildings are occupied. Any remaining `uncovered_households` above the numerical
+tolerance block release.
