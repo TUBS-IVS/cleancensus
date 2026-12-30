@@ -398,6 +398,127 @@
    33151
   ]
  },
+ "annual-square": {
+  "parent": "CRS3035RES1000mN3238000E4355000",
+  "cells": 72,
+  "census": 7239,
+  "estimate": 7439
+ },
+ "annual-region": {
+  "squares": 2542,
+  "districts": 189,
+  "towns": [
+   [
+    "Braunschweig",
+    34,
+    61,
+    74,
+    37.32
+   ],
+   [
+    "Salzgitter",
+    22,
+    73,
+    31,
+    26.02
+   ],
+   [
+    "Wolfsburg",
+    50,
+    47,
+    41,
+    40.77
+   ],
+   [
+    "Langelsheim",
+    23,
+    99,
+    8,
+    14.72
+   ],
+   [
+    "Peine",
+    15,
+    56,
+    14,
+    33.84
+   ],
+   [
+    "Cremlingen",
+    42,
+    61,
+    10,
+    12.31
+   ],
+   [
+    "Wolfenbüttel",
+    38,
+    72,
+    11,
+    36.37
+   ]
+  ]
+ },
+ "annual-coverage": {
+  "municipalities": 113,
+  "local": 7,
+  "districts": 189,
+  "stock": 1,
+  "stock_districts": 41,
+  "national": 10753,
+  "single": 7,
+  "both": 5,
+  "before": 51.6446,
+  "after": 33.6212,
+  "previous_shares": 29.64
+ },
+ "annual-training": {
+  "train": 2609040,
+  "test": 406322,
+  "districts": 39,
+  "models": [
+   {
+    "id": "C3",
+    "features": 9,
+    "seconds": 43.43,
+    "cell_mae": 12.03385,
+    "change_mae": 46.00413,
+    "last_year_mae": 31.04755
+   },
+   {
+    "id": "C4",
+    "features": 50,
+    "seconds": 94.71,
+    "cell_mae": 11.08761,
+    "change_mae": 44.96222,
+    "last_year_mae": 32.16592
+   },
+   {
+    "id": "C4NN",
+    "features": 50,
+    "seconds": 100.93,
+    "cell_mae": 11.1164,
+    "change_mae": 41.79491,
+    "last_year_mae": 32.74062
+   }
+  ],
+  "training_seconds": 243.55,
+  "aggregation_seconds": 64.42,
+  "validation_seconds": 9.1,
+  "four_years_seconds": 21.01,
+  "network": [
+   64,
+   32
+  ],
+  "epochs": 12,
+  "buildings": 35115853,
+  "excluded_km10": [
+   28.9,
+   24.6,
+   7.7,
+   13.4
+  ]
+ },
  "fuel-transfer": {
   "square": "CRS3035RES1000mN3155000E4121000",
   "children": 55,

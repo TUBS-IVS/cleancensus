@@ -9,7 +9,7 @@ from cleancensus import households as production
 from cleancensus.config import V8, V81, V9
 from cleancensus.estimation import __main__ as cli
 from cleancensus.estimation.households import (
-    ARS, BANDS, CELL, CODES, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
+    ARS, BANDS, CELL, CODES, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
     SENIOR, SIZE, sha256,
 )
 from cleancensus.estimation.population import AGES
@@ -81,6 +81,7 @@ def study(tmp_path):
     cells[PARENT] = cells[CELL]
     cells[POP] = cells[RESIDENTS] = cells["M_AGE_25"] = 10.
     cells[OUTSIDE] = 0.
+    cells[DWELLINGS_BY_TYPE] = 12.
     cells[HH_ADJ_100] = cells[SIZE[0]] = cells[LIVING[0]] = cells[FAMILY[0]] = cells[SENIOR[2]] = 10.
     write_frame(cells, inputs / "v9_100m_complete.parquet", FIT)
     cells[[PARENT, POP]].rename(columns={POP: "POP_TOTAL_1km_adj"}).to_parquet(
@@ -195,6 +196,12 @@ def test_production_ab90_sizes_seed_local_shares_with_fixed_s01_margins(study):
         "date": "2025-12-31", "sha256": {}, "audit_sha256": {"../../inputs/" + grid.name: sha256(grid)},
     }))
     out, _ = _run(study, "fixed", "prior")
+    # 30 census residents, half in pairs under S01, against 50 annual residents.
+    row = pd.read_csv(out / "balance.csv", dtype={"ars": str}).set_index("ars").loc[CITY]
+    assert row.households_v9 == 20
+    assert row.households_model_2022 == pytest.approx(22.5)
+    assert row.household_method_effect == pytest.approx(2.5)
+    assert row.household_change == pytest.approx(15.)
     cells = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL).loc[["a", "i", "j"]]
     assert cells["reference_2022_" + SIZE[0]].tolist() == [10, 0, 0]
     assert cells.loc["a", SIZE[0]] > cells.loc["i", SIZE[0]] > 0
@@ -221,6 +228,14 @@ def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
         key = f"inputs/v9_{level}_complete.parquet"
         assert info["inputs_sha256"][key] == sha256(study / "results" / key)
     balance = pd.read_csv(out / "balance.csv")
+    assert balance.dwellings.to_numpy() == pytest.approx(balance.dwellings_2025.to_numpy())
+    # All 400 residents in this fixture live alone, with 21 dwellings per municipality.
+    assert balance.uncovered_households.sum() == pytest.approx(400 - 8 * 21)
+    assert "uncovered_households" in info["release_blockers"]
+    for level in ("100m", "1km"):
+        grid = pd.read_parquet(out / f"cells_{level}.parquet")
+        assert grid.dwellings.sum() == pytest.approx(balance.dwellings_2025.sum())
+        assert grid.dwelling_prior.sum() == pytest.approx(grid.dwellings.sum())
     assert {"residents_v9", "outside_v9", "households_v9", "minimum_gap_v9",
             "open_size_residual_v9", "open_size_households_v9"} <= set(balance)
     assert not any(c.endswith("_v8") for c in balance)
@@ -237,6 +252,8 @@ def test_checked_replay_preserves_inputs_and_separates_territory(study, method):
     assert set(excluded[CELL]) == {"l", "m"}
     frame = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
     assert frame.index.is_unique and set(frame.index) == set("abcdefghijk")
+    assert frame["reference_2022_" + HH_ADJ_100].eq(10).all()
+    assert frame[DWELLINGS_BY_TYPE].eq(12).all()
     assert frame.loc["k", ARS] == CITY and frame.loc["k", POP] == pytest.approx(12.5)
     assert frame.loc["k", ["RegioStaR7", "RegioStaR2"]].tolist() == [72, 1]
     assert frame.loc["b", ["RegioStaR7", "RegioStaR2"]].tolist() == [74, 2]
@@ -343,15 +360,25 @@ def _buildings(study, before, after):
 
 
 def test_capacity_retains_new_cells_and_keeps_demolitions_empty_even_for_missing_cohorts(study):
+    grid = study / "results/inputs/v9_100m_complete.parquet"
+    baseline = pd.read_parquet(grid)
+    baseline["RegioStaR7"] = baseline[ARS].map({CITY: 72}).fillna(74)
+    baseline["RegioStaR2"] = baseline[ARS].map({CITY: 1}).fillna(2)
+    write_frame(baseline, grid, FIT)
     _buildings(study, {"a": 10, "i": 10, "j": 10, NEW: 0}, {"a": 0, "i": 20, NEW: 10})
     out, info = _run(study, "capacity", "capacity")
     cells = pd.read_parquet(out / "cells_100m.parquet").set_index(CELL)
     assert info["method"] == "capacity" and info["max_abs_error"] < 1e-6
     assert cells.loc["a", POP] == 0
+    assert cells.loc["a", "dwellings"] == 0
+    assert cells.loc[NEW, DWELLINGS_BY_TYPE] == 0
     assert cells.loc["i", POP] > cells.loc["j", POP] > 0
     assert cells.loc[NEW, POP] > 0 and cells.loc[NEW, POP] == cells.loc[NEW, "unresolved"]
     assert cells.loc[NEW, PARENT] == "CRS3035RES1000mN3172000E4366000"
     assert not cells.loc[NEW, "complete_parent"]
+    assert not cells.loc[NEW, "has_reference_2022"]
+    assert cells.loc[NEW, ["RegioStaR7", "RegioStaR2"]].tolist() == [72, 1]
+    assert cells.loc["a", "has_reference_2022"]
     assert info["release_status"] == "draft"
     assert cells.loc["a", "reference_2022_" + POP] == 10
     assert cells[POP].sum() == pytest.approx(400)
