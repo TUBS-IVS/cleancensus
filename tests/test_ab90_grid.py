@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from cleancensus import ab90_release as release, households as h, names
-from cleancensus.ab90_grid import ARS, OUTSIDE, RAW_POP, check, private_residents, reconcile, solve_grid
+from cleancensus.ab90_grid import ARS, OUTSIDE, RAW_POP, _block, check, private_residents, reconcile, solve_grid
 from cleancensus.config import load_config
 from cleancensus.pipeline import plan
 from cleancensus.plausibility import HH_RAW
@@ -151,6 +151,25 @@ def test_published_counts_survive_and_the_check_rejects_a_loss():
     _, unprotected = fit(frame, private, population)
     with pytest.raises(ValueError, match="published"):
         check(x, unprotected, fixed, np.array([0]), floors)
+    floors[0, 5] = np.nan
+    with pytest.raises(ValueError, match="published"):
+        check(x, x, fixed, np.array([0]), floors)
+
+
+def test_a_stored_block_is_checked_against_the_floors(tmp_path):
+    frame, x, population, outside = three_cells()
+    floors = np.zeros_like(x)
+    floors[0, 5] = .7
+    private = private_residents(population, outside)
+    fixed, unprotected = fit(frame, private, population)
+    values = np.column_stack([x, fixed, np.full((3, 6), np.nan), floors])
+    block = values, np.array([0]), np.array(["square"]), tmp_path
+    y = _block(*block)
+    np.testing.assert_array_equal(_block(*block), y)
+    stored, = tmp_path.glob("*.npy")
+    np.save(stored, unprotected)
+    with pytest.raises(ValueError, match="Emptied a published household count"):
+        _block(*block)
 
 
 def test_solve_grid_reads_the_outside_estimate_and_the_published_tables(tmp_path):

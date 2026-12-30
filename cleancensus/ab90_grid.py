@@ -52,7 +52,7 @@ def check(x, y, fixed, starts, floors=None):
         raise ValueError("Changed household totals or shared groups in a cell")
     if (_gaps(y, fixed) - _gaps(x, fixed)).max() > _TOL:
         raise ValueError("Increased a household conflict")
-    if floors is not None and (floors - y).max() > _TOL:
+    if floors is not None and not (floors - y).max() <= _TOL:    # also fails on NaN
         raise ValueError("Emptied a published household count")
 
 
