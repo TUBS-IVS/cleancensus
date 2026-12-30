@@ -161,4 +161,8 @@ def solve_grid(source, destatis_dir, workers, cache=None, *, protect=False):
     floors = np.where(published, np.minimum(cells[h._CATEGORIES].to_numpy(dtype=float), 1.), 0.)
     log.info("%d cells, %d anchors, %d floors above zero, %d cells without an estimate of residents outside",
              len(cells), np.isfinite(anchors).sum(), (floors > 0).sum(), np.isnan(outside).sum())
+    # A table whose cell IDs match nothing shows up here as a zero.
+    starts = np.cumsum([0, *(len(spec.child_cat_cols) for spec in h._TOPICS[:-1])])
+    counts = np.add.reduceat((floors > 0).sum(axis=0), starts)
+    log.info("Floors above zero per table: %s", ", ".join(f"{s.name} {n}" for s, n in zip(h._TOPICS, counts)))
     return reconcile(cells, fixed, anchors, workers=workers, cache=cache, floors=floors)

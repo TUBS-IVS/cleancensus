@@ -226,7 +226,7 @@ def test_floors_must_lie_between_zero_and_the_v8_count(value):
         fit(frame, population, population, np.zeros((4, 21)))
 
 
-def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(tmp_path, monkeypatch):
+def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(tmp_path, monkeypatch, caplog):
     from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_archive, write_table
     frame, x, population, outside = three_cells()
     x[0, [0, 20]] = 2.5, .3
@@ -248,7 +248,9 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     seen = []
     monkeypatch.setattr("cleancensus.ab90_grid.reconcile",
                         lambda cells, fixed, anchors, *, floors=None, **_: seen.append((fixed, floors)))
-    solve_grid(source, tmp_path, 1, protect=True)
+    with caplog.at_level("INFO"):
+        solve_grid(source, tmp_path, 1, protect=True)
+    assert "Haushaltsgroesse 2, Lebensform 1, HH_Familientyp 0, HH_Seniorenstatus 1" in caplog.text
     solve_grid(source, tmp_path, 1)
     floors = np.zeros_like(x)
     floors[0, 0], floors[0, 20], floors[1, 1], floors[1, 7] = 1., .3, 1., 1.

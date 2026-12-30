@@ -291,7 +291,8 @@ The two steps are `ab90` and `sanity`. Restart with the same command to reuse co
 interruption. The usual `CLEANCENSUS_MAX_WORKERS` limit applies. A completed v8.2 output requires `--force` to
 rebuild, which skips the block cache and leaves the v8 reference in place. Both grids and the reports are
 staged until the checks pass. The saved deficit must be lower than v8, with no loss of coverage or increase
-in material discrepancies among the guaranteed consistency rules.
+in material discrepancies among the guaranteed consistency rules. For this deficit, the consistency report (rule
+`minimum_persons_vs_population`) counts all residents of a cell, including those outside private households.
 
 See the [household results](RELEASES.md#household-estimates) for the national checks and limitations.
 

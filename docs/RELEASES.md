@@ -161,6 +161,10 @@ reconciliation to 38,730, compared with 10,174 now. Second, its optimization emp
 the SHA-256 digest `cf5a11cb41b12b1da974ad3b31c665ec6eb10d7c4a941c45002bea9b5f62cbe0`, and its 1 km file is the one above.
 It can still be computed with [`config_v81.toml`](../config_v81.toml) and then [`config_v9.toml`](../config_v9.toml).
 
+Not every figure is better than before. Measured against the residents in private households, 342,679 of the 2,533,099
+comparable cells are now short by more than one person, compared with 315,621 then, which is less favourable. The number
+of cells short by more than five fell from 47,086 to 33,151.
+
 ## Annual estimates
 
 A separate 2025 experiment in the Braunschweig region started from the initial denoised census grids. Fixed age and sex shares and
