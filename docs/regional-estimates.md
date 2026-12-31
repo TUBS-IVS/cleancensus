@@ -14,19 +14,31 @@ national publication. The standard regional calibration rejects that draft
 because it contains modelled geography. The archived export lists only that
 blocker. Its conflict status was not recorded. Zero unassigned keys and zero
 unresolved cells are separate checks. The receipt also identifies the external
-preparation, a technical 2022 reference and one borrowed household profile
+preparation, a regional cut of CleanCensus 2022 and one borrowed household profile
 (`N3280500E4346800`, 3.14 estimated residents).
 
 **What can be reproduced.** With the exact archived inputs the command below
 reproduces the receipt. This repository alone cannot rebuild the estimate.
-The regional extract used the v10 household fit on the v8.2 residual grid.
-The packaged annual command accepts the finished v9 and v10 releases, in extracts
-named after their release. The extract of this run was prepared outside the
-repository before the command accepted v10, so the command does not repeat it.
-The national controls-only command does not need those grids.
+The [national grids](RELEASES.md#identifying-the-release) supplied the regional extracts
+(43,660 cells and 4,202 kilometre squares). The annual command accepts CleanCensus 2022
+and earlier v9 and v10 extracts. Building signals, municipal assignments, rate preparation
+and the district calibration below require the external study inputs. The controls-only
+command does not need the grids.
 
-The basis is interim: the input will be rebuilt on the release that follows v10 (owner's decision of
-31 December 2026). Then the receipt, its pinned checksums and the figures of this section change.
+**Household membership.** First, `census_anchor` adjusts the six municipal size counts
+to the local census household and private population totals, using the estimated occupancy
+for size six and up. It fits the census age and sex membership probabilities to these
+totals by iterative proportional fitting. The regional data have support for all six sizes.
+Without this step, even a replay at the census date missed household totals by over 1%
+in 50 municipalities. The largest absolute discrepancy after fitting was below 0.000001 households.
+
+Next, `membership_trend(..., anchor="change", base_year=2022, year=2025)` multiplies each
+probability by the national survey share in 2025 divided by its 2022 share within the
+same age group. It normalizes each row and limits growth using the dwelling stock.
+The survey groups sizes five and up, so both classes receive the same multiplier.
+This assumes national changes within age groups apply locally. The default `anchor="level"`
+retains the earlier survey-level method for reproduction. This regional calibration
+uses the dated 2025 survey, so it is retrospective.
 
 **District goals.** For seven municipalities the external preparation scaled
 December 2024 district shares to each 2025 municipal total (D). It then set
@@ -41,9 +53,8 @@ The fit used E as a soft goal. On existing populated sites the temporary
 dwelling ceiling restricted the combined change in households and residents
 to the space remaining under the 5% cap. The actual dwelling stock was restored
 before balancing Wolfsburg's stock zones. Running the standard regional command
-with the original dated prior omits both changes. The new solver log and
-manifest report the numerical path and maximum absolute municipal constraint
-residual per district fit, plus counts by path. The sealed archive predates this log.
+with the original dated prior omits both changes. The external calculation used the
+regional solver directly. See the register comparison below for its final grid.
 
 The regional calculation retained the statistical source keys and changed the
 spatial municipality of 35 split squares before fitting the municipal controls.
@@ -54,8 +65,8 @@ municipality assigned by the spatial model. Three squares near Helmstedt remain 
 the national ledger. Adding them locally would duplicate the reference.
 Ten assignments from unincorporated areas remain uncertain. Four rely on later
 parcel versions, five on buildings without a cadastral housing classification
-and one on mixed coverage. Together they carry 48.04 estimated residents.
-A further 54 squares from unincorporated areas (451.01 residents) were assigned to the one
+and one on mixed coverage. Together they carry 48.14 estimated residents.
+A further 54 squares from unincorporated areas (450.83 residents) were assigned to the one
 municipality supported by dated parcels and buildings. They are not in the decision table. The
 key table of the archived run (`boundary-inputs/keys.csv`, method `dated`) lists them.
 
@@ -74,11 +85,35 @@ decisions. Grid IDs omit the prefix `CRS3035RES100m`.
 | N3221300E4333300 | Outside the regional grid |
 
 The refit covers 113 municipalities and 45,359 cells. The 1,133,421 residents
-include 19,042.83 estimated outside private households. All 45,073 household
+include 19,030.27 estimated outside private households. All 44,977 household
 controls passed independent composition checks at an absolute tolerance of
-0.000001. There are 3,010 warnings about soft family targets. Over 189 districts
-in seven municipalities the mean absolute error was 32.97 residents, compared
-with 33.02 before the geography changes. The district goals alone scored 29.03
+0.000001. There are 2,953 warnings about soft family targets. Thirteen controls
+pool 395 cells within municipality and kilometre square. The grid contains
+560,152.38 weighted households before integerisation.
+
+| District mean absolute error | Districts | Earlier input | Census anchor, fixed rates | Census anchor and trend |
+|---|---:|---:|---:|---:|
+| Residents | 189 | 32.97 | 33.69 | 33.73 |
+| Households | 146 | 115.45 | 109.04 | 105.07 |
+| One-person share (percentage points) | 146 | 6.365 | 4.000 | 3.776 |
+| Two-person share (percentage points) | 112 | 3.568 | 1.812 | 1.814 |
+
+Compared with the earlier input, the one-person share was closer to the register
+in 134 of 146 districts. Household counts improved in 84. Salzgitter's mean absolute
+count error rose from 41.72 to 71.37 households per district. With the census
+anchor and fixed rates it was 74.42. Household definitions differ across sources.
+
+Simply retaining the CleanCensus 2022 grid without updating the population or
+households gives a one-person share error of 4.622 points across the same
+146 districts. The new estimate was closer in 104. Salzgitter is an exception.
+There the unchanged shares scored 3.060 points and the new estimate scored 3.933.
+
+The earlier input also used a different census release. Only the last two columns
+isolate the trend. Before district calibration both runs used identical populations by
+age and sex. After calibration and site corrections the sum of absolute population
+changes divided by two was 118.56 people. The cell-level invariance check therefore
+failed, although municipal age, population and dwelling controls still hold.
+The district goals alone scored 29.03
 for E and 29.64 for D. Neither supplies a consistent household or age grid.
 The district sample has been used in earlier experiments. There is no independent
 observation of the population of each 100 m cell in 2025.

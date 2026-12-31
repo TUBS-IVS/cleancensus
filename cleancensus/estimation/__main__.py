@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
-from cleancensus.config import REFERENCES, V8, V9, V10
+from cleancensus.config import CLEANCENSUS_2022, REFERENCES, V8, V9, V10
 from cleancensus.harmonization import CONSISTENCY_ATOL, CONSISTENCY_RTOL
 from cleancensus.ingest_totals import parent_gitter_id
 from cleancensus.stages import read_fit
@@ -28,6 +28,9 @@ from .territory import reconcile_territory
 # The finished releases an annual estimate can start from, with the metadata of their 100 m
 # file: the household fit of v8, its rule, and the release whose residuals were corrected.
 BASELINES = {
+    CLEANCENSUS_2022: {"ab90_reference": V8, "residual_reference": REFERENCES[CLEANCENSUS_2022],
+                       "household_rule": "noise_anchors", "household_strength": .75,
+                       "household_gap_tolerance": 1.41, "cell_ages": "fine_age_groups"},
     V9: {"ab90_reference": V8, "household_rule": None, "residual_reference": REFERENCES[V9]},
     V10: {"ab90_reference": V8, "household_rule": "private_floors", "residual_reference": REFERENCES[V10]},
 }

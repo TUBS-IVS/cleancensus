@@ -66,14 +66,82 @@ def _regional_profile(q, exposure, index, history):
     q[:, :, 1:] *= _ratio(1 - singles, pairs + rest)[:, :, None]
 
 
-def membership_trend(prior, exposure, context, history, age_history, *, year):
+def census_anchor(prior, exposure, sizes, households, open_size_mean):
+    """Reconcile municipal membership probabilities once, using only census-year data.
+
+    Exposure and prior use the same axes as membership_trend. Size counts are households,
+    exposure counts private residents. A log-linear tilt keeps the six counts close to
+    the census under both totals. Raking then retains local age and sex associations.
+    """
+    prior, exposure, sizes, households, open_size_mean = (
+        np.asarray(a, dtype=float) for a in (prior, exposure, sizes, households, open_size_mean))
+    n = len(prior)
+    if (not n or prior.shape != (n, 22, 6) or exposure.shape != (n, 22) or sizes.shape != (n, 6)
+            or households.shape != (n,) or open_size_mean.shape != (n,)
+            or any(not np.isfinite(a).all() or (a < 0).any()
+                   for a in (prior, exposure, sizes, households, open_size_mean))
+            or not np.allclose(prior.sum(2), 1., atol=1e-10, rtol=0)
+            or (open_size_mean < 6).any() or (households == 0).any() or (sizes == 0).any()):
+        raise ValueError("Expected complete municipal census profiles with six positive size counts")
+    occupancy = np.tile(np.arange(1., 7.), (n, 1))
+    occupancy[:, -1] = open_size_mean
+    people = exposure.sum(1)
+    if ((people <= households) | (people >= households * open_size_mean)).any():
+        raise ValueError("Municipal household totals are infeasible for the observed size classes")
+    lo, hi = np.full(n, -5.), np.full(n, 5.)
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        counts = sizes * np.exp(occupancy * mid[:, None])
+        counts *= households[:, None] / counts.sum(1, keepdims=True)
+        low = (counts * occupancy).sum(1) < people
+        lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
+    margin = counts * occupancy
+    if not np.allclose(margin.sum(1), people, rtol=0, atol=1e-7):
+        raise ValueError("Municipal census totals could not be reconciled")
+    shares = prior.copy()
+    for _ in range(100):
+        current = (shares * exposure[:, :, None]).sum(1)
+        if (current <= 0).any():
+            raise ValueError("No census membership support for a required size")
+        if np.max(np.abs(current - margin)) < 1e-7:
+            return shares
+        shares *= (margin / current)[:, None, :]
+        shares /= shares.sum(2, keepdims=True)
+    raise ValueError("Census membership reconciliation did not converge")
+
+
+def _change_profile(prior, table, base_year, year):
+    """Apply national changes within age bands, preserving the local split of sizes 5 and 6+."""
+    years = (base_year, year)
+    if base_year >= year or set(table.year) != set(years):
+        raise ValueError(f"Expected {base_year} and {year}, got {list(table.year.unique())}")
+    counts = _observations(table, years, AGE_CUTS, "age_min", ["n1", "n2", "n3", "n4", "n5plus"])
+    if (counts[0] == 0).any():
+        i, j = np.argwhere(counts[0] == 0)[0]
+        raise ValueError(f"No {base_year} members at age {AGE_CUTS[i]} in class {j + 1}")
+    totals = counts.sum(axis=2, keepdims=True)
+    if (totals[1] == 0).any():
+        raise ValueError(f"Empty age group in {year}")
+    base, target = counts / totals
+    ratio = target / base
+    groups = np.searchsorted(AGE_CUTS, np.tile(BANDS, 2), side="right") - 1
+    # ASSUMPTION: within each age group local membership changes like the national survey.
+    adjusted = prior * ratio[groups][:, [0, 1, 2, 3, 4, 4]]
+    mass = adjusted.sum(axis=2, keepdims=True)
+    if (mass <= 0).any():
+        raise ValueError(f"No local support for the {year} membership distribution")
+    return adjusted / mass
+
+
+def membership_trend(prior, exposure, context, history, age_history, *, year, anchor="level", base_year=2022):
     """Return adjusted shares and the fraction retained by the dwelling safeguard.
 
     The first axis of both arrays follows the unique municipal index of context.
     Use both sexes in census order and BANDS within sex, then six size classes.
     Exposure counts private residents. The prior must already cover empty rows.
     History contains household counts (one, two) and private residents (private)
-    per group. Age history contains national counts of people by size.
+    per group for the default level method. With anchor="change", history is
+    ignored and age_history contains only the base and target year counts.
     """
     prior, exposure = np.asarray(prior, dtype=float), np.asarray(exposure, dtype=float)
     stock = context.dwellings.to_numpy(dtype=float)
@@ -86,17 +154,22 @@ def membership_trend(prior, exposure, context, history, age_history, *, year):
             or not np.allclose(prior.sum(axis=2), 1., rtol=0, atol=1e-10)):
         raise ValueError("Invalid municipality, exposure or membership prior")
 
-    index, keys = pd.factorize(context.group)
-    years = (year - 2, year - 1)
-    past = _observations(history, years, keys, "id", ["one", "two", "private"])
-    ages = _observations(age_history, years, AGE_CUTS, "age_min",
-                         ["n1", "n2", "n3", "n4", "n5plus"])
-    if ((ages.sum(axis=2) <= 0).any() or (past[:, :, 2] <= 0).any()
-            or (past[:, :, 0] + 2 * past[:, :, 1] > past[:, :, 2]).any()):
-        raise ValueError("Inconsistent age or household observations")
-    q = prior.copy()
-    _age_profile(q, exposure, ages.sum(axis=0))
-    _regional_profile(q, exposure, index, past[0] + 2 * past[1])
+    if anchor == "change":
+        q = _change_profile(prior, age_history, base_year, year)
+    elif anchor == "level":
+        index, keys = pd.factorize(context.group)
+        years = (year - 2, year - 1)
+        past = _observations(history, years, keys, "id", ["one", "two", "private"])
+        ages = _observations(age_history, years, AGE_CUTS, "age_min",
+                             ["n1", "n2", "n3", "n4", "n5plus"])
+        if ((ages.sum(axis=2) <= 0).any() or (past[:, :, 2] <= 0).any()
+                or (past[:, :, 0] + 2 * past[:, :, 1] > past[:, :, 2]).any()):
+            raise ValueError("Inconsistent age or household observations")
+        q = prior.copy()
+        _age_profile(q, exposure, ages.sum(axis=0))
+        _regional_profile(q, exposure, index, past[0] + 2 * past[1])
+    else:
+        raise ValueError(f"Unknown anchor: {anchor}")
 
     def households(p):
         members = (p * exposure[:, :, None]).sum(axis=1)

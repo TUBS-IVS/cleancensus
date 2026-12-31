@@ -18,11 +18,13 @@ def test_stale_evidence_cannot_be_reused(tmp_path, monkeypatch):
 
 def test_rejects_another_blocker_or_unassigned_residents():
     meta = dict(year=2025, reference_date="2025-12-31", method="district_calibration",
+                baseline_version="cleancensus_2022", household_anchor="anchored-change",
                 coverage_status="regional", territory_status="modelled", release_status="draft",
                 release_blockers=["modelled_geography"],
                 conflicts=dict(unassigned_ars=[], unresolved_cells=0, unresolved_persons=0))
     bs2025.check_scope(meta)
     for change in [
+        {"baseline_version": "v10_midctrl_dn"}, {"household_anchor": "fixed"},
         {"year": 2026}, {"release_status": "checked"}, {"release_blockers": []},
         {"release_blockers": ["modelled_geography", "imputed_profile"]},
         {"conflict_status": "open"}, {"coverage_status": "partial"},
@@ -87,6 +89,7 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
     meta = dict(year=2025, reference_date="2025-12-31", method="district_calibration",
                 coverage_status="regional", territory_status="modelled", release_status="draft",
                 release_blockers=["modelled_geography"], household_controls=1, family_warnings=0,
+                baseline_version="cleancensus_2022", household_anchor="anchored-change",
                 conflicts=dict(unassigned_ars=[], unresolved_cells=0, unresolved_persons=0),
                 inputs_sha256={"decisions.csv": bs2025.DECISIONS},
                 reference_candidate={"sha256": bs2025.REFERENCE}, district_goal="E")
@@ -102,6 +105,8 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
 
     seal()
     receipt = bs2025.receipt(tmp_path)
+    assert receipt["baseline_version"] == "cleancensus_2022"
+    assert receipt["household_anchor"] == "anchored-change"
     assert receipt["conflict_status"] == "not_recorded"
     assert receipt["imputed_profile"] == {"cell_id": "cell_0", "persons": 1.0}
     assert receipt["national_release"] is False
@@ -139,7 +144,7 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
         rejected("Regional audit", **stale)
     for key, value, error in [
         ("inputs_sha256", {"decisions.csv": "other"}, "Unreviewed geography"),
-        ("reference_candidate", {"sha256": "other"}, "technical reference"),
+        ("reference_candidate", {"sha256": "other"}, "census reference"),
         ("district_goal", "D", "district goal"),
         ("release_status", "checked", "status"),
     ]:

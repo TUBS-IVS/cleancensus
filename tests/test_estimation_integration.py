@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from cleancensus import households as production
-from cleancensus.config import V8, V81, V82, V9, V10
+from cleancensus.config import CLEANCENSUS_2022, V8, V81, V82, V9, V10
 from cleancensus.estimation import __main__ as cli
 from cleancensus.estimation.households import (
     ARS, BANDS, CELL, CODES, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
@@ -429,14 +429,28 @@ def _as_release(study, prefix, fit, frame=None):
     write_frame(pd.read_parquet(grid) if frame is None else frame, grid, fit)
 
 
-@pytest.mark.parametrize("prefix,release,fit", [("v9", V9, FIT), ("v10", V10, FIT10)])
-def test_both_release_chains_are_accepted_and_named(study, prefix, release, fit):
+FIT_2022 = dict(ab90_reference=V8, household_rule="noise_anchors", residual_reference=V8,
+                household_strength=.75, household_gap_tolerance=1.41, cell_ages="fine_age_groups")
+
+
+@pytest.mark.parametrize("field", ["household_strength", "household_gap_tolerance", "cell_ages", "household_rule"])
+def test_incomplete_2022_fit_is_rejected(study, field):
+    _as_release(study, CLEANCENSUS_2022, {k: v for k, v in FIT_2022.items() if k != field})
+    with pytest.raises(ValueError, match="production metadata"):
+        _run(study, "fixed", "wrong")
+
+
+@pytest.mark.parametrize("prefix,release,fit", [
+    ("v9", V9, FIT), ("v10", V10, FIT10), ("cleancensus_2022", CLEANCENSUS_2022, FIT_2022)])
+def test_release_chains_are_accepted_and_named(study, prefix, release, fit):
     inputs = study / "results/inputs"
     _as_release(study, prefix, fit)
     report = {}
     for level in ("100m", "1km"):
         path = inputs / f"{prefix}_{level}_complete.parquet"
-        report[level] = {"national_file": f"zensus2022_grid_{level}_de_{release}.parquet",
+        filename = (f"cleancensus_2022_{level}.parquet" if release == CLEANCENSUS_2022
+                    else f"zensus2022_grid_{level}_de_{release}.parquet")
+        report[level] = {"national_file": filename,
                          "file": path.name, "sha256": sha256(path)}
     (inputs / "extract.json").write_text(json.dumps(report))
     out, info = _run(study, "fixed", "release")
@@ -449,7 +463,7 @@ def test_both_release_chains_are_accepted_and_named(study, prefix, release, fit)
     assert {f"context_residents_{prefix}", f"unassigned_residents_{prefix}"} <= set(info["coverage"])
     assert f"residents_{prefix}" in pd.read_csv(out / "unincorporated.csv")
     # Nothing in the run names the other release.
-    other = {"v9": "v10", "v10": "v9"}[prefix]
+    other = "v10" if prefix == "v9" else "v9"
     assert not any(c.endswith("_" + other) for c in balance)
     text = json.dumps([info["assumptions"], info["coverage"]])
     assert other not in text and prefix in text

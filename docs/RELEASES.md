@@ -339,10 +339,10 @@ uv run python -m cleancensus.estimation --study ../study-v9 --year 2025 --region
 
 The study root contains the following files under `results/`.
 
-* `inputs/v9_100m_complete.parquet` and `inputs/v9_1km_complete.parquet` are regional extracts
-  from the two production files of that release. A study on the v10 release names them `v10_100m_complete.parquet`
-  and `v10_1km_complete.parquet`. A study holds the extracts of one release, and their names must agree with
-  the fit metadata. The command does not accept CleanCensus 2022 yet. Preserve the Parquet fit metadata and include all children of
+* `inputs/cleancensus_2022_100m_complete.parquet` and `inputs/cleancensus_2022_1km_complete.parquet`
+  are regional extracts from the two production files. For earlier studies the prefixes
+  `v9` and `v10` remain available. A study holds the extracts of one release. The names must agree with
+  the fit metadata. Preserve the Parquet fit metadata and include all children of
   intersected kilometre squares. When present, `inputs/extract.json` records the national filenames,
   local filenames and local SHA-256 digests under `100m` and `1km`.
 * `S01/` contains the census-based municipal inventory (`geography.csv`), population definitions
@@ -378,7 +378,7 @@ demolitions remove the original stock.
 
 Compare `households` with `households_model_2022` in `balance.csv` to measure the annual change.
 The latter applies the same model to the census ages. The raw difference from the harmonized
-census total (`households_v9`, or `households_v10` in a study on the v10 release) combines
+census total (`households_cleancensus_2022`, or `households_v9` and `households_v10` in older studies) combines
 `household_method_effect` and `household_change`.
 The family signal is capped locally and redistributed within a municipality where possible.
 `minor_families_unallocated` records any amount with no room left.

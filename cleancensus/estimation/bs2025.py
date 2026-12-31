@@ -7,10 +7,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from cleancensus.config import CLEANCENSUS_2022
+
 from . import households as h
 
 # The 49 housing decisions and the earlier geometric corrections are separate.
-REFERENCE = "8e36e03ce347fde9743d005c7798cdcc7b10177f9b677f7830460448620f3c29"
+REFERENCE = "90c3ce69763f7e92be5a7dc3faa37a7f6db13646ab96a5ccb16f2bbc1d37e5a6"
 TOTALS = (45359, 113, 1133421, 617926)
 IMPUTED_CELL = "CRS3035RES100mN3280500E4346800"
 GEOMETRIC = {
@@ -27,10 +29,10 @@ DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
 REVIEWED = {
-    "clean/manifest.json": "1e0d9d2ddd07e49ea8f106f5e3a3367ff37a296764383a2e3bdc561cbb8f2e95",
-    "audit/summary.json": "80b7640ff51ec63d5202e34b049730f93c0f52bae043bbeefe57414840d4b768",
-    "enumeration.csv": "8a16c6e1c2c38a890652cb99dbd79bc924da3285f3edc1fd7abb2ac70f7a98b7",
-    "scores.csv": "a0df01f3d4fc2317a4ffdff4cef8d4fa5f3523f71d4b730656fe664ea1005120",
+    "clean/manifest.json": "3d55c823739ab61b94fb4b1801b02562af16515da83bd302bb18dafbe01576a1",
+    "audit/summary.json": "1306df3eff0c97dc2ff70600e7124b15771d4d576d969e110df6b593d63feff3",
+    "enumeration.csv": "aa9d34c5e15c21e7b7bf4a4805fc3f33a7d006cd960349a8de73d78415862ded",
+    "scores.csv": "96690c45884fe0c8332269454f17f9c3749c31fcba21c53f76f330c0896b9179",
 }
 ERRORS = ("max_parent_error", "100m_derived_error", "1km_derived_error",
           "population_max_error", "dwellings_max_error", "max_fine_error",
@@ -43,6 +45,8 @@ def check_scope(meta):
     """Check the archived declarations separately from the cell-level evidence."""
     conflicts = meta["conflicts"]
     if (meta["year"] != 2025 or meta["reference_date"] != "2025-12-31"
+            or meta.get("baseline_version") != CLEANCENSUS_2022
+            or meta.get("household_anchor") != "anchored-change"
             or meta["method"] != "district_calibration"
             or meta["coverage_status"] != "regional" or meta["territory_status"] != "modelled"
             or meta["release_status"] != "draft" or meta["release_blockers"] != ["modelled_geography"]
@@ -94,7 +98,7 @@ def receipt(folder):
     borrowed = grid.index[grid.profile_method.eq("borrowed")]
     if (borrowed.tolist() != [IMPUTED_CELL] or meta["reference_candidate"]["sha256"] != REFERENCE
             or meta["district_goal"] != "E"):
-        raise ValueError("Unexpected household profile, technical reference or district goal")
+        raise ValueError("Unexpected household profile, census reference or district goal")
     audit = json.loads((folder / "audit/summary.json").read_bytes())
     source = REVIEWED["clean/manifest.json"]
     controls = pd.read_parquet(clean / "household_controls.parquet").index
@@ -110,8 +114,9 @@ def receipt(folder):
     return dict(scope="eqasim-bs/2025", source_manifest_sha256=source,
                 decisions_sha256=DECISIONS, geography="modelled", national_release=False,
                 conflict_status=meta.get("conflict_status", "not_recorded"),
-                reference_2022_sha256=REFERENCE, baseline_version="v10_midctrl_dn",
-                limitations=["modelled_geography", "imputed_profile", "external_preparation", "technical_reference"],
+                reference_2022_sha256=REFERENCE, baseline_version=meta["baseline_version"],
+                household_anchor=meta["household_anchor"],
+                limitations=["modelled_geography", "imputed_profile", "external_preparation"],
                 imputed_profile=dict(cell_id=IMPUTED_CELL, persons=float(grid.at[IMPUTED_CELL, h.POP])),
                 controls=len(controls), family_warnings=meta["family_warnings"],
                 evidence_sha256={k: v for k, v in REVIEWED.items() if k != "clean/manifest.json"})

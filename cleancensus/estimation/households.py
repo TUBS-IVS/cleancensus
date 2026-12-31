@@ -8,7 +8,7 @@ import pandas as pd
 
 from cleancensus import consistency, shared_groups
 from cleancensus.ages_stage import make_fiveclass_bins, make_tenyear_bins
-from cleancensus.config import V9
+from cleancensus.config import CLEANCENSUS_2022, V9
 from cleancensus.harmonization import build_topic_specs_for_level, rake_to_margins
 from cleancensus.households import share_singles
 from cleancensus.residents_outside import AVERAGE_SIZE, COLUMN as OUTSIDE, RESIDENTS
@@ -39,7 +39,7 @@ REF = "reference_2022_"
 
 def release_label(version_tag):
     """The short name of a baseline release in column names and texts, e.g. "v10"."""
-    return version_tag.split("_", 1)[0]
+    return version_tag if version_tag == CLEANCENSUS_2022 else version_tag.split("_", 1)[0]
 
 
 def _ratio(num, den):
