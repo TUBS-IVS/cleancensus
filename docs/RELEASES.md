@@ -23,7 +23,7 @@ The [README](../README.md) explains the method with animated figures. This page 
 Use both files from the same completed run. The national run took place on 31 December 2026 from commit `6372e55`. The package, the
 tools and both profiles of the run equal this commit apart from line endings. The files then carried the working name
 `v12_midctrl_dn`, which is why some of the [recorded results](results/cleancensus_2022) say v12. Later commits write the
-[names above](DATA.md#file-names) and change no value. The base grids, from which the run starts, carry the name v8.
+[names above](DATA.md#file-names) and change no value: a repeated build on the same day from commit `d7b4f24` gave byte-identical files. The base grids, from which the run starts, carry the name v8.
 
 Rewriting the same data with a different library version can change the digest. In the household adjustment, several solutions can be
 equally good ([method, step 3](METHOD.md#household-reconciliation)). Tiny differences in the input, another platform or another order
