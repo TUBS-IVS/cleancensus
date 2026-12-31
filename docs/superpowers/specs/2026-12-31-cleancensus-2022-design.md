@@ -86,7 +86,7 @@ Alter schlechter (mit den elf Gruppen −2,5 %, mit zusätzlichen Fünfjahresgru
 nach diesem Maß gewählt.
 
 Fehler gegen das veröffentlichte Durchschnittsalter je Zelle, v8 gegen den neuen Schritt. Gemessen vor dem bundesweiten Lauf, die
-fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/v12/evidence.txt)):
+fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/cleancensus_2022/evidence.txt)):
 
 | | Zellen | Mittlerer Fehler in Jahren | Quadratischer Fehler |
 |---|---:|---:|---:|
@@ -103,7 +103,7 @@ und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 Region 12.716 Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten mit Jüngeren 10.161 Personen unter 65 (v8: 12.631, −19,6 %).
 Zusammen sind es 7,7 % weniger. Der Anstieg bei den Senioren kommt von den neuen Altersjahren: Gemessen an diesen fehlen den
 Haushalten von v8 13.155 Personen ab 65, und der Haushaltsabgleich senkt das um 3,3 %. Keine Bedingung der Abnahme misst das.
-Bundesweite Zahlen: [comparison.txt](../../results/v12/comparison.txt), Abschnitt 6.
+Bundesweite Zahlen: [comparison.txt](../../results/cleancensus_2022/comparison.txt), Abschnitt 6.
 
 **Geprüft und nicht übernommen:**
 
@@ -134,8 +134,8 @@ Dazu: erklärter Anteil bundesweit ohne die Region nicht unter v8, und die Zelle
 
 ## Ergebnis (31.12.2026)
 
-- **Datei:** Alle acht Bedingungen erfüllt, bundesweit ([Zahlen](../../results/v12/summary.json)). Der erklärte Anteil steigt außerhalb der Region
-  von 31,4 auf 32,9 %, in 15 von 16 Ländern. Hamburg fällt von 28,7 auf 28,2 % ([nach Ländern](../../results/v12/evidence.txt)).
+- **Datei:** Alle acht Bedingungen erfüllt, bundesweit ([Zahlen](../../results/cleancensus_2022/summary.json)). Der erklärte Anteil steigt außerhalb der Region
+  von 31,4 auf 32,9 %, in 15 von 16 Ländern. Hamburg fällt von 28,7 auf 28,2 % ([nach Ländern](../../results/cleancensus_2022/evidence.txt)).
 - **Alte Regel zu Bedingung 6:** Bis v10 zählte jede fehlende Person. So gerechnet bleiben 68,2 % statt höchstens 45 %, v12 hätte die
   Grenze also verfehlt. Mit der Toleranz von 1,41 je Zelle (Entscheidung 2) sind es 43,0 %.
 - **Haushaltsgrößen:** Ob v12 näher an der veröffentlichten Tabelle liegt, hängt von der Lesart der Striche ab. Nur an den Zahlen

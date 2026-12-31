@@ -520,6 +520,14 @@ away from a cell instead of changing several classes a little.
 3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries
    per cell for size, living arrangement, family type and senior status. Several solutions can tie.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/household-mix-phone.svg">
+    <img src="assets/readme/household-mix.svg" width="100%" alt="Animated example of two invented cells whose household sizes move away from the published numbers like weights on springs.">
+  </picture>
+  <br><b>Example of two invented cells,</b> computed with the solver.
+</p>
+
 Every published size count is an anchor. No result lies more than four households from its number, the largest shift of the
 census noise, unless the initial value already did. A dash in a published row counts as 0 in step 2, but without this bound, since
 it stands for zero or a small number changed to zero. A cell without published households provides no anchor.
@@ -529,11 +537,23 @@ are the same in both states and therefore also between them. The full way would 
 the household sizes of the cells first get better and then worse with the strength of the step, in every federal state. The
 [design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md) holds the measurements and the choice.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/strength-phone.svg">
+    <img src="assets/readme/strength.svg" width="100%" alt="Two animated curves over the length of the step: the household sizes explain most of the mean age at half the way, and the missing residents beyond the census noise fall to 43 % at three quarters.">
+  </picture>
+  <br><b>Length of the step.</b> Germany without the Braunschweig region, whose figures had been used for the choice.
+</p>
+
+The figure uses the finished grids. The full solution is the base grid plus the difference to the finished grid divided by 0.75. Left:
+regression of the published mean age of a cell on the shares of the household sizes, both relative to their square, weighted by
+residents and tested five times on squares that were left out. Right: residents missing beyond 1.41 per cell, relative to the base grid.
+
 The superseded versions v8.1 to v10 went the full way without a tolerance. Their anchors were only the rows whose sizes add to
 the household total and fit the population, and a dash gave no anchor.
 
 The implementation allows a numerical reserve of `1e-7` where needed and checks the solution at `1e-6`.
-A conflict with the residents of an age group may grow by 0.0001 persons in the last step, since the tables of v8 differ by rounding
+A conflict with the residents of an age group may grow by 0.0001 persons in the last step, since the tables of the base grids differ by rounding
 residues. These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.
 See the [national results](RELEASES.md) for the measured shortfalls and limits of this check.
 
@@ -776,7 +796,7 @@ switched off. The settings are described in [CONFIG.md](CONFIG.md#denoise).
 
 The estimate consists of two parts. First, each target is predicted from the surroundings of the cell and from its other tables.
 Subsequently, the prediction is combined with the published count, and the more reliable of the two receives the higher weight.
-Figure 7 of the [README](../README.md#regression-against-the-census-noise) shows both parts for one cell.
+Figure 6 of the [README](../README.md#regression-against-the-census-noise) shows both parts for one cell.
 
 ### Noise model
 
@@ -1278,6 +1298,14 @@ up to the eleven groups, and $y$ the published numbers, with 0 for a dash. The n
 ```math
 x' = x + V H^\top \left(H V H^\top + R\right)^{-1} (y - Hx)
 ```
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/second-count-phone.svg">
+    <img src="assets/readme/second-count.svg" width="100%" alt="Animated ages of an invented cell that follow the numbers of the second age table group by group.">
+  </picture>
+  <br><b>Ages of an invented cell</b> before and after the second measurement, and the gain in Germany.
+</p>
 
 $R$ is the noise of the published numbers, $2.0 \cdot (1 - e^{-Hx})$ per group, since a true zero is published without noise.
 $V$ is the error of the fitted ages. It has two parts, and this matters: the total of a ten-year group is known well, its division

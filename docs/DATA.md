@@ -408,7 +408,7 @@ The check of a household release has eight conditions. In conditions 1 to 5 and 
 6. Persons missing against the residents in private households, as far as they exceed 1.41 per cell, at most 45 % of those of the
    reference. A smaller gap can come from the census noise alone
 7. Distance to the published rows of household sizes, with 0 for a dash, at most 3.5 % above the reference. This is half of the
-   increase that v10 had over v8
+   increase that the superseded version v10 had over the base grids
 8. Error of the mean age against the published one, in cells with published households and without residents outside private
    households. The common shift of all cells is removed first, separately for each file
 
@@ -468,11 +468,19 @@ topics of the same unit.
 
 ## File names
 
-| File | Content |
-|---|---|
-| `zensus2022_grid_1km_de_<version_tag>.parquet` | All 1 km squares |
-| `zensus2022_grid_100m_de_<version_tag>.parquet` | All 100 m cells |
-| `zensus2022_grid_100m_de_<version_tag>_SUBSET.parquet` | The 100 m cells of a subset run |
+A finished release names its files after itself. Every other run puts its `version_tag` into the names:
+
+| Content | CleanCensus 2022 | Other runs |
+|---|---|---|
+| All 100 m cells | `cleancensus_2022_100m.parquet` | `zensus2022_grid_100m_de_<version_tag>.parquet` |
+| All 1 km squares | `cleancensus_2022_1km.parquet` | `zensus2022_grid_1km_de_<version_tag>.parquet` |
+| [Consistency report](#consistency-report) | `cleancensus_2022_consistency.csv` | `consistency_<version_tag>.csv` |
+| [Persons against household sizes](#contradictions-between-persons-and-household-sizes) | `cleancensus_2022_conflicts.parquet` | `person_household_conflicts_<version_tag>.parquet` |
+| [Run manifest](#run-manifest) | `cleancensus_2022_manifest.json` | `run_manifest_<version_tag>.json` |
+| [Denoising](CONFIG.md#denoise) | `cleancensus_2022_denoise_model.npz`, `cleancensus_2022_denoise_report.json` | `denoise_model_<version_tag>.npz`, `denoise_report_<version_tag>.json` |
+
+A subset run writes the 100 m file and the reports with the ending `_SUBSET`. The files that were built on 31 December 2026 carried the
+working name `v12_midctrl_dn`. Their content is the one of the release.
 
 Files of the versions v2 and v3 can still have their former names, which the pipeline accepts for the
 [prepared input files](#prepared-input-files):
