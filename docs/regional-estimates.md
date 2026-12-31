@@ -25,6 +25,9 @@ named after their release. The extract of this run was prepared outside the
 repository before the command accepted v10, so the command does not repeat it.
 The national controls-only command does not need those grids.
 
+The basis is interim: the input will be rebuilt on the release that follows v10 (owner's decision of
+31 December 2026). Then the receipt, its pinned checksums and the figures of this section change.
+
 **District goals.** For seven municipalities the external preparation scaled
 December 2024 district shares to each 2025 municipal total (D). It then set
 aside a share for new housing. New dwellings times census residents per dwelling
