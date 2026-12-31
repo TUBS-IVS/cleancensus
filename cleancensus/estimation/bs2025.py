@@ -9,7 +9,20 @@ import pandas as pd
 
 from . import households as h
 
-# Freeze the reviewed decisions, including the three IDs already assigned in Saxony-Anhalt.
+# The 49 housing decisions and the earlier geometric corrections are separate.
+REFERENCE = "8e36e03ce347fde9743d005c7798cdcc7b10177f9b677f7830460448620f3c29"
+TOTALS = (45359, 113, 1133421, 617926)
+IMPUTED_CELL = "CRS3035RES100mN3280500E4346800"
+GEOMETRIC = {
+    "CRS3035RES100mN3215200E4340500": "031585402016",
+    "CRS3035RES100mN3221600E4338300": "031585402011",
+    "CRS3035RES100mN3237900E4361500": "031010000000",
+    "CRS3035RES100mN3252100E4357500": "031515406016",
+    "CRS3035RES100mN3272000E4355700": "031515407035",
+    "CRS3035RES100mN3277800E4353600": "031515407033",
+    "CRS3035RES100mN3246500E4328600": "031570002002",
+}
+OUTSIDE = "CRS3035RES100mN3221300E4333300"
 DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
@@ -27,13 +40,13 @@ FILES = ("cells_100m", "cells_1km", "control_keys", "household_controls",
 
 
 def check_scope(meta):
-    """The sole exception concerns the reviewed regional geography."""
+    """Check the archived declarations separately from the cell-level evidence."""
     conflicts = meta["conflicts"]
     if (meta["year"] != 2025 or meta["reference_date"] != "2025-12-31"
             or meta["method"] != "district_calibration"
             or meta["coverage_status"] != "regional" or meta["territory_status"] != "modelled"
             or meta["release_status"] != "draft" or meta["release_blockers"] != ["modelled_geography"]
-            or meta.get("conflict_status", "clear") != "clear"
+            or ("conflict_status" in meta and meta["conflict_status"] != "clear")
             or conflicts["unassigned_ars"] != [] or conflicts["unresolved_cells"] != 0
             or conflicts["unresolved_persons"] != 0):
         raise ValueError("Unexpected status or conflicts in BS 2025 export")
@@ -73,8 +86,15 @@ def receipt(folder):
     if h.sha256(decisions) != DECISIONS or meta["inputs_sha256"]["decisions.csv"] != DECISIONS:
         raise ValueError("Unreviewed geography")
     rows = pd.read_csv(decisions, dtype=str).set_index("cell_id", verify_integrity=True)
-    grid = pd.read_parquet(clean / "cells_100m.parquet", columns=[h.CELL, h.ARS, h.POP, "dwellings"])
-    check_geography(rows, grid.set_index(h.CELL))
+    grid = pd.read_parquet(clean / "cells_100m.parquet",
+                           columns=[h.CELL, h.ARS, h.POP, "dwellings", "profile_method"]).set_index(h.CELL)
+    check_geography(rows, grid)
+    if OUTSIDE in grid.index or grid[h.ARS].reindex(GEOMETRIC).to_dict() != GEOMETRIC:
+        raise ValueError("Unexpected geometric municipal assignment")
+    borrowed = grid.index[grid.profile_method.eq("borrowed")]
+    if (borrowed.tolist() != [IMPUTED_CELL] or meta["reference_candidate"]["sha256"] != REFERENCE
+            or meta["district_goal"] != "E"):
+        raise ValueError("Unexpected household profile, technical reference or district goal")
     audit = json.loads((folder / "audit/summary.json").read_bytes())
     source = REVIEWED["clean/manifest.json"]
     controls = pd.read_parquet(clean / "household_controls.parquet").index
@@ -84,11 +104,15 @@ def receipt(folder):
             or len(controls) != meta["household_controls"] or audit["controls_with_age_gap"] != 0
             or audit["fine_targets"] != 6290 or audit["exported_targets"] != 3842
             or not all(0 <= audit[k] < 1e-6 for k in ERRORS)
-            or len(grid) != 45359 or grid[h.ARS].nunique() != 113 or grid.isna().any().any()
-            or not np.allclose(grid[[h.POP, "dwellings"]].sum(), [1133421, 617926], rtol=0, atol=1e-6)):
+            or (len(grid), grid[h.ARS].nunique()) != TOTALS[:2] or grid.index.hasnans or grid.isna().any().any()
+            or not np.allclose(grid[[h.POP, "dwellings"]].sum(), TOTALS[2:], rtol=0, atol=1e-6)):
         raise ValueError("Regional audit does not match the reviewed export")
     return dict(scope="eqasim-bs/2025", source_manifest_sha256=source,
                 decisions_sha256=DECISIONS, geography="modelled", national_release=False,
+                conflict_status=meta.get("conflict_status", "not_recorded"),
+                reference_2022_sha256=REFERENCE, baseline_version="v10_midctrl_dn",
+                limitations=["modelled_geography", "imputed_profile", "external_preparation", "technical_reference"],
+                imputed_profile=dict(cell_id=IMPUTED_CELL, persons=float(grid.at[IMPUTED_CELL, h.POP])),
                 controls=len(controls), family_warnings=meta["family_warnings"],
                 evidence_sha256={k: v for k, v in REVIEWED.items() if k != "clean/manifest.json"})
 

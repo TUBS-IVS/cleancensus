@@ -29,7 +29,8 @@ def _read_baseline(path):
     fit = read_fit(path)
     if (not isinstance(fit, dict) or fit.get("ab90_reference") != V8
             or fit.get("residual_reference") != V81):
-        raise ValueError(f"Expected {V9} production metadata in {path}")
+        raise ValueError(f"Expected {V9} production metadata in {path}. "
+                         "For the separate Braunschweig 2025 export on v10 see docs/regional-estimates.md.")
     frame = pd.read_parquet(path)
     required = [CELL, PARENT, ARS, POP, RESIDENTS, OUTSIDE, *AGES, HH_ADJ_100,
                 *SIZE, *LIVING, *FAMILY, *SENIOR, DWELLINGS_BY_TYPE]

@@ -1,6 +1,8 @@
 """Optional regional calibration of a sealed, uncalibrated annual estimate."""
 
 import argparse
+from collections import Counter
+import logging
 import json
 from pathlib import Path
 import tempfile
@@ -95,13 +97,14 @@ def fit(cells, prior, ages, weights, zones):
         *fields,
     ]
     blocks = []
+    diagnostics = []
     if "dwelling_site_limit" in cells:
         read.append("dwelling_site_limit")
     for ars, z in cells[read].groupby(h.ARS, sort=False):
         g = prior.loc[prior.ars == ars].set_index("district")
         if not g.empty:
             w = cal.weights_for(z, g, weights.loc[weights.ars == ars])
-            z = cal.calibrate(z, w, g)
+            z = cal.calibrate(z, w, g, diagnostics=diagnostics)
             if g.stock.notna().any():
                 if g.stock.isna().any():
                     raise ValueError("Incomplete dwelling prior")
@@ -123,6 +126,7 @@ def fit(cells, prior, ages, weights, zones):
     )
     cells["method"] = METHOD
     cells.drop(columns=["pooled", "children_target"], inplace=True)
+    return diagnostics
 
 
 def aggregate(cells, keys):
@@ -393,7 +397,10 @@ def run(annual, inputs, output):
     if use_sites:
         initial = cells[[h.POP, h.HH_ADJ_100, "dwellings"]].copy()
         metadata["inputs_sha256"][evidence.name] = h.sha256(evidence)
-    fit(cells, prior, ages, weights, zones)
+    diagnostics = fit(cells, prior, ages, weights, zones)
+    paths = dict(Counter(item["path"] for item in diagnostics))
+    metadata["solver"] = {"municipalities": diagnostics, "paths": paths}
+    print("District solver paths", paths, flush=True)
     print("Calibrated", len(cells), "cells", flush=True)
     controls, pooled = aggregate(cells, keys)
     soft = minor_controls(controls, children, original)
@@ -464,6 +471,7 @@ def main():
         help="New directory for the regional estimate",
     )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO)
     run(args.annual, args.inputs, args.output)
 
 

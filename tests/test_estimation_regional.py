@@ -20,7 +20,8 @@ def test_nearly_dependent_free_cells_do_not_force_an_unbounded_correction():
     q = np.array([[1., 0.], [0., 1e-8], [0., 1.]])
     step = np.array([3e-7, 0., 1e-8])
     hi = np.array([0.05, 0.05, 1e-8])
-    fixed = cal._polish(step, q, -hi, hi)
+    fixed, path = cal._polish(step, q, -hi, hi)
+    assert path == "1e-06"
     assert np.abs(q.T @ fixed).max() < 1e-7
     assert np.all(np.abs(fixed) <= hi)
     np.testing.assert_array_equal(fixed[1:], step[1:])
@@ -53,7 +54,11 @@ def test_local_shares_capacity_and_fixed_cells():
     weights = pd.DataFrame(
         {"cell_id": z[h.CELL], "weight": 1.0, "district": list("AABBBB")}
     )
-    out = cal.calibrate(z, cal.weights_for(z, prior, weights), prior)
+    diagnostics = []
+    out = cal.calibrate(z, cal.weights_for(z, prior, weights), prior, diagnostics=diagnostics)
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["path"] in {"1e-11", "1e-06", "none", "constrained"}
+    assert diagnostics[0]["max_abs_margin_residual"] < 1e-6
     assert out[h.POP].sum() == pytest.approx(60)
     assert out.loc[2, h.POP] == pytest.approx(10.1)
     assert out.loc[3:, h.POP].eq(10).all()
@@ -377,6 +382,12 @@ def test_regional_run_preserves_margins_and_counts_pool_once(regional_case, capl
     families = [c.replace("100m", "1km") for c in h.MINORS]
     np.testing.assert_allclose(parents.loc[["P", "Q"], families].sum(axis=1), [4, 6])
     manifest = json.loads((out / "manifest.json").read_text())
+    solver = manifest["solver"]
+    assert sum(solver["paths"].values()) == len(solver["municipalities"]) > 0
+    for item in solver["municipalities"]:
+        assert solver["paths"][item["path"]] > 0
+        assert item["ars"] in set(cells[h.ARS])
+        assert item["max_abs_margin_residual"] < 1e-6
     assert {key: manifest[key] for key in CHECKED} == CHECKED
     assert manifest["annual_sha256"] == h.sha256(annual / "manifest.json")
     for folder, name in [(inputs, "inputs_sha256"), (out, "outputs_sha256")]:

@@ -102,7 +102,7 @@ def _polish(step, q, lower, upper):
     """Reduce numerical residuals without leaving the available housing bounds."""
     free = (step > lower + 1e-8) & (step < upper - 1e-8)
     if not free.any():
-        return step
+        return step, "none"
     residual = q.T @ step
     # A direction supported almost entirely by cells at their limits can
     # amplify round-off. Retry without those directions before the primal fit.
@@ -114,11 +114,11 @@ def _polish(step, q, lower, upper):
             and (fix <= upper + 1.0e-10).all()
             and np.linalg.norm(q.T @ fix) < np.linalg.norm(residual)
         ):
-            return fix
-    return step
+            return fix, f"{cutoff:g}"
+    return step, "none"
 
 
-def calibrate(z, w, prior):
+def calibrate(z, w, prior, *, diagnostics=None):
     """Minimize squared district misses plus a penalty on squared changes per resident."""
     damping = 0.1
     cap = CAP
@@ -129,10 +129,17 @@ def calibrate(z, w, prior):
     root = np.sqrt(p)
     start = w @ z[h.POP].values
     ars = z[h.ARS].iat[0] if h.ARS in z else "unknown municipality"
+
+    def record(path, residual):
+        logger.info("District fit %s: path=%s max_abs_margin_residual=%.10g", ars, path, residual)
+        if diagnostics is not None:
+            diagnostics.append({"ars": str(ars), "path": path, "max_abs_margin_residual": float(residual)})
+
     if not len(p):
         logger.warning(
             "Skipping district population fit for %s: no eligible cells", ars
         )
+        record("skipped", 0.0)
         return z.copy()
     ages = z.loc[mask, h.AGES].to_numpy(dtype=float)
     ages = np.add.reduceat(ages.reshape(-1, 2, 101), BANDS, axis=2).reshape(len(p), -1)
@@ -147,6 +154,7 @@ def calibrate(z, w, prior):
             len(p),
             q.shape[1],
         )
+        record("skipped", 0.0)
         return z.copy()
     upper = root * np.clip(
         (z.loc[mask, "dwellings"] / z.loc[mask, h.HH_ADJ_100]).to_numpy() - 1.0, 0, cap
@@ -186,7 +194,7 @@ def calibrate(z, w, prior):
         options={"gtol": 1.0e-10, "maxiter": 500},
     )
     step = np.clip(mat @ opt.x, lower, upper)
-    step = _polish(step, q, lower, upper)
+    step, path = _polish(step, q, lower, upper)
     if np.abs(opt.jac).max() >= 2.0e-5 or np.abs(a.T @ step).max() >= 1.0e-7:
 
         def primal(v):
@@ -196,7 +204,10 @@ def calibrate(z, w, prior):
             ) / damping
 
         step = constrained(step, q, lower, upper, primal)
-    if np.abs(a.T @ step).max() >= 1.0e-6:
+        path = "constrained"
+    residual = np.abs(a.T @ step).max()
+    record(path, residual)
+    if not np.isfinite(residual) or residual >= 1.0e-6:
         raise ValueError("District fit lost a municipal margin")
     factor = np.ones(len(z))
     factor[mask] += step / root
