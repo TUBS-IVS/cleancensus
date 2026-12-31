@@ -55,6 +55,9 @@ the national ledger. Adding them locally would duplicate the reference.
 Ten assignments from unincorporated areas remain uncertain. Four rely on later
 parcel versions, five on buildings without a cadastral housing classification
 and one on mixed coverage. Together they carry 48.04 estimated residents.
+A further 54 squares from unincorporated areas (451.01 residents) were assigned to the one
+municipality supported by dated parcels and buildings. They are not in the decision table. The
+key table of the archived run (`boundary-inputs/keys.csv`, method `dated`) lists them.
 
 Seven earlier geometric moves are already present in addition to the 35 housing
 decisions. Grid IDs omit the prefix `CRS3035RES100m`.
@@ -118,8 +121,8 @@ python -m cleancensus.estimation --study study --year 2025 --region de --control
 | Germany | The 2025 extract has population and housing targets for 10,753 municipalities. | Refresh the population, age, sex, building and dwelling tables. Check municipal identifiers against dated mergers and splits. |
 | Regional annual grid | The procedure for ageing cohorts, splitting off residents outside private households and balancing totals. | Prepare the census extract, a consistent building history, membership rates, household controls and local evidence for changed sites. The bundled grid command currently supports `--region zgb`. |
 | Finer ages | All 113 municipalities received finer age intervals. Seven had counts by single year of age. | Provide age targets for **every** municipality in the regional step. Five of the seven places with single ages also had district data. The two sets differ. |
-| Within municipalities | The final fit uses last December's district shares for 189 districts in seven municipalities. | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
-| Housing | The final fit also uses the previous dwelling stock for 41 Wolfsburg districts. | Supply a complete stock series and a cell assignment for a participating municipality, or leave this extra constraint out. |
+| Within municipalities | The earlier study's final fit uses last December's district shares for 189 districts in seven municipalities. The 2025 input for eqasim uses the projected goals E described above. | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
+| Housing | The earlier study's final fit also uses the previous dwelling stock for 41 Wolfsburg districts. | Supply a complete stock series and a cell assignment for a participating municipality, or leave this extra constraint out. |
 | Evaluation | Match each comparison to its observation date and geographic level. | Reserve target-year district counts for evaluation. Document differences between registers and official totals. If those counts are unavailable, label local accuracy as unknown. |
 
 For the optional last fit the annual grid already contains building weights, local housing market
