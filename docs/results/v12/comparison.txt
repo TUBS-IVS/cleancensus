@@ -1,0 +1,29 @@
+Figures of CleanCensus 2022 (v12) that summary.json and evidence.txt do not hold. Computed on 2026-12-31 on the national
+files of v8, v10 and v12 and on the published 100 m tables.
+
+1. Cells whose household sizes need more residents than the cell has, 2,533,099 cells with published residents and households
+   published = published sizes against published residents, versions = fitted sizes against residents in private households
+   short by more than   published             v8                    v10                   v12
+   1 person             871,793 (34.42%)      933,544 (36.85%)      342,679 (13.53%)      933,368 (36.85%)
+   1.41 persons         871,793 (34.42%)      800,808 (31.61%)      268,104 (10.58%)      800,629 (31.61%)
+   2 persons            761,491 (30.06%)      631,075 (24.91%)      186,467 ( 7.36%)      364,077 (14.37%)
+   3 persons            664,017 (26.21%)      412,148 (16.27%)      101,629 ( 4.01%)      125,415 ( 4.95%)
+   4 persons            579,305 (22.87%)      265,153 (10.47%)       56,998 ( 2.25%)       57,815 ( 2.28%)
+   5 persons            502,543 (19.84%)      168,621 ( 6.66%)       33,151 ( 1.31%)       31,258 ( 1.23%)
+
+2. Fitted against published household sizes, all cells
+                                                                v8            v10           v12
+   absolute difference to all published size counts             5,558,254     6,335,293     5,638,923
+   the same with 0 for every dash of a published row            10,615,257    11,365,963    10,536,409
+   published counts with an estimate of at most one household   145,318       383,608       109,884
+   estimates below half the published count                     594,843       833,532       638,199
+
+3. Share of one-person households against the local registers, mean absolute error over the areas in percentage points,
+   weighted by the households of the register
+                                             v8       v10      v12
+   Braunschweig, 74 areas, 31 Dec 2022       3.909    3.895    3.903
+   Wolfsburg, 41 areas, 31 Mar 2022          2.480    2.480    2.480
+
+4. Equally good solutions, 43,660 cells of the Braunschweig region solved twice with ages that differ by at most 0.000003 persons
+   another solution in 13 cells of 4 square parts, 1.10 households in another size class in sum, at most 0.261 per cell and class
+   shortfall 36,425.0867 in both, total change against v8 42,268.8807 in both

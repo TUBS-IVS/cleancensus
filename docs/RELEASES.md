@@ -41,7 +41,8 @@ in the other three tables, the numbers are 52,413 and 49,609.
 
 This follows from the rule by construction and is no evidence of a better fit. The estimates also stay close to the published
 size classes, which v10 had left. The table compares the finished grids with the state before the step (v8) and with v10. The full
-list of measures is in [`summary.json`](results/v12/summary.json).
+list of measures is in [`summary.json`](results/v12/summary.json), and the comparisons with v10, with the local registers and at
+other thresholds are in [`comparison.txt`](results/v12/comparison.txt).
 
 | Published size classes | v8 | v10 | CleanCensus 2022 |
 |---|---:|---:|---:|
@@ -66,7 +67,7 @@ The first row does not fall, and this is intended. The census noise of a single 
 so that the step leaves smaller gaps alone. Closing them had cost v10 the fit of the household sizes and ages.
 
 Across the **entire grid**, 39,033 cells have a fitted shortfall above five people. Summing all positive shortfalls gives 2,484,320
-person equivalents, 873,003 of them beyond 1.41 per cell. Before the step, these were 3,644,049 and 2,032,410.
+person equivalents, 873,004 of them beyond 1.41 per cell. Before the step, these were 3,644,049 and 2,032,410.
 
 The optimization covered 229,547 intersections of municipalities and 1 km squares and used all 5,537,627 published size counts. It
 left the 258 cells without a municipality key unchanged. The largest drift in a household class total within an intersection was
@@ -173,7 +174,8 @@ its nested totals.
 
 ## Identifying the release
 
-The national run took place on 31 December 2026 from commit `6372e55`. The SHA-256 digests identify the two validated Parquet files.
+The national run took place on 31 December 2026 from commit `6372e55`. The package, the tools and both profiles of the run equal
+this commit apart from line endings. The SHA-256 digests identify the two validated Parquet files.
 Rewriting the same data with a different library version can change the digest.
 
 In the household adjustment, several solutions can be equally good

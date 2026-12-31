@@ -515,7 +515,8 @@ away from a cell instead of changing several classes a little.
    $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$. $B_*$ is the minimum under all the
    limits above, including the lower bounds.
 2. **A.** Keep the distance to the published size counts at or below its initial value when feasible. Otherwise take only
-   the extra distance needed to meet the preceding constraint. Distances above two households count four times.
+   the extra distance needed to meet the preceding constraint. Distances above two households count four times, so that
+   several small distances are preferred to one large distance (ASSUMPTION, both values are set by hand).
 3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries
    per cell for size, living arrangement, family type and senior status. Several solutions can tie.
 

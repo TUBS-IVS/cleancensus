@@ -338,6 +338,30 @@ def test_build_hands_the_rule_of_the_version_to_both_steps(profile, rule, tmp_pa
     assert seen == [rule, rule]
 
 
+def test_build_sends_v12_through_its_own_step(tmp_path, monkeypatch):
+    class Written(Exception):
+        pass
+
+    def write_v12(cfg, base, target, cache):
+        seen.append((cfg.version_tag, base.version_tag, target.name, cache))
+        raise Written
+
+    def superseded(*_, **__):
+        raise AssertionError("the step of a superseded version ran")
+
+    seen = []
+    cfg = replace(load_config(ROOT / "config_denoise.toml"), outputs_dir=tmp_path)
+    base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=None)
+    monkeypatch.setattr(release, "_reference", lambda cfg: base)
+    monkeypatch.setattr(release, "_national_controls", lambda base: None)
+    monkeypatch.setattr(release, "_write_v12", write_v12)
+    monkeypatch.setattr(release, "solve_grid", superseded)
+    monkeypatch.setattr(release, "write_grid", superseded)
+    with pytest.raises(Written):
+        release.build(cfg)
+    assert seen == [("v12_midctrl_dn", "v8_midctrl_dn", cfg.out_100.name, cfg.work_dir / "ab90")]
+
+
 # --- the rule of v12
 
 def test_the_strength_goes_part_of_the_way_and_shares_the_stored_solution(tmp_path):

@@ -85,7 +85,8 @@ Alter schlechter (mit den elf Gruppen −2,5 %, mit zusätzlichen Fünfjahresgru
 27 Kombinationen (0,1 bis 0,3; 0,7 bis 2,1; 0,4 bis 1,0) senken den quadratischen Fehler alle um 8,0 bis 11,5 %. Die Werte sind nicht
 nach diesem Maß gewählt.
 
-Fehler gegen das veröffentlichte Durchschnittsalter je Zelle, v8 gegen den neuen Schritt:
+Fehler gegen das veröffentlichte Durchschnittsalter je Zelle, v8 gegen den neuen Schritt. Gemessen vor dem bundesweiten Lauf, die
+fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/v12/evidence.txt)):
 
 | | Zellen | Mittlerer Fehler in Jahren | Quadratischer Fehler |
 |---|---:|---:|---:|
@@ -136,7 +137,10 @@ Dazu: erklärter Anteil bundesweit ohne die Region nicht unter v8, und die Zelle
 - **Modell:** Alle zehn Bedingungen des Kontrolllaufs erfüllt ([Laufbericht](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
   Damit gilt Entscheidung 3: CleanCensus 2022 ist die Produktionsfassung.
 - **Datei des Kontrolllaufs:** Sie hatte noch neun Alterssummen von v8, die PopulationSim nicht liest. Die Ziele aus der bundesweiten Datei
-  weichen um höchstens 0,001 ab, außer in 12 von 43.598 Zellen mit einer anderen, gleich guten Lösung der Haushaltsgrößen.
+  weichen um höchstens 0,001 ab, außer in 12 von 43.598 Zellen mit einer anderen, gleich guten Lösung der Haushaltsgrößen. Die
+  Zusatzbedingung, dass die Zellen der Region der Datei des Kontrolllaufs gleichen, ist dem Wortlaut nach also nicht ganz erfüllt.
+  Für die Ziele des Modells macht das zusammen 2,2 Haushalte aus. Mit der Region, die der endgültige Code rechnet, stimmt die
+  bundesweite Datei überein.
 
 **Grenzen:** Eine Ziehung je Fassung, nur eine Region, keine Wege und kein MATSim. Die Stärke von drei Vierteln wurde nach Sicht der
 regionalen Zahlen gewählt. Der wahre Fehler einer Zelle bleibt unbekannt, weil auch die Vergleichswerte verändert veröffentlicht sind.

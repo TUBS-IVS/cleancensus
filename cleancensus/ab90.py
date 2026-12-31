@@ -10,6 +10,8 @@ from cleancensus import households as h
 
 
 # noise_anchors: a published count is off by census noise of a few households. Bound and loss in households.
+# The noise shifts a count by at most 4 (noise_max_shift). ASSUMPTION: the two cost values are set by hand, so that
+# several small distances are cheaper than one large distance.
 MAX_SHIFT = 4.0    # farthest a value may end from a published number, unless v8 is already farther
 COST_STEP = 2.0    # up to this distance a household costs 1
 COST_FACTOR = 4.0  # beyond it a household costs this much

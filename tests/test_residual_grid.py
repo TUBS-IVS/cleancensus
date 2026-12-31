@@ -55,6 +55,35 @@ def test_report_requires_the_targeted_rules_to_pass(profile, previous, tmp_path)
             ab90_release.check_reports(base, cfg)
 
 
+def test_v12_needs_solved_residuals_and_a_smaller_shortfall(tmp_path):
+    """It does the work of both former steps in one, so its report has to meet the conditions of both."""
+    cfg = replace(load_config(ROOT / "config_denoise.toml"), outputs_dir=tmp_path)
+    base = replace(load_config(ROOT / "config_v8.toml"), outputs_dir=tmp_path)
+    before = pd.DataFrame([
+        ["1km", s.name, "child_category/" + col, True, "fail", 10, 1, 1, 1., np.nan]
+        for s in independent_specs(cfg) for col in s.child_cat_cols
+    ] + [["100m", "Haushaltsgroesse", "minimum_persons_vs_population", False, "fail", 20, 7, 7, 3., 20.]],
+        columns=["level", "topic", "rule", "guaranteed", "status", "checked",
+                 "violations", "at_least_one", "maximum", "absolute_sum"])
+    before.to_csv(tmp_path / names.consistency(base.version_tag), index=False)
+
+    def report(solved, shortfall):
+        after = before.copy()
+        if solved:
+            after.loc[after.guaranteed, ["status", "violations", "at_least_one", "maximum"]] = ["pass", 0, 0, 1e-7]
+        after.loc[~after.guaranteed, "absolute_sum"] = shortfall
+        after.to_csv(tmp_path / names.consistency(cfg.version_tag), index=False)
+
+    report(solved=False, shortfall=6.)
+    with pytest.raises(ValueError, match="residuals"):
+        ab90_release.check_reports(base, cfg)
+    report(solved=True, shortfall=20.)
+    with pytest.raises(ValueError, match="reduction"):
+        ab90_release.check_reports(base, cfg)
+    report(solved=True, shortfall=6.)
+    ab90_release.check_reports(base, cfg)
+
+
 def test_stored_values_keep_every_cell_and_exclude_orphans():
     spec = independent_specs(load_config(ROOT / "config_denoise.toml"))[0]
     ids = np.array(["A", "B", "A", "orphan"])
