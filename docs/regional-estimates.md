@@ -6,6 +6,93 @@ population by age and sex, household membership rates and annual dwelling stocks
 `--region de --controls-only` command checks the official controls. The grid workflow currently
 prepares Greater Braunschweig. A new region needs its own geographic extract and dated observations.
 
+## Greater Braunschweig 2025 for eqasim
+
+The regional receipt applies to one private-household input for 31 December 2025.
+With `--conservative` the annual command writes a draft that is blocked for
+national publication. The standard regional calibration rejects that draft
+because it contains modelled geography. The archived export lists only that
+blocker. Its conflict status was not recorded. Zero unassigned keys and zero
+unresolved cells are separate checks. The receipt also identifies the external
+preparation, a technical 2022 reference and one borrowed household profile
+(`N3280500E4346800`, 3.14 estimated residents).
+
+**What can be reproduced.** With the exact archived inputs the command below
+reproduces the receipt. This repository alone cannot rebuild the estimate.
+The regional extract used the v10 household fit on the v8.2 residual grid.
+The packaged annual command accepts the finished v9 and v10 releases, in extracts
+named after their release. The extract of this run was prepared outside the
+repository before the command accepted v10, so the command does not repeat it.
+The national controls-only command does not need those grids.
+
+The basis is interim: the input will be rebuilt on the release that follows v10 (owner's decision of
+31 December 2026). Then the receipt, its pinned checksums and the figures of this section change.
+
+**District goals.** For seven municipalities the external preparation scaled
+December 2024 district shares to each 2025 municipal total (D). It then set
+aside a share for new housing. New dwellings times census residents per dwelling
+were weighted by the ratio of supported buildings to reported new residential
+buildings, capped at one and zero without a positive denominator. The allocation
+by supported floor area replaced the same amount of D proportionally (E).
+This changed 150 of 189 district targets. In the other 106 municipalities
+the annual surface remained the starting point without a district goal.
+
+The fit used E as a soft goal. On existing populated sites the temporary
+dwelling ceiling restricted the combined change in households and residents
+to the space remaining under the 5% cap. The actual dwelling stock was restored
+before balancing Wolfsburg's stock zones. Running the standard regional command
+with the original dated prior omits both changes. The new solver log and
+manifest report the numerical path and maximum absolute municipal constraint
+residual per district fit, plus counts by path. The sealed archive predates this log.
+
+The regional calculation retained the statistical source keys and changed the
+spatial municipality of 35 split squares before fitting the municipal controls.
+Dated cadastral residential footprints, both OSM snapshots and the alternative
+OSM boundary overlay all pointed to the same neighbouring municipality. A further
+square touched only 0.15 m² of cadastral housing and 0.44 m² in OSM. It kept the
+municipality assigned by the spatial model. Three squares near Helmstedt remain assigned to Saxony-Anhalt in
+the national ledger. Adding them locally would duplicate the reference.
+Ten assignments from unincorporated areas remain uncertain. Four rely on later
+parcel versions, five on buildings without a cadastral housing classification
+and one on mixed coverage. Together they carry 48.04 estimated residents.
+A further 54 squares from unincorporated areas (451.01 residents) were assigned to the one
+municipality supported by dated parcels and buildings. They are not in the decision table. The
+key table of the archived run (`boundary-inputs/keys.csv`, method `dated`) lists them.
+
+Seven earlier geometric moves are already present in addition to the 35 housing
+decisions. Grid IDs omit the prefix `CRS3035RES100m`.
+
+| Grid cell | Municipal key in this export |
+|---|---|
+| N3215200E4340500 | 031585402016 |
+| N3221600E4338300 | 031585402011 |
+| N3237900E4361500 | 031010000000 |
+| N3252100E4357500 | 031515406016 |
+| N3272000E4355700 | 031515407035 |
+| N3277800E4353600 | 031515407033 |
+| N3246500E4328600 | 031570002002 |
+| N3221300E4333300 | Outside the regional grid |
+
+The refit covers 113 municipalities and 45,359 cells. The 1,133,421 residents
+include 19,042.83 estimated outside private households. All 45,073 household
+controls passed independent composition checks at an absolute tolerance of
+0.000001. There are 3,010 warnings about soft family targets. Over 189 districts
+in seven municipalities the mean absolute error was 32.97 residents, compared
+with 33.02 before the geography changes. The district goals alone scored 29.03
+for E and 29.64 for D. Neither supplies a consistent household or age grid.
+The district sample has been used in earlier experiments. There is no independent
+observation of the population of each 100 m cell in 2025.
+
+To check the archived run, use `python -m cleancensus.estimation.bs2025 RUN`.
+The folder must contain the original `clean/` export, `decisions.csv`,
+`audit/summary.json`, `enumeration.csv` and `scores.csv`. The command verifies
+the reviewed files and prints a receipt. It never rewrites the manifest. Each
+new fit requires a new review. The eqasim release record also pins the five
+prepared input tables. The calculation uses Zensus data, LSN controls, municipal
+registers, LGLN cadastral data, LVermGeo Sachsen-Anhalt and © OpenStreetMap contributors.
+
+## Earlier regional study
+
 **Reproducibility.** The figures below document a regional study. Its `cohort_care_lagged`
 population surface, `adaptive` building weights and the builders for the two household inputs
 were prepared outside this repository. Running the packaged annual and regional commands alone
@@ -34,8 +121,8 @@ python -m cleancensus.estimation --study study --year 2025 --region de --control
 | Germany | The 2025 extract has population and housing targets for 10,753 municipalities. | Refresh the population, age, sex, building and dwelling tables. Check municipal identifiers against dated mergers and splits. |
 | Regional annual grid | The procedure for ageing cohorts, splitting off residents outside private households and balancing totals. | Prepare the census extract, a consistent building history, membership rates, household controls and local evidence for changed sites. The bundled grid command currently supports `--region zgb`. |
 | Finer ages | All 113 municipalities received finer age intervals. Seven had counts by single year of age. | Provide age targets for **every** municipality in the regional step. Five of the seven places with single ages also had district data. The two sets differ. |
-| Within municipalities | The final fit uses last December's district shares for 189 districts in seven municipalities. | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
-| Housing | The final fit also uses the previous dwelling stock for 41 Wolfsburg districts. | Supply a complete stock series and a cell assignment for a participating municipality, or leave this extra constraint out. |
+| Within municipalities | The earlier study's final fit uses last December's district shares for 189 districts in seven municipalities. The 2025 input for eqasim uses the projected goals E described above. | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
+| Housing | The earlier study's final fit also uses the previous dwelling stock for 41 Wolfsburg districts. | Supply a complete stock series and a cell assignment for a participating municipality, or leave this extra constraint out. |
 | Evaluation | Match each comparison to its observation date and geographic level. | Reserve target-year district counts for evaluation. Document differences between registers and official totals. If those counts are unavailable, label local accuracy as unknown. |
 
 For the optional last fit the annual grid already contains building weights, local housing market
@@ -199,7 +286,7 @@ in the grids. They are excluded from both household and pooled controls. The adj
 counts are already in the grids and controls. The household size and age checks do not prove an integer
 assignment to buildings or the availability of survey donors.
 
-## Greater Braunschweig, 2025
+## Earlier study only, Greater Braunschweig 2025
 
 The regional run used [LSN A100002G](https://www1.nls.niedersachsen.de/statistik/html/param_haupt.asp?DT=A100002G&IFR=1&LN=5)
 for 113 municipalities and [LSN A100002V](https://www1.nls.niedersachsen.de/statistik/html/param_haupt.asp?DT=A100002V&IFR=1&LN=4)
@@ -260,9 +347,9 @@ districts and 3.56 points for two-person households over 112 districts. These ch
 The corrected inputs resolved 252 senior conflicts and produced 109,149 weighted households with minors and 3,010 warnings on
 the detailed family types. All 45,073 weighted controls admitted household compositions with
 an adult. The study is a draft because of its local reference, external preparation and
-modelled geographic assignments. The release command rejects this input.
+modelled geographic assignments. The release command rejects this earlier study input.
 
-### Seven boundary exceptions
+### Seven boundary exceptions in the earlier study only
 
 The model retains the source assignments. Two cadastral snapshots place seven cells outside the
 assigned municipality. The summed model weight is 64.14 people, all still in the regional totals.
