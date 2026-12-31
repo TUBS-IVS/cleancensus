@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from cleancensus import names
-from cleancensus.config import V8, V81, V9
+from cleancensus.config import REFERENCES, V8, V9, V10
 from cleancensus.harmonization import CONSISTENCY_ATOL, CONSISTENCY_RTOL
 from cleancensus.ingest_totals import parent_gitter_id
 from cleancensus.stages import read_fit
@@ -18,28 +18,50 @@ from .conservative import assign, profiles
 from .controls import load_controls
 from .households import (ARS, CELL, DWELLING_FIELDS, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100,
                          LIVING, MINORS, OUTSIDE, OWN_100, PARENT, POP, RENT_100, RESIDENTS,
-                         SENIOR, SIZE, _matrix, export_year, fit_dwellings, fit_private, sha256)
+                         SENIOR, SIZE, _matrix, export_year, fit_dwellings, fit_private, release_label,
+                         sha256)
 from .population import AGES, estimate_population
 from .spatial import blend_change, capacity_change
 from .territory import reconcile_territory
 
 
-def _read_baseline(path):
+# The finished releases an annual estimate can start from, with the metadata of their 100 m
+# file: the household fit of v8, its rule, and the release whose residuals were corrected.
+BASELINES = {
+    V9: {"ab90_reference": V8, "household_rule": None, "residual_reference": REFERENCES[V9]},
+    V10: {"ab90_reference": V8, "household_rule": "private_floors", "residual_reference": REFERENCES[V10]},
+}
+
+
+def _extracts(inputs):
+    """The release the study holds and its two extracts, which are named after it."""
+    grids = {tag: inputs / f"{release_label(tag)}_100m_complete.parquet" for tag in BASELINES}
+    found = [tag for tag, path in grids.items() if path.exists()]
+    if not found:
+        raise FileNotFoundError(f"Missing {' or '.join(p.name for p in grids.values())} in {inputs}")
+    if len(found) > 1:
+        raise ValueError(f"Keep the extracts of one release in {inputs}, found "
+                         f"{' and '.join(grids[tag].name for tag in found)}")
+    release = found[0]
+    return release, grids[release], inputs / f"{release_label(release)}_1km_complete.parquet"
+
+
+def _read_baseline(path, release):
     """Verify the two production passes on the 100 m grid. The 1 km file is copied unchanged."""
+    label = release_label(release)
     fit = read_fit(path)
-    if (not isinstance(fit, dict) or fit.get("ab90_reference") != V8
-            or fit.get("residual_reference") != V81):
-        raise ValueError(f"Expected {V9} production metadata in {path}. "
-                         "For the separate Braunschweig 2025 export on v10 see docs/regional-estimates.md.")
+    if not isinstance(fit, dict) or any(fit.get(key) != value for key, value in BASELINES[release].items()):
+        raise ValueError(f"Expected {release} production metadata in {path}. Accepted releases are "
+                         f"{' and '.join(BASELINES)}, each in extracts named after it")
     frame = pd.read_parquet(path)
     required = [CELL, PARENT, ARS, POP, RESIDENTS, OUTSIDE, *AGES, HH_ADJ_100,
                 *SIZE, *LIVING, *FAMILY, *SENIOR, DWELLINGS_BY_TYPE]
     missing = [key for key in required if key not in frame]
     if missing:
-        raise ValueError(f"Missing {V9} column: {missing[0]}")
+        raise ValueError(f"Missing {label} column: {missing[0]}")
     if not np.allclose(frame[AGES].to_numpy(dtype=float).sum(axis=1), frame[POP],
                        atol=CONSISTENCY_ATOL, rtol=CONSISTENCY_RTOL):
-        raise ValueError("The v9 single ages do not match the cell population")
+        raise ValueError(f"The {label} single ages do not match the cell population")
     for cols in (SIZE, LIVING, FAMILY, SENIOR):
         counts = frame[cols].to_numpy(dtype=float)
         if (not np.isfinite(counts).all() or (counts < 0).any()
@@ -49,7 +71,7 @@ def _read_baseline(path):
     return frame
 
 
-def inventory(frame, parents, targets, controls, exceptions):
+def inventory(frame, parents, targets, controls, exceptions, baseline="v9"):
     """Partition the source cells on their reconciled geography, checking the original parents."""
     if (frame[CELL].duplicated().any() or targets.has_duplicates or
             not targets.isin(frame[CELL]).all() or frame[[CELL, ARS, PARENT]].isna().any().any()):
@@ -59,16 +81,16 @@ def inventory(frame, parents, targets, controls, exceptions):
     if set(frame.loc[unassigned, ARS]) != set(exceptions):
         raise ValueError("Unexpected ARS without municipal targets")
     selected = included & ~unassigned
-    # The complete v9 extract includes siblings outside the region. A partial
+    # The complete baseline extract includes siblings outside the region. A partial
     # parent or an orphan can never serve as evidence of spatial consistency.
     reference = parents.set_index(PARENT, verify_integrity=True)["POP_TOTAL_1km_adj"]
     if (reference.index.hasnans or not np.isfinite(reference).all() or (reference < 0).any()
             or not np.isfinite(frame[POP]).all() or (frame[POP] < 0).any()):
-        raise ValueError("Invalid v9 parent inventory")
+        raise ValueError(f"Invalid {baseline} parent inventory")
     actual = frame.groupby(PARENT)[POP].sum()
     delta = (actual - reference.reindex(actual.index)).abs()
     if (delta > 1e-6).any():
-        raise ValueError("Incomplete v9 parent inventory")
+        raise ValueError(f"Incomplete {baseline} parent inventory")
     complete = selected.groupby(frame[PARENT]).all() & delta.notna()
     cells = frame.loc[selected].copy()
     cells["complete_parent"] = cells[PARENT].map(complete)
@@ -125,7 +147,8 @@ def _region_codes(data, column):
     return codes.set_index(ARS, verify_integrity=True)[column]
 
 
-def _territory(data, parents, geo, controls, folder, year, decisions=None, current_free=None):
+def _territory(data, parents, geo, controls, folder, year, decisions=None, current_free=None,
+               baseline="v9"):
     """Keep the original footprint and account for each cell before calibration."""
     target = data[ARS].isin(geo.index)
     original = data.loc[target, [CELL, ARS, POP, RESIDENTS]].copy()
@@ -162,16 +185,16 @@ def _territory(data, parents, geo, controls, folder, year, decisions=None, curre
     if not unassigned.target_ars.isin(free).all():
         raise ValueError("Territorial change has no matching municipal control")
     cells, excluded = inventory(data, parents, pd.Index(original.loc[included, CELL]), controls.ars,
-                                unassigned.target_ars.unique())
+                                unassigned.target_ars.unique(), baseline)
     excluded.loc[excluded[CELL].isin(outside), "reason"] = "model_outside_region"
     historical = original.loc[original[ARS].isin(historical_free)].copy()
     historical["unassigned"] = historical[CELL].isin(unassigned[CELL])
     historical["transferred"] = ~historical.unassigned & ~historical.unresolved
     summary = historical.groupby(ARS).agg(
-        cells=(CELL, "size"), published_2022=(RESIDENTS, "sum"), residents_v9=(POP, "sum"),
+        cells=(CELL, "size"), published_2022=(RESIDENTS, "sum"), residents=(POP, "sum"),
         transferred=("transferred", "sum"), unassigned=("unassigned", "sum"),
         unresolved=("unresolved", "sum"),
-    ).rename_axis("ars").reset_index()
+    ).rename(columns={"residents": f"residents_{baseline}"}).rename_axis("ars").reset_index()
     changed = original[ARS].ne(original.target_ars) | original.unresolved
     changes = original.loc[changed].drop(columns="partial")
     reports = {"territory_events.csv": result.events, "territory_unresolved.csv": issues,
@@ -218,7 +241,7 @@ def _expand(cells, new):
     return pd.concat([cells, extra], ignore_index=True)
 
 
-def _capacity(cells, excluded, controls, folder, year, hashes):
+def _capacity(cells, excluded, controls, folder, year, hashes, baseline):
     before = _snapshot(folder, "buildings", 2022, hashes)
     after = _snapshot(folder, "buildings", year, hashes)
     change = capacity_change(before, after)
@@ -230,7 +253,7 @@ def _capacity(cells, excluded, controls, folder, year, hashes):
             or not change.loc[existing, "cell_id"].map(keys).eq(change.loc[existing, "ars"]).all()):
         raise ValueError("Building cell or ARS conflicts with the target inventory")
     if (~existing & change.status.isin(["changed", "demolished"])).any():
-        raise ValueError("Confirmed change lacks a v9 cell")
+        raise ValueError(f"Confirmed change lacks a {baseline} cell")
     if not (existing & change.volume_change.notna()).any() and new.empty:
         raise ValueError("No comparable building observations")
     base = cells[[CELL, ARS, *AGES]].rename(columns={CELL: "cell_id", ARS: "ars"})
@@ -323,8 +346,8 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
               if (territory / name).is_file()]
     paths += [s01 / name for name in ("manifest.json", "geography.csv", "universe_audit.csv",
                                       "private_size.parquet")]
-    grid = inputs / "v9_100m_complete.parquet"
-    parent_grid = inputs / "v9_1km_complete.parquet"
+    release, grid, parent_grid = _extracts(inputs)
+    label = release_label(release)
     paths += [grid, parent_grid]
     hashes = {str(path.relative_to(results).as_posix()): sha256(path) for path in paths}
     # The 1 km file carries no release-specific fit metadata. Cross-check both
@@ -334,9 +357,9 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
         extracts = json.loads(report.read_text(encoding="utf-8-sig"))
         for level, path in (("100m", grid), ("1km", parent_grid)):
             item = extracts.get(level, {})
-            if (item.get("national_file") != names.output(level, V9) or item.get("file") != path.name
+            if (item.get("national_file") != names.output(level, release) or item.get("file") != path.name
                     or item.get("sha256") != hashes["inputs/" + path.name]):
-                raise ValueError(f"Extract report does not match {V9} at {level}")
+                raise ValueError(f"Extract report does not match {release} at {level}")
     territory_manifest = territory / "sources.json"
     audited = False
     if territory_manifest.is_file():
@@ -376,7 +399,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
             raise ValueError(f"S01 checksum mismatch for {name}")
     audit = pd.read_csv(s01 / "universe_audit.csv", dtype={"ars": str})
     geo = pd.read_csv(s01 / "geography.csv", dtype={"ars": str}).set_index("ars", verify_integrity=True)
-    data = _read_baseline(grid)
+    data = _read_baseline(grid, release)
     parents = pd.read_parquet(parent_grid, columns=[PARENT, "POP_TOTAL_1km_adj"])
     # Validate the original S01 footprint before applying any transitions.
     target = data[ARS].isin(geo.index)
@@ -386,15 +409,15 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
             or not grouped[RESIDENTS].sum().reindex(geo.index).eq(geo.published_population).all()):
         raise ValueError("S01 geography differs from the original grid")
     cells, excluded, reports, original = _territory(
-        data, parents, geo, controls, territory, year, decisions, current_free)
+        data, parents, geo, controls, territory, year, decisions, current_free, label)
     del data, grouped
     rates = pd.read_parquet(s01 / "private_size.parquet")
     references, rates, reports["s01_2022.csv"] = _reference(annual, audit, geo, rates, original, year)
     spatial = {}
-    spatial_note = "Extrapolated from v9. No new housing locations or capacity changes."
+    spatial_note = f"Extrapolated from {label}. No new housing locations or capacity changes."
     if method in ("capacity", "estip"):
         folder = root / "spatial"
-        cells, population, changes = _capacity(cells, excluded, controls, folder, year, hashes)
+        cells, population, changes = _capacity(cells, excluded, controls, folder, year, hashes, label)
         spatial["capacity"] = changes.status.value_counts().to_dict()
         spatial_note = ("Cohort estimate with confirmed volume changes and demolished sites excluded. "
                         "Allow at most one additional dwelling per added resident equivalent at a site. "
@@ -415,7 +438,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
         reports["residential.csv"] = decisions
         ids = decisions.loc[decisions.kind.eq("profile"), "cell_id"]
         prior, reports["profile_decisions.csv"] = profiles(cells, ids)
-    fitted = fit_private(cells, population, rates, prior_cells=prior)
+    fitted = fit_private(cells, population, rates, prior_cells=prior, baseline_label=label)
     fit_dwellings(fitted, references[f"dwellings_{year}"], reports.get("capacity.csv"))
     fallback = population["flags"].eq("inhabited_fallback")
     fallback_count = population.loc[fallback, "cell_id"].nunique()
@@ -448,7 +471,7 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
     pooled = rates.groupby(["ars", "sex", "lower_age"]).persons.sum().eq(0)
     metadata = {
         "region": "zgb", "baseline_date": "2022-05-15",
-        "product": "CleanCensus annual estimate from v9", "baseline_version": V9,
+        "product": f"CleanCensus annual estimate from {label}", "baseline_version": release,
         "territory_status": "unresolved" if unresolved else status,
         "coverage_status": "partial" if not free_grid.empty or unresolved else "complete",
         "conflict_status": "open" if blockers else "clear", "inputs_sha256": hashes,
@@ -458,14 +481,14 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
         "census_source": s01_info["source"], "geography_source": s01_info["geography"],
         "coverage": {
             "target_cells_2022": int(target.sum()), "context_cells_2022": len(context),
-            "context_residents_v9": float(context[POP].sum()),
+            f"context_residents_{label}": float(context[POP].sum()),
             "unassigned_cells_2022": len(free_grid),
             "unassigned_ars": sorted(free_grid[ARS].unique()),
             "historical_unincorporated_cells": int(reports["unincorporated.csv"].cells.sum()),
             "unresolved_territory_cells": int(issues.cell_id.nunique()),
             "transferred_cells": int((~changes.unresolved).sum()),
             "unassigned_published_2022": float(free_grid[RESIDENTS].sum()),
-            "unassigned_residents_v9": float(free_grid[POP].sum()),
+            f"unassigned_residents_{label}": float(free_grid[POP].sum()),
             "crossing_cells_2022": int(geo.crossing_cells.sum()),
             "excluded_reference": "excluded_2022.parquet", "fallback_cells": int(fallback_count),
         },
@@ -475,29 +498,30 @@ def run(study: Path, year: int, method: str, out: Path, *, alpha=None, conservat
             "spatial": spatial_note,
             "population": ("Fixed shares per municipal age and sex group." if method == "fixed" else
                            "Shift by 230/365 plus whole years since 2022. Open age 100+. "
-                           "Uniform missing cohorts within each band, allocated by v9 ages 0-2. "
+                           f"Uniform missing cohorts within each band, allocated by {label} ages 0-2. "
                            "No state single ages or vital events. Calibration absorbs net changes."),
             "fallback": "Empty groups use occupied-cell shares and uniform ages.",
-            "residence": "Constant v9 outside share across ages. No household support leaves "
+            "residence": f"Constant {label} outside share across ages. No household support leaves "
                          "the remaining residents unresolved. S01 differences are diagnostics only.",
             "membership": "Pool absolute S01 members for complete mergers before computing shares. "
                           "For splits retain historical rates on surviving keys. Dashes excluded. "
                           "Empty rows use pooled age and sex shares.",
             "size_dashes": int(rates.persons.isna().sum()), "pooled_rows": int(pooled.sum()),
-            "open_size": "Use municipal v9 residual occupancy if stable to one added household. "
+            "open_size": f"Use municipal {label} residual occupancy if stable to one added household. "
                          "Otherwise pool at district, then region level. Minimum six.",
             "household_comparison": "Replay the household model on unchanged census ages on the same "
                                     "geography. household_method_effect = households_model_2022 minus "
-                                    "households_v9. household_change = households minus households_model_2022.",
-            "households": "Seed local v9 AB90 size profiles with one person's weight from local S01 "
+                                    f"households_{label}. household_change = households minus "
+                                    "households_model_2022.",
+            "households": f"Seed local {label} AB90 size profiles with one person's weight from local S01 "
                           "estimates. Rake members below 65 and 65+ separately within municipalities, "
-                          "preserving cell persons and municipal members per size. Rescale v9 living, "
+                          f"preserving cell persons and municipal members per size. Rescale {label} living, "
                           "family and tenure shares. Bound mixed households by private age margins. "
                           "Families with minors are a separate family signal, bounded by living arrangement, "
                           "family group, private minors and adults. Redistribute capped amounts by available "
                           "room within type and municipality in column order. Report unallocated amounts.",
             "housing": "Annual dwellings use the municipal stock including vacancies and the broad "
-                       "v9 building-type baseline. The original room and building-type fields refer "
+                       f"{label} building-type baseline. The original room and building-type fields refer "
                        "to 2022. One dwelling per household is a balancing assumption.",
             "raw": "reference_2022_* carry baseline values. Other counts are annual estimates.",
             "rounding": "Rounded diagnostics use largest remainders within represented children only.",
@@ -534,7 +558,7 @@ def main(argv=None):
         print(prepare_year(root, args.year, args.region))
         return
     if args.region != "zgb":
-        parser.error("The v9 study grid covers ZGB only. Use --region de --controls-only.")
+        parser.error("The study grid covers ZGB only. Use --region de --controls-only.")
     if not args.method or not args.out:
         parser.error("Grid estimation requires --method and --out")
     if (args.method == "estip") != (args.alpha is not None):

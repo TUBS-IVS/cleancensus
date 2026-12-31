@@ -1,4 +1,4 @@
-"""Private households and annual grids, with v9 observations kept as references."""
+"""Private households and annual grids, with baseline observations kept as references."""
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import pandas as pd
 
 from cleancensus import consistency, shared_groups
 from cleancensus.ages_stage import make_fiveclass_bins, make_tenyear_bins
+from cleancensus.config import V9
 from cleancensus.harmonization import build_topic_specs_for_level, rake_to_margins
 from cleancensus.households import share_singles
 from cleancensus.residents_outside import AVERAGE_SIZE, COLUMN as OUTSIDE, RESIDENTS
@@ -36,12 +37,17 @@ CODES = [f"PERSON0{i}" for i in range(1, 6)] + ["PERSON06UM"]
 REF = "reference_2022_"
 
 
+def release_label(version_tag):
+    """The short name of a baseline release in column names and texts, e.g. "v10"."""
+    return version_tag.split("_", 1)[0]
+
+
 def _ratio(num, den):
     return np.divide(num, den, out=np.zeros_like(num, dtype=float), where=den > 0)
 
 
 def _members(ars, private, rates, prior):
-    """Keep local v9 size profiles and municipal S01 membership margins by senior status."""
+    """Keep local baseline size profiles and municipal S01 membership margins by senior status."""
     data = rates.loc[rates.lower_age.notna() & rates.sex.isin(SEX) & rates.ars.isin(ars)]
     if (not data.size_code.isin(CODES).all() or not data.lower_age.isin(BANDS).all()
             or (data.persons.dropna() < 0).any()):
@@ -70,7 +76,7 @@ def _members(ars, private, rates, prior):
             estimate = local[:, mask] @ shares[i, mask]
             if not np.allclose(estimate.sum(axis=1), people, atol=1e-8, rtol=0):
                 raise ValueError(f"{area}: missing S01 rates for private residents")
-            # Smooth the v9 member profile with one person's worth of local
+            # Smooth the baseline member profile with one person's worth of local
             # S01 shares. This only seeds the fit, adding no members to either margin.
             seed = prior[rows] + _ratio(estimate, people[:, None])
             seed *= _ratio(people, seed.sum(axis=1))[:, None]
@@ -199,18 +205,19 @@ def _matrix(cells, population):
     return values.reshape(-1, 2, 101)
 
 
-def _open_sizes(ars, residual, counts):
+def _open_sizes(ars, residual, counts, baseline="v9"):
     """Pool residuals and households together when a single household matters.
 
     With residual R and count H, adding one household changes the raw mean
     by |R/H| / (H+1). Require a change below one person per household.
     """
-    totals = pd.DataFrame({"ars": ars, "open_size_residual_v9": residual,
-                           "open_size_households_v9": counts.astype(float)}).groupby("ars").sum()
+    residual_column, household_column = f"open_size_residual_{baseline}", f"open_size_households_{baseline}"
+    totals = pd.DataFrame({"ars": ars, residual_column: residual,
+                           household_column: counts.astype(float)}).groupby("ars").sum()
 
     def evaluate(group):
-        households = group.open_size_households_v9
-        mean = group.open_size_residual_v9 / households.replace(0, np.nan)
+        households = group[household_column]
+        mean = group[residual_column] / households.replace(0, np.nan)
         stable = (households >= 1) & (mean.abs() / (households + 1) < 1)
         return mean, stable
 
@@ -220,7 +227,7 @@ def _open_sizes(ars, residual, counts):
     result = totals.copy()
     result["open_size_raw_mean"] = local
     result["open_size_pool_reason"] = np.select(
-        [stable, totals.open_size_households_v9 < 1],
+        [stable, totals[household_column] < 1],
         ["none", "below_one_household"], default="sensitive_to_one_household")
     masks = [stable, district_ok, region_ok]
     result["open_size_source"] = np.select(
@@ -274,7 +281,7 @@ def _balance_adults(ars, members, seniors, occupancy, adults):
 
 
 def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFrame,
-                *, prior_cells=None, balance_adults=False) -> pd.DataFrame:
+                *, prior_cells=None, balance_adults=False, baseline_label="v9") -> pd.DataFrame:
     """Apply 2022 outside shares and membership rates to the annual population."""
     cells = cells.reset_index(drop=True)
     source = cells
@@ -286,7 +293,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     residents = total.sum(axis=(1, 2))
     prior = cells[[POP, OUTSIDE, HH_ADJ_100, *SIZE, *LIVING, *FAMILY, *SENIOR]]
     if not np.isfinite(prior).all().all() or (prior < 0).any().any():
-        raise ValueError("Invalid v9 household signal")
+        raise ValueError(f"Invalid {baseline_label} household signal")
     outside_share = np.minimum(1, _ratio(cells[OUTSIDE].to_numpy(), cells[POP].to_numpy()))
     outside = outside_share * residents
     unresolved = np.where(cells[HH_ADJ_100].eq(0), residents - outside, 0)
@@ -298,7 +305,7 @@ def fit_private(cells: pd.DataFrame, population: pd.DataFrame, rates: pd.DataFra
     # Neither a borrowed profile nor people with no size data constitute
     # evidence of the occupancy of households with six or more members.
     observed = residual if prior_cells is None else residual.where(source[HH_ADJ_100].gt(0), 0.)
-    open_sizes = _open_sizes(source[ARS], observed, source[SIZE[-1]])
+    open_sizes = _open_sizes(source[ARS], observed, source[SIZE[-1]], baseline_label)
     occupancy = np.tile(np.arange(1., 7.), (len(cells), 1))
     occupancy[:, -1] = cells[ARS].map(open_sizes.open_size_mean)
 
@@ -452,7 +459,7 @@ def _audit(cells, parents):
     complete = parents.loc[parents.complete_parent, PARENT]
     if complete.empty:
         return 0
-    # Audit only the annual topics. The other raw v9 columns have a different date.
+    # Audit only the annual topics. The other raw baseline columns have a different date.
     wanted = [CELL, PARENT, POP, *AGES, *[f"AGE_{i}" for i in range(101)], "M_TOTAL", "F_TOTAL",
               *HOUSEHOLDS, *SIZE, *LIVING, *FAMILY, *SENIOR]
     if OWN_100 in cells:
@@ -473,20 +480,22 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def _balance(cells, controls):
+def _balance(cells, controls, baseline):
     grouped = cells.groupby(ARS)
     result = grouped.agg(cells=(CELL, "size"), residents=(POP, "sum"),
                          private_estimate=("private_estimate", "sum"),
                          outside_estimate=(OUTSIDE, "sum"), unresolved=("unresolved", "sum"),
                          households=(HH_ADJ_100, "sum"),
-                         residents_v9=(REF + POP, "sum"), outside_v9=(REF + OUTSIDE, "sum"),
-                         minimum_gap_v9=(REF + "minimum_gap", "sum"))
+                         **{f"residents_{baseline}": (REF + POP, "sum"),
+                            f"outside_{baseline}": (REF + OUTSIDE, "sum"),
+                            f"minimum_gap_{baseline}": (REF + "minimum_gap", "sum")})
     result.index.name = "ars"
     # Sum in double precision so the method effect still reconciles after CSV export.
-    result["households_v9"] = cells[REF + HH_ADJ_100].astype(float).groupby(cells[ARS]).sum()
+    households = f"households_{baseline}"
+    result[households] = cells[REF + HH_ADJ_100].astype(float).groupby(cells[ARS]).sum()
     if "households_model_2022" in cells:
         result["households_model_2022"] = grouped.households_model_2022.sum()
-        result["household_method_effect"] = result.households_model_2022 - result.households_v9
+        result["household_method_effect"] = result.households_model_2022 - result[households]
         result["household_change"] = result.households - result.households_model_2022
     if "minor_families_prior" in cells:
         result = result.join(grouped[["minor_families_prior", "minor_families_capped"]].sum())
@@ -530,7 +539,9 @@ def export_year(cells: pd.DataFrame, out: Path, year: int, *, controls=None, met
     if cells[CELL].duplicated().any() or cells[[CELL, ARS, PARENT]].isna().any().any():
         raise ValueError("Missing or duplicate grid keys")
     check_private(cells)
-    balance, targets = _balance(cells, controls)
+    # Columns name the baseline release. A caller without one gets the v9 names, as before v10.
+    baseline = release_label((metadata or {}).get("baseline_version", V9))
+    balance, targets = _balance(cells, controls, baseline)
     if references is not None:
         balance = balance.join(references, validate="one_to_one")
     municipal = [c for c in cells if c.startswith("open_size_") and c != "open_size_mean"]

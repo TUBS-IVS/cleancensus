@@ -1,4 +1,4 @@
-"""Map v9 grid cells to the municipal geography of a statistical year-end."""
+"""Map baseline grid cells to the municipal geography of a statistical year-end."""
 
 from dataclasses import dataclass
 from datetime import date, datetime

@@ -1,4 +1,4 @@
-"""Calibrate v9 single ages to annual municipal age and sex totals."""
+"""Calibrate baseline single ages to annual municipal age and sex totals."""
 from datetime import date
 
 import numpy as np

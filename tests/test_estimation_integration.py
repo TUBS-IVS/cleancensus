@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from cleancensus import households as production
-from cleancensus.config import V8, V81, V9
+from cleancensus.config import V8, V81, V82, V9, V10
 from cleancensus.estimation import __main__ as cli
 from cleancensus.estimation.households import (
     ARS, BANDS, CELL, CODES, DWELLINGS_BY_TYPE, FAMILY, HH_ADJ_100, LIVING, OUTSIDE, PARENT, POP, RESIDENTS,
@@ -21,6 +21,8 @@ CITY, OTHER = "031010000000", "031020000000"
 FREE = "031519501501"
 NEW = "CRS3035RES100mN3172300E4366800"
 FIT = {"ab90_reference": V8, "residual_reference": V81}
+# What the 100 m file of the default national chain v8 -> v8.2 -> v10 carries.
+FIT10 = {"ab90_reference": V8, "household_rule": "private_floors", "residual_reference": V82}
 
 
 def _raw(study, national=False):
@@ -416,3 +418,62 @@ def test_missing_or_unmatched_spatial_data_cannot_be_substituted(study):
     with pytest.raises(ValueError, match="ARS"):
         _run(study, "capacity", "wrong")
     assert not (study / "wrong").exists() and not (study / "missing").exists()
+
+
+def _as_release(study, prefix, fit, frame=None):
+    """Name the extracts after a release and give the 100 m file its production metadata."""
+    inputs = study / "results/inputs"
+    grid = inputs / f"{prefix}_100m_complete.parquet"
+    (inputs / "v9_100m_complete.parquet").rename(grid)
+    (inputs / "v9_1km_complete.parquet").rename(inputs / f"{prefix}_1km_complete.parquet")
+    write_frame(pd.read_parquet(grid) if frame is None else frame, grid, fit)
+
+
+@pytest.mark.parametrize("prefix,release,fit", [("v9", V9, FIT), ("v10", V10, FIT10)])
+def test_both_release_chains_are_accepted_and_named(study, prefix, release, fit):
+    inputs = study / "results/inputs"
+    _as_release(study, prefix, fit)
+    report = {}
+    for level in ("100m", "1km"):
+        path = inputs / f"{prefix}_{level}_complete.parquet"
+        report[level] = {"national_file": f"zensus2022_grid_{level}_de_{release}.parquet",
+                         "file": path.name, "sha256": sha256(path)}
+    (inputs / "extract.json").write_text(json.dumps(report))
+    out, info = _run(study, "fixed", "release")
+    assert info["baseline_version"] == release
+    assert info["product"] == f"CleanCensus annual estimate from {prefix}"
+    assert f"inputs/{prefix}_100m_complete.parquet" in info["inputs_sha256"]
+    balance = pd.read_csv(out / "balance.csv")
+    named = ["residents", "outside", "households", "minimum_gap", "open_size_residual", "open_size_households"]
+    assert {f"{name}_{prefix}" for name in named} <= set(balance)
+    assert {f"context_residents_{prefix}", f"unassigned_residents_{prefix}"} <= set(info["coverage"])
+    assert f"residents_{prefix}" in pd.read_csv(out / "unincorporated.csv")
+    # Nothing in the run names the other release.
+    other = {"v9": "v10", "v10": "v9"}[prefix]
+    assert not any(c.endswith("_" + other) for c in balance)
+    text = json.dumps([info["assumptions"], info["coverage"]])
+    assert other not in text and prefix in text
+
+
+@pytest.mark.parametrize("prefix,fit", [
+    ("v10", {"ab90_reference": V8, "residual_reference": V82}),
+    ("v10", {"ab90_reference": V8, "household_rule": "private_floors"}),
+    ("v9", {**FIT, "household_rule": "private_floors"}),
+    # Complete metadata of one release under the name of the other.
+    ("v9", FIT10),
+    ("v10", FIT),
+])
+def test_other_production_metadata_is_rejected_naming_the_accepted_releases(study, prefix, fit):
+    _as_release(study, prefix, fit)
+    with pytest.raises(ValueError, match=f"{V9}.*{V10}|{V10}.*{V9}"):
+        _run(study, "fixed", "mislabeled")
+    assert not (study / "mislabeled").exists()
+
+
+def test_extracts_of_two_releases_side_by_side_are_rejected(study):
+    inputs = study / "results/inputs"
+    write_frame(pd.read_parquet(inputs / "v9_100m_complete.parquet"),
+                inputs / "v10_100m_complete.parquet", FIT10)
+    with pytest.raises(ValueError, match="one release"):
+        _run(study, "fixed", "both")
+    assert not (study / "both").exists()
