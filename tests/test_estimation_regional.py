@@ -429,3 +429,85 @@ def test_insufficient_pool_capacity_is_rejected(regional_case, shortage):
         cells.loc[pool, "dwellings"] = 9.0
     with pytest.raises(ValueError, match="Insufficient adults or dwellings"):
         regional.aggregate(cells, keys)
+
+
+def test_regional_run_keeps_the_baseline_release_of_the_annual_estimate(regional_case):
+    annual, inputs, out = regional_case
+    path = annual / "manifest.json"
+    data = json.loads(path.read_text())
+    data |= dict(baseline_version="v10_midctrl_dn", product="CleanCensus annual estimate from v10")
+    path.write_text(json.dumps(data))
+    regional.run(annual, inputs, out)
+    receipt = json.loads((out / "manifest.json").read_text())
+    assert receipt["baseline_version"] == "v10_midctrl_dn"
+    assert receipt["product"] == "CleanCensus annual estimate from v10"
+    balance = regional.read_csv(out / "balance.csv")
+    assert {"residents_v10", "households_v10", "minimum_gap_v10"} <= set(balance)
+    assert not any(c.endswith("_v9") for c in balance)
+
+
+def test_regional_run_keeps_dwelling_growth_within_the_site_limit(regional_case):
+    annual, inputs, out = regional_case
+    # The stock prior moves dwellings towards cell a, up to 12.6 without a limit.
+    path = annual / "cells_100m.parquet"
+    cells = pd.read_parquet(path)
+    cells["dwelling_site_limit"] = np.where(cells[h.CELL].eq("a"), 12.2, np.nan)
+    cells.to_parquet(path, index=False)
+    digest = h.sha256(path)
+    manifest = json.loads((annual / "manifest.json").read_bytes())
+    manifest["outputs_sha256"][path.name] = digest
+    (annual / "manifest.json").write_text(json.dumps(manifest))
+    children = inputs / "with_minors_soft.parquet"
+    pd.read_parquet(children).assign(grid_sha256=digest).to_parquet(children)
+    regional.run(annual, inputs, out)
+    result = pd.read_parquet(out / path.name).set_index(h.CELL)
+    np.testing.assert_allclose(result.dwellings, [12.2, 11.8, 12, 12, 12])
+
+
+def test_corrected_senior_status_reaches_cells_and_control_tables(regional_case, monkeypatch):
+    annual, inputs, out = regional_case
+    moved = ["a", "pool"]
+
+    def corrected(controls, children):
+        # One household turns into a mixed-age one, in a single cell and in the pool.
+        senior = controls[h.SENIOR].copy()
+        senior.loc[moved, h.SENIOR[1]] += 1.0
+        senior.loc[moved, h.SENIOR[2]] -= 1.0
+        return senior, len(moved)
+
+    monkeypatch.setattr(seniors, "balance", corrected)
+    regional.run(annual, inputs, out)
+    cells = pd.read_parquet(out / "cells_100m.parquet")
+    keys = pd.read_parquet(out / "control_keys.parquet")
+    by_control = cells[h.SENIOR].groupby(keys.control_id.to_numpy()).sum()
+    for name in ["household_controls", "pooled_controls"]:
+        table = pd.read_parquet(out / f"{name}.parquet")
+        np.testing.assert_allclose(table[h.SENIOR], by_control.loc[table.index])
+    np.testing.assert_allclose(by_control.loc[moved, h.SENIOR[1]], 1.0)
+    np.testing.assert_allclose(by_control.loc[["b", "e"], h.SENIOR[1]], 0.0)
+    np.testing.assert_allclose(cells[h.SENIOR].sum(axis=1), cells[h.HH_ADJ_100])
+
+
+def test_district_fit_keeps_the_children_target_total():
+    cols = list(dict.fromkeys([*cal.AGETOTAL, *cal.HH]))
+    z = pd.DataFrame(0.0, index=range(6), columns=cols)
+    z[h.CELL] = list("abcdef")
+    z[[h.POP, "private_estimate", "M_AGE_40", "private_M_AGE_40", h.SIZE[0], h.HH_ADJ_100]] = 10.0
+    z["dwellings"] = 12.0
+    z["adult_shortfall"] = z["outside_estimate"] = 0.0
+    z["pooled"] = False
+    z["has_reference_2022"] = True
+    # Identical cells, except that two cells of district A carry the children target.
+    z["children_target"] = [4.0, 4.0, 0.0, 0.0, 0.0, 0.0]
+    prior = pd.DataFrame(
+        {"population": [32.0, 28.0], "hh": np.nan, "one": np.nan, "two": np.nan},
+        index=["A", "B"],
+    )
+    weights = pd.DataFrame({"cell_id": z[h.CELL], "weight": 1.0, "district": list("AAABBB")})
+    out = cal.calibrate(z, cal.weights_for(z, prior, weights), prior)
+    factor = out[h.POP] / z[h.POP]
+    assert (z.children_target * factor).sum() == pytest.approx(z.children_target.sum(), abs=1e-6)
+    # District A still grows, through the cell that leaves the protected total unchanged.
+    assert factor[2] > 1.01
+    np.testing.assert_allclose(factor[:2], 1.0, atol=1e-6)
+    assert out[h.POP].sum() == pytest.approx(60)

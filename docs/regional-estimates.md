@@ -112,6 +112,11 @@ The annual producer must explicitly supply `release_status=checked`, `release_bl
 `clear`. Missing fields, unresolved coverage and mismatched input checksums stop the run.
 Resolve the cause in the source data. Editing a manifest cannot establish geographic coverage.
 
+The packaged annual command alone does not produce an accepted input. On the study data a `--method cohort`
+run stays a draft because of unresolved territory, unassigned cells and unresolved persons. A
+`--conservative` run always carries modelled geography. For the illustrated run, the cells with more
+households than adults were also pooled outside this repository.
+
 | File | One row per | Fields and meaning |
 | --- | --- | --- |
 | `ages.csv` | municipality and age interval | `ars,year,start,male,female`. Start is the inclusive lower age. The next start closes the interval. The last is open through 100+. All 17 original boundaries must occur. |
@@ -228,6 +233,12 @@ after 271 senior conflicts were resolved. Keep detailed family types soft in the
 The mean absolute error in the share of one-person households is 6.40 percentage points in the
 146 districts with household observations. Register and survey definitions differ.
 
+The difference between these households and the census total is not the change since 2022. The household
+fit does not return the census total even for an unchanged census-date population. Only `household_change`
+in `balance.csv` measures the change. According to a [review](https://github.com/TUBS-IVS/cleancensus/pull/27#pullrequestreview-6561988163),
+the household rates of this run were also shifted towards the 2023/24 microcensus. Its household change
+is then not a pure effect of population and age. This repository does not record that shift.
+
 ### Sensitivity to the census household fit
 
 A separate local study rebuilt the 2022 household profiles using private residents only and
@@ -237,6 +248,10 @@ priors fixed, then repeated the household fit and regional adjustment. For the s
 occupied cells with a reference, 485 of 84,833 published positive size categories ended below
 half a household, compared with 3,321 in the illustrated run. This measures retention of
 published information. Disclosure protection limits its value as a test of the true counts.
+Both counts depend on the threshold of 0.5 households. The protection is a lower bound of at most one
+household, and many protected categories end at that bound. The
+[review](https://github.com/TUBS-IVS/cleancensus/pull/27#pullrequestreview-6561988163) therefore finds a
+much smaller gain at a higher threshold.
 
 The mean absolute district error was 33.69 residents (RMSE 54.59, WAPE 1.03%) against 29.64
 for unchanged prior shares. At the later dates the corresponding errors were 38.00 and 23.35.
