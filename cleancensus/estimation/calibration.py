@@ -98,7 +98,27 @@ def household_targets(z, w, g):
     return other
 
 
-def calibrate(z, w, prior):
+def _polish(step, q, lower, upper):
+    """Reduce numerical residuals without leaving the available housing bounds."""
+    free = (step > lower + 1e-8) & (step < upper - 1e-8)
+    if not free.any():
+        return step, "none"
+    residual = q.T @ step
+    # A direction supported almost entirely by cells at their limits can
+    # amplify round-off. Retry without those directions before the primal fit.
+    for cutoff in (1e-11, 1e-6):
+        fix = step.copy()
+        fix[free] -= linalg.lstsq(q[free].T, residual, cond=cutoff)[0]
+        if (
+            (fix >= lower - 1.0e-10).all()
+            and (fix <= upper + 1.0e-10).all()
+            and np.linalg.norm(q.T @ fix) < np.linalg.norm(residual)
+        ):
+            return fix, f"{cutoff:g}"
+    return step, "none"
+
+
+def calibrate(z, w, prior, *, diagnostics=None):
     """Minimize squared district misses plus a penalty on squared changes per resident."""
     damping = 0.1
     cap = CAP
@@ -109,10 +129,17 @@ def calibrate(z, w, prior):
     root = np.sqrt(p)
     start = w @ z[h.POP].values
     ars = z[h.ARS].iat[0] if h.ARS in z else "unknown municipality"
+
+    def record(path, residual):
+        logger.info("District fit %s: path=%s max_abs_margin_residual=%.10g", ars, path, residual)
+        if diagnostics is not None:
+            diagnostics.append({"ars": str(ars), "path": path, "max_abs_margin_residual": float(residual)})
+
     if not len(p):
         logger.warning(
             "Skipping district population fit for %s: no eligible cells", ars
         )
+        record("skipped", 0.0)
         return z.copy()
     ages = z.loc[mask, h.AGES].to_numpy(dtype=float)
     ages = np.add.reduceat(ages.reshape(-1, 2, 101), BANDS, axis=2).reshape(len(p), -1)
@@ -127,6 +154,7 @@ def calibrate(z, w, prior):
             len(p),
             q.shape[1],
         )
+        record("skipped", 0.0)
         return z.copy()
     upper = root * np.clip(
         (z.loc[mask, "dwellings"] / z.loc[mask, h.HH_ADJ_100]).to_numpy() - 1.0, 0, cap
@@ -166,17 +194,7 @@ def calibrate(z, w, prior):
         options={"gtol": 1.0e-10, "maxiter": 500},
     )
     step = np.clip(mat @ opt.x, lower, upper)
-    # Clean up only the residuals due to solver precision, away from bounds.
-    free = (step > lower + 1e-8) & (step < upper - 1.0e-8)
-    if free.any():
-        fix = step.copy()
-        fix[free] -= linalg.lstsq(q[free].T, q.T @ step, cond=1e-11)[0]
-        if (
-            (fix >= lower - 1.0e-10).all()
-            and (fix <= upper + 1.0e-10).all()
-            and np.linalg.norm(q.T @ fix) < np.linalg.norm(q.T @ step)
-        ):
-            step = fix
+    step, path = _polish(step, q, lower, upper)
     if np.abs(opt.jac).max() >= 2.0e-5 or np.abs(a.T @ step).max() >= 1.0e-7:
 
         def primal(v):
@@ -186,7 +204,10 @@ def calibrate(z, w, prior):
             ) / damping
 
         step = constrained(step, q, lower, upper, primal)
-    if np.abs(a.T @ step).max() >= 1.0e-6:
+        path = "constrained"
+    residual = np.abs(a.T @ step).max()
+    record(path, residual)
+    if not np.isfinite(residual) or residual >= 1.0e-6:
         raise ValueError("District fit lost a municipal margin")
     factor = np.ones(len(z))
     factor[mask] += step / root
