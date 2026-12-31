@@ -11,9 +11,9 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from cleancensus import households as h, names, parallel
-from cleancensus.ab90_grid import OUTSIDE, log, private_residents, solve_grid
-from cleancensus.config import REFERENCES, V81, balances_residuals
+from cleancensus import fine_ages, households as h, names, parallel
+from cleancensus.ab90_grid import OUTSIDE, RULE_2022, V10_RULE, log, private_residents, solve_grid
+from cleancensus.config import CLEANCENSUS_2022, REFERENCES, V8, V81, balances_residuals
 from cleancensus.denoise_stage import kept_files
 from cleancensus.sanity import run_sanity
 from cleancensus.stages import fit_metadata, load_frame, read_fit
@@ -45,7 +45,7 @@ def _reference(cfg):
     if cfg.version_tag not in REFERENCES or cfg.ab90_reference != REFERENCES[cfg.version_tag]:
         raise ValueError("Expected distinct, consecutive reference and output versions")
     base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=REFERENCES.get(cfg.ab90_reference))
-    path = base.outputs_dir / f"run_manifest_{base.version_tag}.json"
+    path = base.outputs_dir / names.manifest(base.version_tag)
     if not path.is_file():
         raise FileNotFoundError(f"Missing completed {base.version_tag} reference including {path}")
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -65,16 +65,22 @@ def _reference(cfg):
     return base
 
 
-def write_grid(source, target, values, *, private=False):
+def write_grid(source, target, values, *, private=False, ages=None, edits=(), fit=None):
     """Replace only the 21 fitted double columns. Preserve row order, types and other metadata.
 
     With private, the deficit counts only residents in private households, and the metadata names the rule.
+    ``ages`` (cells, 101) also replace the ages and all columns that follow from them, ``edits`` the rows of
+    ``residual_grid.residual_edits``. ``fit`` adds settings to the metadata.
     """
+    from cleancensus.residual_grid import apply_edits
+
     src = pq.ParquetFile(source)
     if values.shape != (src.metadata.num_rows, len(h._CATEGORIES)):
         raise ValueError("AB90 result does not cover the source grid")
+    if ages is not None and ages.shape != (src.metadata.num_rows, len(h._AGES)):
+        raise ValueError("The new ages do not cover the source grid")
     rule = {"household_rule": "private_floors"} if private else {}
-    meta = fit_metadata({**read_fit(source), "ab90_reference": "v8_midctrl_dn", **rule})
+    meta = fit_metadata({**read_fit(source), "ab90_reference": V8, **rule, **(fit or {})})
     schema = src.schema_arrow.with_metadata({**(src.schema_arrow.metadata or {}), **meta})
     positions = [schema.get_field_index(name) for name in h._CATEGORIES]
     if any(i < 0 or schema[i].type != pa.float64() for i in positions):
@@ -98,6 +104,13 @@ def write_grid(source, target, values, *, private=False):
             after += new.sum()
             for j, i in enumerate(positions):
                 arrays[i] = pa.array(segment[:, j])
+            if ages is not None:
+                for name, column in fine_ages.age_columns(batch, ages[offset:offset + len(batch)]).items():
+                    i = schema.get_field_index(name)
+                    if i < 0:
+                        raise ValueError(f"{source} has no column {name}")
+                    arrays[i] = pa.array(column, type=schema.field(i).type)
+            apply_edits(arrays, schema, edits, offset)
             writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
             offset += len(batch)
     if offset != len(values) or not after < before - 1e-6:
@@ -125,7 +138,7 @@ def check_reports(base, candidate):
             or (current.at_least_one > previous.at_least_one).any()
             or (current.maximum > previous.maximum + 1e-6).any()):
         raise ValueError("Required consistency checks failed")
-    if balances_residuals(candidate.version_tag):
+    if balances_residuals(candidate.version_tag) or candidate.version_tag == CLEANCENSUS_2022:
         from cleancensus.residual_grid import independent_specs
         for spec in independent_specs(candidate):
             rules = current.loc[("1km", spec.name)]
@@ -133,11 +146,25 @@ def check_reports(base, candidate):
             if (len(cats) != len(spec.child_cat_cols) or not cats.status.eq("pass").all()
                     or not cats.violations.eq(0).all() or not (cats.checked > 0).all()):
                 raise ValueError(f"Unresolved residuals for {spec.name}")
+    if balances_residuals(candidate.version_tag):
         return
     key = ("100m", "Haushaltsgroesse", "minimum_persons_vs_population")
     if (new.loc[key, "checked"] != old.loc[key, "checked"]
             or not new.loc[key, "absolute_sum"] < old.loc[key, "absolute_sum"] - 1e-6):
         raise ValueError("No reduction in the saved household deficit")
+
+
+def _write_2022(cfg, base, target, cache):
+    """Ages, households and residual corrections of the version in one pass over the reference."""
+    from cleancensus.residual_grid import residual_edits
+
+    workers = parallel.default_workers()
+    ages = fine_ages.refine_grid(base.out_100, cfg.destatis_raw_dir, workers)
+    values = solve_grid(base.out_100, cfg.destatis_raw_dir, workers, cache=cache, protect=True, rule=RULE_2022, ages=ages)
+    write_grid(base.out_100, target, values, private=True, ages=ages, edits=residual_edits(base), fit={
+        "household_rule": "noise_anchors", "household_strength": RULE_2022.strength,
+        "household_gap_tolerance": RULE_2022.gap_tolerance, "cell_ages": "fine_age_groups",
+        "residual_reference": base.version_tag})
 
 
 def build(cfg, *, force=False):
@@ -149,12 +176,15 @@ def build(cfg, *, force=False):
     controls = _national_controls(base)
     with TemporaryDirectory(dir=cfg.outputs_dir, prefix="ab90-") as directory:
         staged = replace(cfg, outputs_dir=Path(directory))
-        if balances_residuals(cfg.version_tag):
+        cache = None if force else cfg.work_dir / "ab90"
+        if cfg.version_tag == CLEANCENSUS_2022:
+            _write_2022(cfg, base, staged.out_100, cache)
+        elif balances_residuals(cfg.version_tag):
             from cleancensus.residual_grid import write_balanced_grid
             write_balanced_grid(base, staged.out_100)
         else:
             values = solve_grid(base.out_100, cfg.destatis_raw_dir, parallel.default_workers(),
-                                cache=None if force else cfg.work_dir / "ab90", protect=protects(cfg.version_tag))
+                                cache=cache, protect=protects(cfg.version_tag), rule=V10_RULE)
             write_grid(base.out_100, staged.out_100, values, private=protects(cfg.version_tag))
             del values
         shutil.copyfile(base.out_1, staged.out_1)

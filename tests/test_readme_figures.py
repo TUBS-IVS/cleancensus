@@ -11,13 +11,16 @@ import pyarrow.parquet as pq
 import pytest
 
 from cleancensus import hidden_cells, z22
+from cleancensus.ab90_grid import RULE_2022
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
 from tools.readme_figures import charts, extract, fit, svgkit as kit
-from tools.readme_figures.build import figures, load
+from tools.readme_figures.build import RESULTS, figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
+from tools.readme_figures.germany import NORTH_TO_SOUTH
+from tools.release_evidence import report
 
 FIGURES = Path(__file__).parents[1] / "docs" / "assets" / "readme"
 
@@ -175,7 +178,7 @@ def test_published_and_harmonized_counts_use_matching_cells():
     )
     assert rows[0]["published_mean"] == 3 and rows[0]["cells"] == 459_011
     assert data["comparable_cells"] == 2_533_099
-    for five, one in zip(data["above_five"], data["above_one"], strict=True):
+    for five, one in zip(data["above_five"], data["above_two"], strict=True):
         assert 0 < five < one < data["comparable_cells"] < data["cells"]
 
 
@@ -183,17 +186,60 @@ def test_the_household_illustration_matches_the_solver():
     from cleancensus import ab90, households
 
     _, shown = figures()["household-mix"](kit.WIDE)
-    pop = np.array(shown["population"])
-    fixed = np.column_stack((pop, shown["households"], pop, np.zeros(2)))
+    cells = shown["cells"]
+    people = np.array([cell["residents"] for cell in cells], dtype=float)
     start = np.zeros((2, households._COUNT))
-    start[0, 2] = start[1, 1] = 12
-    start[:, [10, 16, 20]] = 12  # single parents, all members under 65
-    result = ab90.solve_square("illustration", start, fixed, np.full((2, 6), np.nan))
-    np.testing.assert_allclose(result[:, 1:3], [[9, 3], [3, 9]], atol=1e-6)
+    start[:, :4] = [cell["published"] for cell in cells]
+    total = start[:, :6].sum(axis=1)
+    start[:, 6] = start[:, 13] = start[:, 0]  # singles in the three tables that share them
+    start[:, 10] = start[:, 16] = total - start[:, 0]  # single parents
+    start[:, 20] = total  # all members under 65
+    assert not {1, 2} & set(start[:, :4].ravel())  # the census never publishes these numbers
+    full = ab90.solve_square("illustration", start, np.column_stack((people, total, people, np.zeros(2))), start[:, :6].copy(),
+                             noise_anchors=RULE_2022.noise_anchors, gap_tolerance=RULE_2022.gap_tolerance)
+    np.testing.assert_allclose(full[:, :4], [cell["solution"] for cell in cells], atol=1e-4)
+    result = start + RULE_2022.strength * (full - start)
+    np.testing.assert_allclose(result[:, :4], [cell["estimate"] for cell in cells], atol=1e-4)
     np.testing.assert_allclose(start.sum(axis=0), result.sum(axis=0))
-    assert np.maximum(start @ ab90._PEOPLE - pop, 0).sum() == shown["initial_shortfall"]
-    assert np.maximum(result @ ab90._PEOPLE - pop, 0).sum() == pytest.approx(shown["final_shortfall"])
-    assert (start @ ab90._PEOPLE).sum() - pop.sum() == shown["minimum"]
+    for column, values in enumerate((start, result, full)):
+        need = values @ ab90._PEOPLE
+        np.testing.assert_allclose(need, [cell["needed"][column] for cell in cells], atol=.01)
+        np.testing.assert_allclose(np.maximum(need - people, 0), [cell["short"][column] for cell in cells], atol=.01)
+
+
+def test_the_recorded_results_of_the_finished_grids_agree():
+    """evidence.json of release_evidence.py against its text, its table of squares and summary.json of household_release.py."""
+    results, evidence, lights = (load(name, RESULTS) for name in ("summary.json", "evidence.json", "contradictions.csv"))
+    assert (RESULTS / "evidence.txt").read_text(encoding="utf-8") == report(evidence)
+    comparable, published, harmonized = (sum(row[i] for row in lights) for i in (3, 4, 5))
+    assert (comparable, harmonized) == (results["comparable_cells"], results["above_five"])
+    shortfall = evidence["shortfall"]
+    assert [published, harmonized] == load("releases.json")["above_five"] == [shortfall[name][-1] for name in ("published", "release")]
+    assert shortfall["release"][0] == results["above_one"] and evidence["left"]["cells"] == harmonized
+    # 158 cells lie in no federal state, 27 of them are short as published and 7 after the harmonization.
+    states = evidence["states"]
+    assert [row[0] for row in states] == list(range(1, 17)) == sorted({row[2] for row in lights}) == sorted(NORTH_TO_SOUTH)
+    assert [sum(row[i] for row in states) for i in (2, 3, 4)] == [comparable - 158, published - 27, harmonized - 7]
+    assert all(row[4] / row[2] < row[3] / row[2] and row[6] < row[5] for row in states)
+    groups = evidence["mean_age"]["groups"]
+    assert groups[0][1] == results["mean_age_cells"] == sum(row[1] for row in groups[1:])
+    assert groups[0][2:] == [round(value, 4) for value in results["mean_age_error"]]
+    curve = {row[0]: row[1:] for row in evidence["strength"]["curve"]}
+    before, after = (evidence["explained"]["files"][name] for name in ("base", "release"))
+    assert curve[0] == [before["share"], 1] and curve[RULE_2022.strength] == [after["share"], after["missing_beyond_noise"]]
+    assert evidence["strength"]["release"] == RULE_2022.strength
+    missing = [results[key][1] / results[key][0] for key in ("shortfall_private", "shortfall_beyond_noise")]
+    np.testing.assert_allclose([after["missing"], after["missing_beyond_noise"]], missing, atol=.001)  # with and without the region
+    # METHOD.md: in every state, the fit has one peak between 30 and 60 % of the way.
+    for _, *shares in evidence["strength"]["explained_by_state"]:
+        top = shares.index(max(shares))
+        assert .3 <= sorted(curve)[top] <= .6
+        assert shares[:top + 1] == sorted(shares[:top + 1]) and shares[top:] == sorted(shares[top:], reverse=True)
+    sizes = evidence["sizes"]
+    np.testing.assert_allclose([sizes["distance_to_numbers"][name][-1] for name in ("base", "release")], results["distance_sizes"], atol=1)
+    np.testing.assert_allclose([sizes["distance_to_numbers"][name][-1] + sizes["households_in_dashes"][name][-1] for name in ("base", "release")],
+                               results["distance_rows"], atol=2)
+    assert [[sizes[key][name] for name in ("base", "release")] for key in ("at_most_one", "below_half")] == [results["at_most_one_sizes"], results["below_half_sizes"]]
 
 
 def test_the_bochum_square_and_the_national_fuel_check_are_separate():
@@ -213,12 +259,13 @@ def test_the_national_diagram_covers_the_configured_topics():
     from cleancensus.residual_grid import independent_specs
     from cleancensus import households
 
-    cfg = load_config(FIGURES.parents[2] / "config_denoise.toml")
+    cfg = load_config(FIGURES.parents[2] / "config_cleancensus_2022.toml")
     assert len(independent_specs(cfg)) == 7
     assert len(households._TOPICS) == 4 and households._COUNT == 21
     readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
     assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", readme, re.I)
-    for name in ("pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer"):
+    for name in ("pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer", "contradictions",
+                 "second-count", "strength", "states", "population"):
         for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
             file = FIGURES / f"{name}{suffix}.svg"
             assert file.name in readme

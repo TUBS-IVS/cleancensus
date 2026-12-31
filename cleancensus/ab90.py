@@ -9,6 +9,14 @@ from scipy.optimize import OptimizeWarning, linprog
 from cleancensus import households as h
 
 
+# noise_anchors: a published count is off by census noise of a few households. Bound and loss in households.
+# The noise shifts a count by at most 4 (noise_max_shift). ASSUMPTION: the two cost values are set by hand, so that
+# several small distances are cheaper than one large distance.
+MAX_SHIFT = 4.0    # farthest a value may end from a published number, unless v8 is already farther
+COST_STEP = 2.0    # up to this distance a household costs 1
+COST_FACTOR = 4.0  # beyond it a household costs this much
+
+
 _PEOPLE = h._k @ h._size
 _RULES = np.vstack([_PEOPLE, h._UPPER])
 _FULL = _PEOPLE + h._status[1]
@@ -106,14 +114,43 @@ def _stages(x, gap, targets):
     yield "L1", eye, np.zeros(x.size)
 
 
+def _anchor_loss(sizes, targets, noise_anchors):
+    """Sum over all finite targets of the distance, or of the convex loss with noise_anchors."""
+    distance = np.abs(sizes - targets)
+    if noise_anchors:
+        distance = np.maximum(distance, COST_FACTOR * distance - (COST_FACTOR - 1) * COST_STEP)
+    return np.nansum(distance)
+
+
+def _shift_bounds(x, targets):
+    """Bounds of the change of each size count so that no published number ends farther than allowed.
+
+    Only targets above zero are published numbers. Blank classes (0) and NaN stay unbounded. The unchanged
+    value is always inside, also where rounding of |x - target| would exclude it.
+    """
+    sizes = x[:, :6]
+    published = targets > 0
+    reach = np.maximum(MAX_SHIFT, np.abs(sizes - targets))
+    lower, upper = np.full(x.shape, -np.inf), np.full(x.shape, np.inf)
+    lower[:, :6] = np.where(published, np.minimum(0., targets - reach - sizes), -np.inf)
+    upper[:, :6] = np.where(published, np.maximum(0., targets + reach - sizes), np.inf)
+    return lower, upper
+
+
 def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray,
-                 floors: np.ndarray | None = None) -> np.ndarray:
+                 floors: np.ndarray | None = None, *, noise_anchors: bool = False,
+                 gap_tolerance: float = 0.0) -> np.ndarray:
     """Adjust sorted v8 rows in household category order for a single square.
 
     Fixed columns are population, households, under 65 and 65+. Targets follow
     the six size classes, with NaN for entries excluded from the anchor loss.
     Floors have the shape of x, 0 <= floors <= x, and no result falls below them.
     A floor above x by rounding (at most 1e-9) counts as x.
+
+    With noise_anchors, targets above zero are published numbers and zeros are blank classes of a published
+    row. Published numbers bound the result (MAX_SHIFT), and all finite targets carry the convex loss
+    (COST_STEP, COST_FACTOR) instead of the distance. The rule for the anchor limit stays the same.
+    With gap_tolerance, only the persons short beyond this number per cell count as excess in stage B.
     Run in fresh workers so HiGHS initializes with one thread per process.
     """
     n = len(x)
@@ -125,7 +162,9 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
     if floors is not None and (floors.shape != x.shape or not np.isfinite(floors).all()
                                or (floors < 0).any() or (floors > x + 1e-9).any()):
         raise ValueError(f"{key}: invalid floor")
-    gap = x @ _PEOPLE - fixed[:, 0]
+    if not 0 <= gap_tolerance < np.inf:
+        raise ValueError(f"{key}: invalid gap tolerance {gap_tolerance}")
+    gap = x @ _PEOPLE - fixed[:, 0] - gap_tolerance
     b0 = np.maximum(0., gap).sum()
     if n == 1 or b0 == 0:
         return x
@@ -137,8 +176,12 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
         # A floor above x by rounding counts as x, or the fixed totals leave no solution.
         kept = np.minimum(floors, x)
         lower = kept - x
-    bounds = np.column_stack([lower.ravel(), np.full(x.size, np.inf)])
-    a_limit = np.nansum(np.abs(x[:, :6] - targets))
+    highest = np.full(x.shape, np.inf)
+    if noise_anchors:
+        nearest, highest = _shift_bounds(x, targets)
+        lower = np.maximum(lower, nearest)
+    bounds = np.column_stack([lower.ravel(), highest.ravel()])
+    a_limit = _anchor_loss(x[:, :6], targets, noise_anchors)
     for name, rows, offset in _stages(x, gap, targets):
         # Add one slack per loss term. Only excess is one-sided.
         count = len(offset)
@@ -149,6 +192,11 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
         if name != "B":
             block.append([-padded, slack])
             rhs = np.r_[rhs, -offset]
+        if name == "A" and noise_anchors:
+            # The steeper part of the convex loss, on the same slack: COST_FACTOR * distance - reserve.
+            reserve = (COST_FACTOR - 1) * COST_STEP
+            block += [[COST_FACTOR * padded, slack], [-COST_FACTOR * padded, slack]]
+            rhs = np.r_[rhs, COST_FACTOR * offset + reserve, -COST_FACTOR * offset + reserve]
         upper = sparse.bmat(block, format="csr")
         equal = sparse.hstack([equal, sparse.csr_matrix((equal.shape[0], count))], format="csr")
         cost = np.r_[np.zeros(len(bounds)), np.ones(count)]
@@ -176,8 +224,8 @@ def solve_square(key: str, x: np.ndarray, fixed: np.ndarray, targets: np.ndarray
         raise RuntimeError(f"{key}: AB90 invalid counts, lowest margin to the floor {margin}")
     result = np.maximum(kept, result)
     # Check the returned counts, not the LP slacks. The 1e-7 reserve is part of the tolerance.
-    excess = np.maximum(0., result @ _PEOPLE - fixed[:, 0]).sum()
-    anchor_error = np.nansum(np.abs(result[:, :6] - targets))
+    excess = np.maximum(0., result @ _PEOPLE - fixed[:, 0] - gap_tolerance).sum()
+    anchor_error = _anchor_loss(result[:, :6], targets, noise_anchors)
     if excess > b_limit + 1e-6:
         raise RuntimeError(f"{key}: AB90/B excess {excess} exceeds limit {b_limit}")
     if anchor_error > a_limit + 1e-6:

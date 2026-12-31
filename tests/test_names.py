@@ -14,6 +14,16 @@ def test_subset_output():
     assert names.output(100, "e2e", subset=True) == "zensus2022_grid_100m_de_e2e_SUBSET.parquet"
 
 
+def test_a_release_names_every_file_after_itself():
+    tag = "cleancensus_2022"
+    assert [names.output(level, tag) for level in ("100m", "1km")] == ["cleancensus_2022_100m.parquet", "cleancensus_2022_1km.parquet"]
+    assert names.output("100m", tag, subset=True) == "cleancensus_2022_100m_SUBSET.parquet"
+    assert [f(tag) for f in (names.consistency, names.conflicts, names.manifest, names.denoise_model, names.denoise_report)] == [
+        "cleancensus_2022_consistency.csv", "cleancensus_2022_conflicts.parquet", "cleancensus_2022_manifest.json",
+        "cleancensus_2022_denoise_model.npz", "cleancensus_2022_denoise_report.json"]
+    assert names.manifest("v2") == "run_manifest_v2.json"
+
+
 def test_canonical_input_unchanged():
     assert names.canonical_input("10km") == "zensus2022_grid_10km_de_prepared.parquet"
     assert names.canonical_input(100) == "zensus2022_grid_100m_de_prepared.parquet"

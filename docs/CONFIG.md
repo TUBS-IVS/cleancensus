@@ -3,17 +3,16 @@
 Every run is described by one TOML file, which is passed with `--config`:
 
 ```bash
-uv run cleancensus --config config_v8.toml                  # once, if the retained reference is absent
-uv run cleancensus --config config_v82.toml                 # AB90, if the v8.2 release is absent
-uv run cleancensus --config config_denoise.toml --dry-run   # shows the plan without computing anything
-uv run cleancensus --config config_denoise.toml
+uv run cleancensus --config config_base_grids.toml                    # base grids, once
+uv run cleancensus --config config_cleancensus_2022.toml --dry-run    # shows the plan without computing anything
+uv run cleancensus --config config_cleancensus_2022.toml              # CleanCensus 2022
 ```
 
 The files that are part of the repository are listed in the [README](../README.md#quick-start), and `config.example.toml` can be used
 as a template. Relative paths refer to the folder of the configuration file. An unknown section or key stops the run with a list of
 the valid ones, so that typing errors are noticed. Switches must be `true` or `false` without quotes.
 
-The national build requires matching settings across the three profiles. See the [national results](RELEASES.md) for the checks and file digests. For other profiles,
+The [national build](#national-build) requires matching settings in both profiles. See the [national results](RELEASES.md) for the checks and file digests. For other profiles,
 the stages determine which features are available. For example, prepared input files cannot be [denoised](#denoise).
 
 | Section | Content |
@@ -65,7 +64,7 @@ script that calls `run_pipeline` directly has to place this call inside an `if _
 | `inputs_dir` | `"data/inputs"` | Folder of the [prepared input files](DATA.md#prepared-input-files) |
 | `outputs_dir` | `"data/outputs"` | Folder of the results. It is created if it does not exist |
 | `version_tag` | `"v2"` | Last part of the names of the output files, which distinguishes the runs. It should contain neither spaces nor slashes |
-| `ab90_reference` | unset | Input tag of the [national AB90 adjustment](#national-household-adjustment) or [residual correction](#national-residual-correction). Each accepts only its direct predecessor |
+| `ab90_reference` | unset | Finished version from which the [national build](#national-build) starts. Every derived `version_tag` has exactly one |
 | `destatis_raw_dir` | `data/raw/destatis/` | Folder of the [supplementary archives](DATA.md#supplementary-tables), which `tools/download_raw_data.sh` fills. If the key is set and the folder contains none of the archives, `merge` stops |
 | `vg250_gpkg_path` | `data/raw/vg250/DE_VG250.gpkg` | Municipal boundaries for the stage `gemeinde` (VG250 of the BKG, 1 January 2022, EPSG:25832) |
 | `gemeinde_age_csv_path` | `data/raw/genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` | Age and sex per municipality for the stage `gender` ([table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027)) |
@@ -204,7 +203,7 @@ described in [METHOD.md](METHOD.md#7-denoising-of-the-100-m-cells-denoise). The 
 
 | Key | Default | Effect |
 |---|---|---|
-| `enabled` | `true` in runs from the raw data, otherwise `false` | Switches the denoising on. The `version_tag` must then end in `_dn`, and a tag with this ending is refused otherwise |
+| `enabled` | `true` in runs from the raw data, otherwise `false` | Switches the denoising on. The `version_tag` must then end in `_dn` or name a release (`cleancensus_2022`), and such a tag is refused otherwise |
 | `noise_sd` | `1.385` | Standard deviation of the shift of a published count. The value has to be above 0 and, with `noise_max_shift = 4`, below 2.81 (1.70 with 3, 3.86 with 5) |
 | `noise_max_shift` | `4` | Largest shift in either direction, at least 3 |
 | `learn_share` | `0.09` | Share of the 1 km squares whose cells are used for learning, above 0 and at most 1 |
@@ -223,7 +222,7 @@ be switched off.
 if its `version_tag` does not end in `_dn`, so that existing files are not overwritten. Either the ending is added, or the former
 result is kept with `enabled = false`.
 
-**Folder.** The v8 reference isolates its original fit in `data/work_denoise/v8_reference/`.
+**Folder.** The base grids isolate their original fit in `data/work_denoise/v8_reference/`.
 Other denoised raw-data runs write into `data/work_denoise/` instead of `data/work/`, so that no file without denoising is
 overwritten. The stage `denoise` only counts as finished if its report contains exactly the
 values of the configuration. With other values, a run computes `denoise` and all stages behind it again, i.e. `ages_100m`, `gemeinde`,
@@ -257,65 +256,52 @@ unchanged.
 
 ---
 
-## National household adjustment
+## National build
 
-AB90 reads the two finished v8 grids, their successful run manifest, consistency report, denoising report and model
-from `outputs_dir`. Keep the original Destatis archives in `destatis_raw_dir`. If the v8 intermediate 10 km
-table is missing, AB90 reads the four national controls from those archives before processing the grid.
-The settings of the reference run must match the v8.2 profile. A missing reference stops the run before it
-changes the output. Use `config_v8.toml` for the reference and `config_v82.toml` for `v8.2_midctrl_dn`.
-The adjustment runs with national scope, `sanity = "fail"`, a consistency report and a manifest.
+Two runs build CleanCensus 2022:
 
-Within each municipality's part of a 1 km square, the six household sizes imply a minimum number of residents.
-The open class counts as six. For each cell, only the positive part of this minimum minus the residents in private
-households contributes to the deficit. AB90 finds the largest attainable reduction of the sum and requires 90% of it. It then keeps the total
-absolute deviation from plausible published counts at or below its v8 value wherever possible. Otherwise it allows
-only the extra deviation required to meet the quota. Finally it minimizes total absolute changes to the 21 entries
-of the four linked household tables. A published row qualifies when positive household and population totals are
-available, the reported counts sum to the household total and the minimum fits the population. Missing entries
-remain unknown. Explicit zeros are observations.
+| Run | Profile | `version_tag` | Files |
+|---|---|---|---|
+| 1. Base grids | [config_base_grids.toml](../config_base_grids.toml) | `v8_midctrl_dn` | `zensus2022_grid_{100m,1km}_de_v8_midctrl_dn.parquet` |
+| 2. Finished grids | [config_cleancensus_2022.toml](../config_cleancensus_2022.toml) | `cleancensus_2022` | `cleancensus_2022_{100m,1km}.parquet` |
 
-Two rules protect homes and published counts. The estimated residents outside private households
-(`Pers_ausserhalb_HH_100m-Gitter`) are no room for households, while the age limits still count every resident. No entry
-for which the 100 m table publishes a number above zero falls below the smaller of its v8 value and one household
-([method](METHOD.md#household-reconciliation)). The superseded release of 28 December 2026, which has neither rule, is
-still computed with `config_v81.toml` and then `config_v9.toml`.
+The base grids keep their former tag, since existing files and the metadata of the finished file carry it. The second run names them in
+`ab90_reference`. It reads both base grids, their successful run manifest, consistency report, denoising report and model from
+`outputs_dir`. The settings of both profiles must match, and a missing or
+different reference stops the run before it changes the output. Keep the original Destatis archives in `destatis_raw_dir`: the four
+household tables and the [eleven age groups](DATA.md#fine-age-groups-when-fine_age_groups--true) with their 100 m table. If the
+intermediate 10 km table of the base grids is missing, the four national household controls are read from the archives as well. The build runs with
+national scope, `sanity = "fail"`, a consistency report and a manifest.
 
-Cell population, household totals, links across tables and each class total in the municipal part of the square
-are fixed. Cells with missing municipal keys remain unchanged. The solver limits pre-existing cell conflicts,
-including the minimum under-65 and senior demand. The 1 km file is copied unchanged. A lower deficit measures
-consistency under these assumptions. It does not establish household locations or correct for different
-residence definitions.
+1. `ab90` makes three changes in one pass over the 100 m file. The 1 km file is copied unchanged.
+   - **Ages:** The eleven age groups are a [second measurement](METHOD.md#second-measurement-of-the-cell-ages) of the ages of each
+     cell. Residents per cell and persons per age and square stay.
+   - **Households:** Household sizes that need more residents than a cell has in private households are
+     [reconciled](METHOD.md#household-reconciliation) within the part of a municipality in a 1 km square. Residents and households per
+     cell, the links between the four household tables and the class totals of the part stay. Residents of homes
+     (`Pers_ausserhalb_HH_100m-Gitter`) are no room for households, and no count that the census publishes above zero falls below
+     the smaller of its value in the base grid and one household. Cells without a municipality key stay unchanged.
+   - **Residuals:** In each independent table of the profile, squares outside the [report tolerance](DATA.md#consistency-report) are
+     corrected within their cells.
+2. `sanity` checks the staged files. A lost comparison, a new material discrepancy in a guaranteed rule, an unresolved independent
+   category residual or a household shortfall that is not lower than in the base grid blocks publication. For this shortfall, the consistency
+   report (rule `minimum_persons_vs_population`) counts all residents of a cell, including those outside private households.
 
-The two steps are `ab90` and `sanity`. Restart with the same command to reuse completed blocks after an
-interruption. The usual `CLEANCENSUS_MAX_WORKERS` limit applies. A completed v8.2 output requires `--force` to
-rebuild, which skips the block cache and leaves the v8 reference in place. Both grids and the reports are
-staged until the checks pass. The saved deficit must be lower than v8, with no loss of coverage or increase
-in material discrepancies among the guaranteed consistency rules. For this deficit, the consistency report (rule
-`minimum_persons_vs_population`) counts all residents of a cell, including those outside private households.
+Restart with the same command to reuse completed blocks of the household step after an interruption. `CLEANCENSUS_MAX_WORKERS`
+applies. A finished output requires `--force` to rebuild, which skips the block store and leaves the base grids in place. Both
+grids and the reports are staged until the checks pass.
 
-See the [household results](RELEASES.md#household-estimates) for the national checks and limitations, and check a new
-household release with [`tools.household_release`](DATA.md#tools-that-check-the-output).
+A lower shortfall measures consistency under these assumptions. It does not establish household locations or correct for different
+residence definitions. See the [national results](RELEASES.md) and check a new release with
+[`tools.household_release`](DATA.md#tools-that-check-the-output).
 
-## National residual correction
+**Superseded versions** can still be computed with the profiles in [`superseded/`](../superseded): `config_v82.toml` and then
+`config_v10.toml` for v10, `config_v81.toml` and then `config_v9.toml` for v9. Their second step, `residuals`, starts from the finished
+first one. The earlier experimental tag `v9_midctrl_dn` differs from the release `v9_ab90_midctrl_dn`.
 
-The production file [config_denoise.toml](../config_denoise.toml) sets `ab90_reference = "v8.2_midctrl_dn"`
-and `version_tag = "v10_midctrl_dn"`. As for v8.2, the settings in the reference manifest must match.
-Keep both grids, the manifest, consistency report, denoising report and model from the same reference run
-in `outputs_dir`. Keep the original Destatis archives available for the national checks.
-
-1. `residuals` scans all comparable squares in each independent table of the profile. It corrects only
-   squares outside the [report tolerance](DATA.md#consistency-report) and copies the 1 km file unchanged.
-2. `sanity` checks the staged files, including all independent category sums. A lost comparison, a new material
-   discrepancy in a guaranteed rule or an unresolved independent category residual blocks publication.
-
-Use `--from residuals` to specify the first step explicitly. An existing v10 grid requires `--force` to
-rebuild. The reference stays in place. The earlier experimental tag `v9_midctrl_dn` differs from the superseded
-release `v9_ab90_midctrl_dn`.
-
-The general raw-data profiles use the final adjustment during the 100 m fit. When upgrading an earlier
-full-catalog run, recompute from `topics8_100m` with `--force` in a separate output directory or use a
-fresh workspace. Older cached tables can predate the change. The archived v8 profile retains its original fit.
+The general raw-data profiles use the residual correction during the 100 m fit. When upgrading an earlier full-catalog run,
+recompute from `topics8_100m` with `--force` in a separate output directory or use a fresh workspace. Older cached tables can predate
+the change. The profile of the base grids retains its original fit.
 
 ## Examples
 

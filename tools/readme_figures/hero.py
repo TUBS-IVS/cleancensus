@@ -39,10 +39,10 @@ class View:
 
 
 VIEWS = {
-    kit.WIDE: View(1280, 700, (435.5, 311.5), (912, 366), 210, math.radians(41), 1900, 112, (52, 158, 108),
-                   (("Harmonized census grids", "for Germany"), 222), (56, 372)),
-    kit.PHONE: View(720, 1160, (435.5, 311.5), (360, 612), 210, math.radians(44), 2060, 116, (32, 136, 122),
-                    (("Harmonized census grids for Germany",), 194), (36, 984)),
+    kit.WIDE: View(1280, 700, (435.5, 311.5), (912, 366), 210, math.radians(41), 1900, 112, (52, 146, 100),
+                   (("Harmonized census grids", "for Germany"), 316), (56, 424)),
+    kit.PHONE: View(720, 1210, (435.5, 311.5), (360, 662), 210, math.radians(44), 2060, 116, (32, 122, 108),
+                    (("Harmonized census grids for Germany",), 246), (36, 1034)),
 }
 
 
@@ -75,7 +75,10 @@ def hero(squares: list[Square], width: int = kit.WIDE) -> tuple[str, dict]:
                     f'<path stroke="url(#seen)" d="{published}"/>'
                     f'<path class="r" style="animation-delay:{delay}s" stroke="{kit.RESTORED}" d="{restored}"/></g>')
     x, y, size = view.title
-    body.append(kit.text("cleancensus", x, y, size, kit.TEXT, 500))
+    # The name of the finished grids; the year lights up with the restored dwellings.
+    body.append(kit.text("CleanCensus", x, y, size, kit.TEXT, 500))
+    below, year_size = (106, size) if width == kit.WIDE else (74, 66)
+    body.append(kit.text("2022", x, y + below, year_size, kit.RESTORED, 300))
     claim, top = view.claim
     body.append(kit.lines(claim, x + 4, top, 38))
     body.append(_legend(view, seen, total - seen))
@@ -90,7 +93,7 @@ def hero(squares: list[Square], width: int = kit.WIDE) -> tuple[str, dict]:
             f'<stop offset="1" stop-color="{kit.BACKGROUND}" stop-opacity="0"/></radialGradient>')
     description = (f"Map of Germany with one column per square of 10 km. The 100 m cells publish {_millions(seen)} of "
                    f"{_millions(total)} dwellings by floor area; the harmonization restores the other {_millions(total - seen)}.")
-    return (kit.document(view.width, view.height, "cleancensus", description, css, body, defs),
+    return (kit.document(view.width, view.height, "CleanCensus 2022", description, css, body, defs),
             {"squares": len(squares), "dwellings_10km_table": total, "dwellings_published_in_100m_cells": seen,
              "dwellings_restored": total - seen})
 

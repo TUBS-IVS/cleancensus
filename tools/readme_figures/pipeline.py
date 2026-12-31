@@ -47,7 +47,7 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
     if set(STAGES) != set(registry):
         raise ValueError(f"stages without a place in the figure: {sorted(set(registry) ^ set(STAGES))}")
     wide = width == kit.WIDE
-    picture, bar = (710, 74) if wide else (1844, 166)
+    picture, bar = (690, 74) if wide else (2110, 166)
     at = {name: place[2 if wide else 3] for name, place in STAGES.items()}
     order = {name: i / len(registry) * SECONDS * 0.62 for i, name in enumerate(registry)}
     lanes = [("Squares of 1 km", (232, 36, 914, 142), (1122, 142)), ("Cells of 100 m", (232, 236, 914, 152), (1122, 268))]
@@ -87,10 +87,10 @@ def pipeline(width: int = kit.WIDE) -> tuple[str, dict]:
                     + (f'fill="none" stroke="{color}" stroke-width="3"/>' if family == "denoise" else f'fill="{color}"/>')
                     + kit.text(words, x + 30, y, 25))
         x = x + 30 + kit.text_width(words, 25) + 42 if wide else 370.0
-    description = ("The 1 km and 100 m fits feed two final adjustments. Four linked tables keep residents and households "
-                   "fixed per cell. Seven independent tables keep cell totals fixed while matching each square. Checks follow each step.")
+    description = ("The fits of the 1 km and 100 m grids lead into three final steps. A second census table corrects the ages of the cells. Four linked household tables "
+                   "adjust to the residents while residents and households per cell stay. Seven independent tables match their squares while the total of each cell stays. A check follows.")
     return (kit.document(width, picture + bar, "Stages of a run", description, css, body),
-            {"initial_stages": len(registry), "links": len(links), "final_steps": ["ab90", "sanity", "residuals", "sanity"]})
+            {"initial_stages": len(registry), "links": len(links), "final_steps": [*(step[0] for step in STEPS), "Check"]})
 
 
 def _link(a: tuple[float, float], b: tuple[float, float], wide: bool) -> str:
@@ -104,8 +104,14 @@ def _link(a: tuple[float, float], b: tuple[float, float], wide: bool) -> str:
     return f"M{x0} {y0}C{x0} {middle} {x1} {middle} {x1} {y1}"
 
 
+# The final steps: title, line on what is used, line on where, what stays, color.
+STEPS = (("Second count", "11 finer age groups", "Another census table", "Residents per cell", kit.RESTORED),
+         ("Household mix", "21 linked categories", "Municipality, 1 km square", "Residents, households", kit.PINK),
+         ("Category balance", "7 independent tables", "Match the 1 km square", "Total of each cell", kit.PINK))
+
+
 def _adjustments(wide: bool) -> tuple[str, list[str]]:
-    """Continue the two grid lanes through the two national adjustments and their checks."""
+    """Continue the two grid lanes through the three final steps and their check."""
     css = loop(
         "f",
         "0%{stroke-dashoffset:100;opacity:0}1%{opacity:1}6%{stroke-dashoffset:0;opacity:1}11%,100%{stroke-dashoffset:-100;opacity:0}",
@@ -113,26 +119,15 @@ def _adjustments(wide: bool) -> tuple[str, list[str]]:
         "stroke-dasharray:100 100;",
     )
     css += loop("o", "0%,100%{opacity:0}3%{opacity:1}12%{opacity:.42}37%{opacity:0}", "16s ease-in-out")
-    body = []
     if wide:
-        route = [
-            "M1224 214Q1250 214 1250 246V381Q1250 420 1211 420H123Q83 420 83 460V510",
-            "M83 510H555",
-            "M555 510H711",
-            "M711 510H1183",
-        ]
-        nodes = [(83, 510), (555, 510), (711, 510), (1183, 510)]
+        nodes = [(62, 510), (446, 510), (830, 510), (1208, 510)]
+        route = ["M1224 214Q1250 214 1250 246V381Q1250 420 1211 420H102Q62 420 62 460V510"] + [f"M{a} 510H{b}" for (a, _), (b, _) in zip(nodes, nodes[1:])]
     else:
-        route = [
-            "M250 1244V1255Q250 1280 225 1280H99Q70 1280 70 1310V1350",
-            "M70 1350V1515",
-            "M70 1515V1604",
-            "M70 1604V1769",
-        ]
-        nodes = [(70, 1350), (70, 1515), (70, 1604), (70, 1769)]
-    badges = []
-    for i, (d, start, dur) in enumerate(zip(route, [46, 57, 70, 75], [11, 13, 5, 14])):
-        color = kit.TEXT if i % 2 == 0 else kit.PINK
+        nodes = [(70, 1350 + 232 * i) for i in range(4)]
+        route = ["M250 1244V1255Q250 1280 225 1280H99Q70 1280 70 1310V1350"] + [f"M70 {a}V{b}" for (_, a), (_, b) in zip(nodes, nodes[1:])]
+    body, badges = [], []
+    colors = [step[-1] for step in STEPS] + ["#ffffff"]
+    for i, (d, start, dur, (x, y), color) in enumerate(zip(route, (46, 60, 70, 80), (11, 8, 8, 8), nodes, colors)):
         body.append(path(d, "#3a4a80", 3))
         css += loop(
             f"run{i}",
@@ -140,82 +135,64 @@ def _adjustments(wide: bool) -> tuple[str, list[str]]:
             "16s ease-in-out",
             "stroke-dasharray:100 100;",
         )
-        body.append(path(d, color, 4, f'pathLength="100" class="motion run{i}"'))
-        x, y = nodes[i]
+        body.append(path(d, colors[i - 1] if i else kit.TEXT, 4, f'pathLength="100" class="motion run{i}"'))
         t = start + dur
-        color = kit.PINK if i % 2 == 0 else "#ffffff"
         css += loop(
             f"pop{i}",
             f"0%,{t - 2}%{{opacity:0;transform:scale(.6)}}{t + 1}%{{opacity:1;transform:scale(1.15)}}{t + 9}%,100%{{opacity:0;transform:scale(1)}}",
             "16s ease-out",
             f"transform-origin:{x}px {y}px;",
         )
-        badges.extend(
-            [
-                point(x, y, 25, color, 'fill-opacity=".10"'),
-                point(x, y, 28, color, f'fill-opacity=".38" class="motion pop{i}"'),
-                point(x, y, 13, color),
-            ]
-        )
-        if i % 2:
-            badges.append(path(f"M{x - 6} {y}l4 4 8 -9", kit.BACKGROUND, 2.9))
-            body.append(mid("Check", x, y - 34, 23) if wide else text("Check", x + 43, y + 8, 25))
-    body.extend(badges)
+        badges += [point(x, y, 25, color, 'fill-opacity=".10"'), point(x, y, 28, color, f'fill-opacity=".38" class="motion pop{i}"'), point(x, y, 13, color)]
+    x, y = nodes[-1]
+    badges.append(path(f"M{x - 6} {y}l4 4 8 -9", kit.BACKGROUND, 2.9))
+    badges.append(mid("Check", x, y - 34, 24) if wide else text("Check", x + 43, y + 9, 27, kit.TEXT, 500))
+    body += badges
     if wide:
-        body.append(path("M625 502l10 8 -10 8", kit.MUTED, 3))
         body.append(path("M704 413l-9 7 9 7", kit.MUTED, 3))
-    else:
-        body.append(path("M62 1552l8 9 8 -9", kit.MUTED, 3))
-    for j, (title, lines) in enumerate(
-        [
-            (
-                "Household mix",
-                [
-                    "4 linked tables, 21 categories",
-                    "Within a municipality and a 1 km square",
-                    "Residents and households per cell",
-                ],
-            ),
-            ("Category balance", ["7 independent tables", "Match each 1 km category total", "Total of each 100 m cell"]),
-        ]
-    ):
-        x = 45 + j * 628 if wide else 110
-        y = 538 if wide else 1372 + j * 254
-        body.append(text(title, x + 105 if wide else x, 475 if wide else y - 14, 29, kit.TEXT, 500))
-        first = x + 117 if wide else x + 116
-        body.extend(
-            [
-                text(lines[0], first, y + 28, 25, kit.PINK, 500),
-                text(lines[1], first, y + 66, 23, kit.MUTED),
-                lock(first + 10, y + 98, kit.GREEN),
-                text(lines[2], first + 32, y + 104, 23, kit.GREEN, 500),
-            ]
-        )
-        # Illustrate a local group of cells or within-cell balancing.
-        sx, sy = x + 3, y + 15
-        if not j:
-            for r in range(4):
-                for k in range(4):
-                    v = r * 4 + k
-                    left = k < (3 if r < 2 else 2)
-                    color = kit.PUBLISHED if left else kit.VIOLET
-                    body.append(box(sx + k * 24, sy + r * 24, 20, 20, color, 4, 'fill-opacity=".24"'))
-                    if left:
-                        css += loop(
-                            f"grid{v}",
-                            f"0%,{56 + v * 0.45:.1f}%{{opacity:0}}{60 + v * 0.45:.1f}%{{opacity:.95}}73%{{opacity:.4}}80%,100%{{opacity:0}}",
-                            "16s ease-in-out",
-                        )
-                        body.append(box(sx + k * 24, sy + r * 24, 20, 20, kit.PUBLISHED, 4, f'class="motion grid{v}"'))
-            body.append(path(f"M{sx + 70} {sy - 4}v50h-24v50", kit.TEXT, 2.5))
-        else:
-            for k, run in enumerate([68, 38, 53, 24]):
-                body.append(box(sx, sy + k * 24, 94, 17, kit.RESTORED, 4))
-                css += loop(
-                    f"mix{k}",
-                    f"0%,74%{{transform:scaleX({[0.55, 1.85, 0.65, 1.55][k]})}}87%,97%{{transform:scaleX(1)}}100%{{transform:scaleX({[0.55, 1.85, 0.65, 1.55][k]})}}",
-                    "16s ease-in-out",
-                    f"transform-origin:{sx}px 0;",
-                )
-                body.append(box(sx, sy + k * 24, run, 17, kit.PUBLISHED, 4, f'class="mix{k}"'))
+    for j, (title, used, where, kept, color) in enumerate(STEPS):
+        node = nodes[j]
+        x, y = (node[0] - 26, 540) if wide else (110, node[1] + 22)
+        body.append(text(title, node[0] + 34 if wide else x, 482 if wide else y - 12, 28, kit.TEXT, 500))
+        first = x + 112
+        size = 21 if wide else 24
+        body += [text(used, first, y + 24, size + 1, color, 500), text(where, first, y + 57, size, kit.MUTED), lock(first + 9, y + 85, kit.GREEN), text(kept, first + 27, y + 91, size, kit.GREEN, 500)]
+        extra, icon = (_count_icon, _mix_icon, _balance_icon)[j](x + 2, y + 4)
+        css += extra
+        body += icon
+    return css, body
+
+
+def _count_icon(x: float, y: float) -> tuple[str, list[str]]:
+    """Two tables, the second one with finer groups, and the ages between them."""
+    body = [box(x + 32 * k, y, 29, 13, kit.PUBLISHED, 3, 'fill-opacity=".6"') for k in range(3)]
+    for k, (a, w) in enumerate(((0, 13), (16, 13), (32, 21), (56, 37))):
+        body.append(box(x + a, y + 81, w, 13, kit.PUBLISHED, 3, 'fill-opacity=".35"'))
+        body.append(box(x + a, y + 81, w, 13, kit.PUBLISHED, 3, f'class="motion fine{k}"'))
+    css = "".join(loop(f"fine{k}", f"0%,{56 + 1.5 * k}%{{opacity:0}}{58 + 1.5 * k}%{{opacity:1}}{66 + 1.5 * k}%,100%{{opacity:0}}", "16s linear") for k in range(4))
+    for k, (tall, before) in enumerate(((52, .6), (44, .7), (20, 1.7), (14, 2), (24, 1), (34, 1), (46, .9), (40, 1.1), (30, 1), (18, 1.3))):
+        css += loop(f"age{k}", f"0%,{57 + k * .5}%{{transform:scaleY({before})}}{61 + k * .5}%,97%{{transform:none}}100%{{transform:scaleY({before})}}", "16s ease-in-out", f"transform-origin:0 {y + 74}px;")
+        body.append(box(x + 9.4 * k, y + 74 - tall, 7, tall, kit.RESTORED, 2, f'class="age{k}"'))
+    return css, body
+
+
+def _mix_icon(x: float, y: float) -> tuple[str, list[str]]:
+    """The cells of one municipality in a square."""
+    css, body = "", []
+    for r in range(4):
+        for k in range(4):
+            v, left = r * 4 + k, k < (3 if r < 2 else 2)
+            body.append(box(x + k * 24, y + r * 24, 20, 20, kit.PUBLISHED if left else kit.VIOLET, 4, 'fill-opacity=".24"'))
+            if left:
+                css += loop(f"grid{v}", f"0%,{67 + v * 0.4:.1f}%{{opacity:0}}{70 + v * 0.4:.1f}%{{opacity:.95}}80%{{opacity:.4}}86%,100%{{opacity:0}}", "16s ease-in-out")
+                body.append(box(x + k * 24, y + r * 24, 20, 20, kit.PUBLISHED, 4, f'class="motion grid{v}"'))
+    return css, [*body, path(f"M{x + 70} {y - 4}v50h-24v50", kit.TEXT, 2.5)]
+
+
+def _balance_icon(x: float, y: float) -> tuple[str, list[str]]:
+    """The parts of four cells shift, their totals stay."""
+    css, body = "", []
+    for k, (run, before) in enumerate(((68, .55), (38, 1.85), (53, .65), (24, 1.55))):
+        css += loop(f"mix{k}", f"0%,77%{{transform:scaleX({before})}}87%,97%{{transform:scaleX(1)}}100%{{transform:scaleX({before})}}", "16s ease-in-out", f"transform-origin:{x}px 0;")
+        body += [box(x, y + k * 24, 94, 17, kit.RESTORED, 4), box(x, y + k * 24, run, 17, kit.PUBLISHED, 4, f'class="mix{k}"')]
     return css, body

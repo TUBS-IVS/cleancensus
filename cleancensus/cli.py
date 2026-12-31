@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
                 if p.exists() and not (p == consistency and _mtime(p) == old_report)
             },
         }
-        mpath = cfg.outputs_dir / f"run_manifest_{cfg.version_tag}.json"
+        mpath = cfg.outputs_dir / names.manifest(cfg.version_tag)
         with replacing(mpath) as tmp:
             tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         log.info("wrote manifest %s", mpath.name)

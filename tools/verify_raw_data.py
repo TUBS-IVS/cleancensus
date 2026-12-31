@@ -13,7 +13,7 @@ hours later in ``extend`` with ``KeyError: Missing required parent total: ...``.
 Checks, per source:
   destatis  — all 23 ZIPs from the code registry exist, open cleanly, and contain
               the exact CSV member path for all three grid levels. The fine age
-              groups are found by file name, for 10 km and 1 km (68 paths in all)
+              groups are found by file name (69 paths in all)
   vg250     — GeoPackage has layer v_vg250_gem with Regionalschlüssel_ARS @ 25832
   regiostar — workbook has sheet "Gemeindereferenz (inkl. Kreise)" with the four
               RS* columns enrich.py:_normalize_bbsr2022 reads
@@ -103,7 +103,8 @@ def check_destatis() -> bool:
             bad(f"not a valid ZIP (truncated download or HTML error page): {zname}")
             problems += 1
             continue
-        for level, want in spec["csv_names"].items():
+        cell_csv = {"100m": spec["cell_csv"]} if "cell_csv" in spec else {}
+        for level, want in (spec["csv_names"] | cell_csv).items():
             checked += 1
             if zname in any_folder:
                 found = sum(m.rsplit("/", 1)[-1] == want for m in members)

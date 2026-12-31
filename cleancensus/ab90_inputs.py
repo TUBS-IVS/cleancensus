@@ -1,4 +1,4 @@
-"""Published 100 m counts of the household tables: AB90 anchors and every numeric entry."""
+"""Published 100 m counts: the household tables (AB90 anchors and every numeric entry) and the eleven age groups."""
 
 from io import BufferedReader, BytesIO
 from itertools import batched
@@ -48,19 +48,20 @@ def _published(ids, destatis_dir, archive_name, csv_name, columns):
     seen = np.zeros(len(ids), dtype=bool)
     with ZipFile(path) as archive, BufferedReader(archive.open(member), 1 << 20) as stream:
         header = stream.readline()
-        if header.decode("utf-8-sig").partition(";")[0] != CELL:
+        key = header.decode("utf-8-sig").partition(";")[0]
+        if key.upper() != CELL.upper():  # some archives write GITTER_ID_100M
             raise ValueError(f"Expected {CELL} first in {member}")
         rows = (line for line in stream if line.partition(b";")[0] in wanted)
         for batch in batched(rows, _BATCH_SIZE):
             frame = pd.read_csv(
-                BytesIO(header + b"".join(batch)), sep=";", usecols=[CELL, *columns],
-                dtype={CELL: str, **dict.fromkeys(columns, float)},
+                BytesIO(header + b"".join(batch)), sep=";", usecols=[key, *columns],
+                dtype={key: str, **dict.fromkeys(columns, float)},
                 na_values=[destatis_csv._SUPPRESSED, ""], keep_default_na=False,
-            )
+            ).rename(columns={key: CELL})
             _check_keys(frame, CELL)
             counts = frame[columns].to_numpy()
             if (counts < 0).any() or np.isinf(counts).any():
-                raise ValueError(f"Expected finite nonnegative household counts in {member}")
+                raise ValueError(f"Expected finite nonnegative counts in {member}")
             at = ids.get_indexer(frame[CELL])
             if seen[at].any():
                 raise ValueError(f"Duplicate {CELL} in {csv_name}")
@@ -124,3 +125,22 @@ def load_anchors(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
     if missing.any():
         raise ValueError(f"Missing published household totals for {ids[missing][0]} in {_CSV}")
     return anchors
+
+
+_AGE_ARCHIVE, = destatis_csv.DESTATIS_FINE_AGES
+_AGE_GROUPS = destatis_csv.DESTATIS_FINE_AGES[_AGE_ARCHIVE]["data_cols"]
+_AGE_CSV = destatis_csv.DESTATIS_FINE_AGES[_AGE_ARCHIVE]["cell_csv"]
+
+
+def load_fine_ages(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
+    """Return the published numbers of the eleven age groups, NaN for a dash or a cell without a row.
+
+    The table repeats the residents. Another number than in the population table means another set of cells.
+    """
+    table = _numbers(cells[[CELL]], destatis_dir, _AGE_ARCHIVE, _AGE_CSV, ["Insgesamt_Bevoelkerung", *_AGE_GROUPS])
+    residents = cells[residents_column("100m")].to_numpy(dtype=float, na_value=np.nan)
+    differs = np.nan_to_num(table[:, 0]) != np.nan_to_num(residents)
+    if differs.any():
+        raise ValueError(f"Residents differ in {differs.sum()} cells between {_AGE_CSV} and the population table, "
+                         f"first in {cells[CELL].iloc[int(np.argmax(differs))]}")
+    return table[:, 1:]

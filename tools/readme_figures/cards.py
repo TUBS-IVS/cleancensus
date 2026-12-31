@@ -174,7 +174,7 @@ def balance():
 
 
 CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
-    "ages": (ages, "Single ages", "Published age classes split into the ages 0 to 100"),
+    "ages": (ages, "Single ages", "Two age tables give the ages 0 to 100"),
     "sexes": (sexes, "Men and women", "Male share of each age in the municipality"),
     "origin": (origin, "Country of birth", "Germany and abroad first, then the groups abroad"),
     "buildings": (buildings, "Buildings by type", "Hidden buildings estimated from their dwellings"),

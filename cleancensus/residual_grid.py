@@ -51,8 +51,8 @@ def corrections(spec, groups, values, targets):
     return rows, changed
 
 
-def write_balanced_grid(base, target):
-    """Read one topic at a time, then stream the output with sparse replacements."""
+def residual_edits(base):
+    """(columns, rows, new values) of every independent topic, read one topic at a time."""
     src = pq.ParquetFile(base.out_100)
     groups = src.read(columns=[KEY]).column(KEY).to_numpy()
     edits = []
@@ -62,23 +62,34 @@ def write_balanced_grid(base, target):
         rows, changed = corrections(spec, groups, values, parents)
         edits.append((spec.child_cat_cols, rows, changed))
         del values
+    return edits
 
+
+def apply_edits(arrays, schema, edits, offset):
+    """Put the new values of the rows of one batch into its ``arrays``."""
+    size = len(arrays[0])
+    for columns, rows, changed in edits:
+        a, b = rows.searchsorted([offset, offset + size])
+        if a == b:
+            continue
+        for j, name in enumerate(columns):
+            i = schema.get_field_index(name)
+            data = arrays[i].to_numpy().copy()
+            data[rows[a:b] - offset] = changed[a:b, j]
+            arrays[i] = pa.array(data, type=schema.field(i).type)
+
+
+def write_balanced_grid(base, target):
+    """Stream the output with sparse replacements."""
+    src, edits = pq.ParquetFile(base.out_100), residual_edits(base)
     meta = fit_metadata({**read_fit(base.out_100), "residual_reference": base.version_tag})
     schema = src.schema_arrow.with_metadata({**(src.schema_arrow.metadata or {}), **meta})
     offset = 0
     with pq.ParquetWriter(target, schema, compression="snappy") as writer:
         for batch in src.iter_batches(batch_size=131072):
             arrays = list(batch.columns)
-            for columns, rows, changed in edits:
-                a, b = rows.searchsorted([offset, offset + len(batch)])
-                if a == b:
-                    continue
-                for j, name in enumerate(columns):
-                    i = schema.get_field_index(name)
-                    data = arrays[i].to_numpy().copy()
-                    data[rows[a:b] - offset] = changed[a:b, j]
-                    arrays[i] = pa.array(data, type=schema.field(i).type)
+            apply_edits(arrays, schema, edits, offset)
             writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
             offset += len(batch)
-    if offset != len(groups):
+    if offset != src.metadata.num_rows:
         raise ValueError("Incomplete residual output")

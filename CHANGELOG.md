@@ -11,16 +11,39 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
-## [v10] — National category reconciliation on v8.2, 2026-12-30
+## CleanCensus 2022 — 2026-12-31
 
-The national [production profile](config_denoise.toml) now creates `v10_midctrl_dn` from the complete v8.2
+The finished national grids for the census date (working name v12). The [production profile](config_cleancensus_2022.toml) builds them
+from the complete base grids (v8) in one step ([build](docs/CONFIG.md#national-build)). Against v10:
+
+- **Names:** The files are called `cleancensus_2022_100m.parquet` and `cleancensus_2022_1km.parquet`, and the reports carry the same name
+  ([all names](docs/DATA.md#file-names)). `config_denoise.toml` is now `config_cleancensus_2022.toml`, `config_v8.toml` is now
+  `config_base_grids.toml`, and the profiles of v8.1 to v10 are in [`superseded/`](superseded).
+
+- **Ages of the 100 m cells:** The census table of eleven age groups enters as a
+  [second measurement](docs/METHOD.md#second-measurement-of-the-cell-ages). The archive needs its 100 m table.
+- **Households:** The [reconciliation](docs/METHOD.md#household-reconciliation) holds every published size near itself, accepts gaps
+  within the census noise and goes three quarters of the way.
+- **Acceptance:** `tools/household_release.py` counts only missing persons beyond the noise and also checks the distance to the
+  published sizes and the mean age ([conditions](docs/DATA.md#tools-that-check-the-output)). `tools/release_evidence.py` computes the
+  other figures of the documentation from the finished files, and `tools/verify_raw_data.py` also looks for the 100 m table of the ages.
+- **README:** New animated figures show the contradictions on a map, the second count of the ages, the household step, the results by
+  federal state and the test with a synthetic population. All maps are drawn from the finished file.
+- **Profiles:** `superseded/config_v10.toml` holds the former standard. The number 11 was used for rejected variants.
+- **Not included:** The [annual command](docs/RELEASES.md#running-the-regional-estimator) still reads extracts of v9 and v10 only.
+
+[Results and digests](docs/RELEASES.md) · [Reasons and measurements](docs/superpowers/specs/2026-12-31-cleancensus-2022-design.md)
+
+## [v10] — National category reconciliation on v8.2, 2026-12-30, superseded by CleanCensus 2022
+
+[`config_v10.toml`](superseded/config_v10.toml) creates `v10_midctrl_dn` from the complete v8.2
 release with the same category correction as v9. The 1 km grid is the same file as before.
 [Results, digests and the reasons for the replacement](docs/RELEASES.md)
 
-## [v8.2] — National household reconciliation, 2026-12-30
+## [v8.2] — National household reconciliation, 2026-12-30, superseded by CleanCensus 2022
 
 `config_v82.toml` builds `v8.2_midctrl_dn` from the v8 release with
-[AB90](docs/CONFIG.md#national-household-adjustment) and two new rules. Residents outside private households are no
+[AB90](docs/CONFIG.md#national-build) and two new rules. Residents outside private households are no
 room for households, and a household count that the census publishes above zero is no longer emptied. As in v8.1,
 only the 21 household categories at 100 m can change. `tools/household_release.py` measures a household release
 against its reference and checks the acceptance conditions. `config_v81.toml` and `config_v9.toml` keep the former
@@ -28,7 +51,7 @@ rules, so that the superseded releases can still be computed.
 
 ## [v9] — National category reconciliation, 2026-12-28, superseded by v10
 
-[`config_v9.toml`](config_v9.toml), the national production profile of this release, creates `v9_ab90_midctrl_dn`
+[`config_v9.toml`](superseded/config_v9.toml), the national production profile of this release, creates `v9_ab90_midctrl_dn`
 from the complete v8.1 release. It preserves the 1 km grid and all AB90 household estimates. At 100 m, independent category
 tables are checked against each 1 km square. Any excess is reassigned within each cell. The same correction
 is available after the final rake in fresh fits of all 16 independent tables, including the nine optional ones.
@@ -40,18 +63,18 @@ It writes separate reports and leaves all estimates unchanged.
 
 ## [v8.1] — National household reconciliation, 2026-12-28, superseded by v8.2
 
-`config_v81.toml` builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-household-adjustment).
+`config_v81.toml` builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-build).
 Keep the completed `v8_midctrl_dn` files, reports and manifest. On a fresh installation first build that reference
-with `config_v8.toml`, which retains the previous national profile. The v8.1 data release leaves population and
+with `config_v8.toml` (now `config_base_grids.toml`), which retains the previous national profile. The v8.1 data release leaves population and
 household totals per cell and the entire 1 km file unchanged. Only the 21 household categories at 100 m can change.
 
 ## Changes through v8 — Gemeinde controls, Destatis supplement, RegioStaR BBSR 2022, vacancy topic
 
 The following entries describe the profiles at the time of each change. The former denoised reference
-is now available as `config_v8.toml`. See [Quick start](README.md#quick-start) for the current commands.
+is now available as `config_base_grids.toml`. See [Quick start](README.md#quick-start) for the current commands.
 
 To get all new values at once, fetch the new raw archive (`bash tools/download_raw_data.sh`) and run a config with all
-`[stages]` on, such as `config_v8.toml`, with `--from merge --force` in a separate output directory. The sections below name the shorter way
+`[stages]` on, such as `config_base_grids.toml`, with `--from merge --force` in a separate output directory. The sections below name the shorter way
 for single changes.
 
 ### Every feature is on by default

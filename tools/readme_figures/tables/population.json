@@ -1,0 +1,57 @@
+{
+ "residents": 1129427,
+ "households": 558148,
+ "cells": 43598,
+ "conditions": [
+  [
+   "Mean age of a cell"
+  ],
+  [
+   "Persons per household"
+  ],
+  [
+   "Sums per square and district"
+  ],
+  [
+   "Tenure and building type"
+  ],
+  [
+   "Employment by age"
+  ],
+  [
+   "Households in small cells"
+  ],
+  [
+   "Households by size"
+  ],
+  [
+   "Large households per city district"
+  ],
+  [
+   "Ages and sizes at the final homes"
+  ],
+  [
+   "Residents per cell, clearly closer"
+  ]
+ ],
+ "errors": [
+  [
+   "Residents per cell",
+   "persons in sum",
+   86477,
+   75781
+  ],
+  [
+   "Persons per household",
+   "percent",
+   4.1587,
+   3.6066
+  ],
+  [
+   "Mean age of a cell",
+   "years",
+   2.5055,
+   2.4623
+  ]
+ ]
+}

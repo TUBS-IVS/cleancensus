@@ -1,0 +1,45 @@
+# Superseded by config_v82.toml. This profile keeps the former rule, for reproducing v8.1 and v9.
+# National AB90 adjustment of the complete v8 output. Keep v8 and its manifest in
+# data/outputs. The settings below must match that reference. Only household
+# categories at 100 m are fitted again. The 1 km file is copied byte for byte.
+# The original Destatis household size archive supplies the observed values.
+#
+# Harmonization scope = the MiD-controllable topics plus the building table:
+#   Whg_Gebaeudetyp   -> building_type control (MiD haustyp)
+#   Geb_Gebaeudetyp   -> must match Whg_Gebaeudetyp, see config_mid_controls.toml
+#   HH_Seniorenstatus -> validation reference (already _adj, kept for one complete file)
+#   HH_Familientyp    -> household_type 5-class control (MiD haushaltstyp)
+# (household_size / Lebensform / Geburtsland are already _adj via the topics8 stage.)
+
+[data]
+inputs_dir = "../data/inputs"
+outputs_dir = "../data/outputs"
+# denoised files are marked by the ending "_dn"
+version_tag = "v8.1_midctrl_dn"
+ab90_reference = "v8_midctrl_dn"
+
+[harmonize]
+topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]
+derived_tenure = true
+derived_vacancy = true
+
+[scope]
+mode = "national"
+
+[run]
+sanity = "fail"
+write_manifest = true
+
+[stages]
+merge     = true
+totals    = true
+ages      = true
+gemeinde  = true
+gender    = true
+topics8   = true
+aggs      = true
+regiostar = true
+extend    = true
+
+[denoise]
+enabled = true           # default

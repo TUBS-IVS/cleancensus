@@ -1,0 +1,27 @@
+Checks of CleanCensus 2022 that need more than the national files, so that no tool of this repository writes them.
+The measures of the finished files are in summary.json (tools/household_release.py) and evidence.txt (tools/release_evidence.py).
+v8 = base grids, v10 = superseded version, v12 = working name of CleanCensus 2022. Computed on 2026-12-31.
+
+1. Share of one-person households against the local registers of both cities, which are no part of this repository.
+   The cells are divided among the areas by overlap. Mean absolute error over the areas in percentage points, weighted by the
+   households of the register
+                                             v8       v10      v12
+   Braunschweig, 74 areas, 31 Dec 2022       3.909    3.895    3.903
+   Wolfsburg, 41 areas, 31 Mar 2022          2.480    2.480    2.480
+
+2. Equally good solutions: the 43,660 cells of the Braunschweig region solved twice, with ages that differ by at most
+   0.000003 persons
+   another solution in 13 cells of 4 square parts, 1.10 households in another size class in sum, at most 0.261 per cell and class
+   shortfall 36,425.0867 in both, total change against v8 42,268.8807 in both
+
+3. Section 8 of evidence.txt for the 43,660 cells of the Braunschweig region: residents that the households lack by age
+                                              65 and over    under 65
+   v8                                              12,149      12,631
+   v8 with the ages of v12                         13,155      12,853
+   v12                                             12,716      10,161
+
+4. The same limits in the consistency reports of both runs (100m, HH_Seniorenstatus, rules minimum_65plus and minimum_under65).
+   The rules check only cells whose ages and household tables agree, so that the sums of two versions come from different cells
+          cells checked   65 and over    under 65
+   v8         3,033,862       844,781     833,784
+   v12        3,065,793       876,027     671,549

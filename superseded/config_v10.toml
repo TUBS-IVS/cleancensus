@@ -10,6 +10,8 @@
 # (household_size / Lebensform / Geburtsland are already _adj via the topics8 stage.)
 
 [data]
+inputs_dir = "../data/inputs"
+outputs_dir = "../data/outputs"
 # denoised files are marked by the ending "_dn"
 version_tag = "v10_midctrl_dn"
 ab90_reference = "v8.2_midctrl_dn"
