@@ -12,7 +12,7 @@ from cleancensus.pipeline import plan
 from cleancensus.residual_grid import corrections, independent_specs
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAINS = [("config_v9.toml", "config_v81.toml"), ("config_denoise.toml", "config_v82.toml")]
+CHAINS = [("config_v9.toml", "config_v81.toml"), ("config_v10.toml", "config_v82.toml")]
 
 
 @pytest.mark.parametrize("profile,previous", CHAINS)

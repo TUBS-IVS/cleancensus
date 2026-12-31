@@ -133,3 +133,23 @@ def test_published_rejects_duplicates_and_invalid_entries_in_any_table(tmp_path)
     write_table(tmp_path, FAMILY, "A;3;unknown;–;–;–;–")
     with pytest.raises(ValueError):
         ab90_inputs.load_published(frame, tmp_path)
+
+
+AGE_HEADER = ("GITTER_ID_100M;x_mp_100m;y_mp_100m;Insgesamt_Bevoelkerung;Unter3;a3bis5;a6bis9;a10bis15;a16bis18;"
+              "a19bis24;a25bis39;a40bis59;a60bis66;a67bis74;a75undaelter")
+
+
+def write_ages(destatis, *rows):
+    with ZipFile(destatis / ab90_inputs._AGE_ARCHIVE, "w") as archive:
+        lines = [AGE_HEADER, *(row.replace(";", ";0;0;", 1) for row in rows)]
+        archive.writestr(ab90_inputs._AGE_CSV, "\r\n".join(lines).encode("utf-8-sig"))
+
+
+def test_fine_ages_follow_the_cells_and_must_name_the_same_residents(tmp_path):
+    write_ages(tmp_path, "A;8;–;3;–;–;–;–;–;4;–;–;–", "B;5;–;–;–;–;–;–;5;–;–;–;–")
+    frame = cells(("B", 5, 3), ("no residents", np.nan, np.nan), ("A", 8, 3))
+    expected = np.full((3, 11), np.nan)
+    expected[0, 6], expected[2, [1, 7]] = 5, (3, 4)
+    np.testing.assert_array_equal(ab90_inputs.load_fine_ages(frame, tmp_path), expected, strict=True)
+    with pytest.raises(ValueError, match="Residents differ in 1 cells .* first in A"):
+        ab90_inputs.load_fine_ages(cells(("B", 5, 3), ("A", 7, 3)), tmp_path)

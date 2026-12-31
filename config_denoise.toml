@@ -1,6 +1,7 @@
-# National residual correction of the complete v8.2 output.
-# Keep v8.2, its manifest and its reports in data/outputs. Only independent
-# 100 m categories outside the reporting tolerance can change.
+# CleanCensus 2022 (v12), the production version, made in one step from the complete v8 output: the ages of the cells
+# with the census table of eleven age groups, the household reconciliation at three quarters of its strength, and the
+# residual correction. Keep v8, its manifest and its reports in data/outputs. Needs the archive of the eleven groups with
+# its 100 m table.
 #
 # Harmonization scope = the MiD-controllable topics plus the building table:
 #   Whg_Gebaeudetyp   -> building_type control (MiD haustyp)
@@ -11,8 +12,8 @@
 
 [data]
 # denoised files are marked by the ending "_dn"
-version_tag = "v10_midctrl_dn"
-ab90_reference = "v8.2_midctrl_dn"
+version_tag = "v12_midctrl_dn"
+ab90_reference = "v8_midctrl_dn"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]

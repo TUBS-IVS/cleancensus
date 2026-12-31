@@ -12,8 +12,9 @@ V81 = "v8.1_midctrl_dn"
 V9 = "v9_ab90_midctrl_dn"
 V82 = "v8.2_midctrl_dn"
 V10 = "v10_midctrl_dn"
-# Each derived version and the finished version it starts from. V81 and V9 are superseded.
-REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82}
+V12 = "v12_midctrl_dn"  # CleanCensus 2022, the production version
+# Each derived version and the finished version it starts from. All but V12 are superseded.
+REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82, V12: V8}
 
 
 def balances_residuals(version_tag: str) -> bool:

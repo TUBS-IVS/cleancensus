@@ -8,7 +8,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from cleancensus import ab90_release as release, households as h, names
-from cleancensus.ab90_grid import ARS, OUTSIDE, RAW_POP, _block, check, private_residents, reconcile, solve_grid
+from cleancensus.ab90_grid import (
+    ARS, OUTSIDE, RAW_POP, Rule, V12_RULE, _block, _noise_anchors, check, private_residents, reconcile, solve_grid,
+)
 from cleancensus.config import load_config
 from cleancensus.pipeline import plan
 from cleancensus.plausibility import HH_RAW
@@ -263,7 +265,8 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
 CHAINS = [("config_v81.toml", "v8.1_midctrl_dn", "v8_midctrl_dn", "ab90"),
           ("config_v82.toml", "v8.2_midctrl_dn", "v8_midctrl_dn", "ab90"),
           ("config_v9.toml", "v9_ab90_midctrl_dn", "v8.1_midctrl_dn", "residuals"),
-          ("config_denoise.toml", "v10_midctrl_dn", "v8.2_midctrl_dn", "residuals")]
+          ("config_v10.toml", "v10_midctrl_dn", "v8.2_midctrl_dn", "residuals"),
+          ("config_denoise.toml", "v12_midctrl_dn", "v8_midctrl_dn", "ab90")]
 
 
 @pytest.mark.parametrize("profile,tag,reference,step", CHAINS)
@@ -320,12 +323,133 @@ def test_build_hands_the_rule_of_the_version_to_both_steps(profile, rule, tmp_pa
         seen.append(private)
         raise Written
 
+    def solve_grid(*_, protect, rule, **__):
+        assert rule == Rule()                  # the superseded versions keep their rule
+        seen.append(protect)
+
     seen = []
     cfg = replace(load_config(ROOT / profile), outputs_dir=tmp_path)
     monkeypatch.setattr(release, "_reference", lambda cfg: cfg)
     monkeypatch.setattr(release, "_national_controls", lambda base: None)
-    monkeypatch.setattr(release, "solve_grid", lambda *_, protect, **__: seen.append(protect))
+    monkeypatch.setattr(release, "solve_grid", solve_grid)
     monkeypatch.setattr(release, "write_grid", write_grid)
     with pytest.raises(Written):
         release.build(cfg)
     assert seen == [rule, rule]
+
+
+# --- the rule of v12
+
+def test_the_strength_goes_part_of_the_way_and_shares_the_stored_solution(tmp_path):
+    frame, x, population, _ = three_cells()
+    fixed = np.column_stack([population, np.ones(3), population, np.zeros(3)])
+    results = [reconcile(frame, fixed, np.full((3, 6), np.nan), workers=1, cache=tmp_path, rule=Rule(strength=s))
+               for s in (1., .75, .75)]
+    assert len(list(tmp_path.glob("*.npy"))) == 1
+    np.testing.assert_allclose(results[0][0, 5], .1, atol=1e-8)
+    np.testing.assert_allclose(results[1], x + .75 * (results[0] - x), atol=1e-12)
+    np.testing.assert_array_equal(results[1], results[2])     # the stored block holds the full solution, not the mix
+    reconcile(frame, fixed, np.full((3, 6), np.nan), workers=1, cache=tmp_path, rule=Rule(gap_tolerance=1.41))
+    assert len(list(tmp_path.glob("*.npy"))) == 2
+    for wrong in (dict(strength=0.), dict(strength=1.1), dict(gap_tolerance=-1.), dict(gap_tolerance=np.inf)):
+        with pytest.raises(ValueError, match="rule"):
+            Rule(**wrong)
+
+
+def test_a_mix_may_add_rounding_residues_but_no_conflict(monkeypatch):
+    from cleancensus import ab90_grid
+    frame, x, population, _ = three_cells()
+    fixed = np.column_stack([population, np.ones(3), population, np.zeros(3)])
+    gaps = ab90_grid._gaps
+    for extra, passes in ((5e-5, True), (5e-4, False)):
+        def mixed(values, limits, extra=extra):
+            return gaps(values, limits) + extra * (0 < values[0, 5] < 1 and abs(values[0, 5] - .1) > .01)
+        monkeypatch.setattr(ab90_grid, "_gaps", mixed)
+        values = np.column_stack([x, fixed, np.full((3, 6), np.nan)])
+        run = lambda: _block(values, np.array([0]), ["square"], None, Rule(strength=.75))
+        if passes:
+            run()
+        else:
+            with pytest.raises(ValueError, match="conflict"):
+                run()
+
+
+def test_every_published_size_is_an_anchor_and_a_blank_class_of_a_published_row_is_zero(tmp_path):
+    from tests.test_ab90_inputs import write_archive
+    write_archive(tmp_path, "A;9;4;–;3;–;–;–", "B;–;–;–;–;–;–;–", "C;3;3;–;–;–;–;–")
+    frame = pd.DataFrame({h._CELL: ["C", "A", "B", "no row"], RAW_POP: [3., 4., 5., 3.], HH_RAW: [3., 9., np.nan, np.nan]})
+    expected = np.array([[3, 0, 0, 0, 0, 0], [4, 0, 3, 0, 0, 0], [np.nan] * 6, [np.nan] * 6])
+    np.testing.assert_array_equal(_noise_anchors(frame, tmp_path), expected)
+    frame[HH_RAW] = [3., 8., np.nan, np.nan]
+    with pytest.raises(ValueError, match="Household totals differ"):
+        _noise_anchors(frame, tmp_path)
+
+
+def finished_file(path):
+    """A small v8 output: two squares of three cells in mixed order, with every column that v12 reads or replaces."""
+    from cleancensus.enrich import AGE_BINS
+    rng = np.random.default_rng(4)
+    x = np.zeros((6, 21))
+    x[[0, 3], 5] = 3.                                   # three households of six in cells with ten residents
+    x[[1, 2, 4, 5], 1] = 3.
+    x[:, [7, 14, 20]] = 3.
+    residents = np.array([10., 20., 9., 10., 20., 9.])
+    ages = np.zeros((6, 101))
+    ages[:, 5:60] = rng.random((6, 55)) + .2
+    ages *= (residents / ages.sum(axis=1))[:, None]
+    men = rng.uniform(.3, .7, 101)
+    columns = {h._CELL: list("ABCDEF"), h._GROUP: ["1", "1", "1", "2", "2", "2"], ARS: "031010000000", h._POP: residents,
+               RAW_POP: residents, h.HH_ADJ_100: 3., HH_RAW: 3., OUTSIDE: [0., 0., np.nan, 0., 4., 0.], "is_orphan": False,
+               "other": np.arange(6.)}
+    columns |= dict(zip(h._CATEGORIES, x.T)) | dict(zip(h._AGES, ages.T))
+    for sex, share in (("M", men), ("F", 1 - men)):
+        part = ages * share
+        columns |= {f"{sex}_{a}": part[:, i] for i, a in enumerate(h._AGES)} | {f"{sex}_TOTAL": part.sum(axis=1)}
+        columns |= {f"{sex}_AGE_{label}_agg": part[:, low:high + 1].sum(axis=1) for label, low, high in AGE_BINS}
+    frame = pd.DataFrame(columns).iloc[[4, 0, 2, 5, 1, 3]].reset_index(drop=True)
+    frame.to_parquet(path, index=False)
+    return frame
+
+
+def test_v12_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeypatch):
+    from cleancensus import residual_grid
+    from cleancensus.config import V12
+    from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_ages, write_archive, write_table
+    frame = finished_file(tmp_path / "v8.parquet")
+    write_archive(tmp_path, *(f"{c};3;–;–;–;–;–;3" for c in "AD"), *(f"{c};3;–;3;–;–;–;–" for c in "BCEF"))
+    write_table(tmp_path, LIVING, *(f"{c};3;–;3;–;–;–;–;–" for c in "ABCDEF"))
+    write_table(tmp_path, FAMILY)
+    write_table(tmp_path, SENIOR)
+    write_ages(tmp_path, *(f"{c};{n};–;–;–;–;–;–;{n};–;–;–;–" for c, n in zip("ABCDEF", (10, 20, 9, 10, 20, 9))))
+    monkeypatch.setattr(residual_grid, "residual_edits", lambda base: [(["other"], np.array([1, 4]), np.array([[70.], [80.]]))])
+    cfg = replace(load_config(ROOT / "config_denoise.toml"), destatis_dir=tmp_path)
+    assert cfg.version_tag == V12 and cfg.destatis_raw_dir == tmp_path
+
+    class Base:
+        out_100, version_tag = tmp_path / "v8.parquet", "v8_midctrl_dn"
+
+    monkeypatch.setattr(release.parallel, "default_workers", lambda: 1)
+    release._write_v12(cfg, Base, tmp_path / "v12.parquet", None)
+    new = pd.read_parquet(tmp_path / "v12.parquet")
+    assert list(new) == list(frame) and new[h._CELL].equals(frame[h._CELL])
+    assert new["other"].tolist() == [4., 70., 2., 5., 80., 3.]
+    # Ages: more persons from 25 to 39 in every cell is impossible, the squares keep their persons per age.
+    old_ages, ages = (f[h._AGES].to_numpy() for f in (frame, new))
+    assert np.abs(ages - old_ages).max() > .01
+    for square in "12":
+        rows = frame[h._GROUP] == square
+        np.testing.assert_allclose(ages[rows].sum(axis=0), old_ages[rows].sum(axis=0), atol=1e-6)
+    np.testing.assert_allclose(ages.sum(axis=1), frame[h._POP], atol=1e-6)
+    np.testing.assert_allclose(new[[f"M_{a}" for a in h._AGES]].to_numpy() + new[[f"F_{a}" for a in h._AGES]].to_numpy(), ages)
+    # Households: totals per cell and square stay, three quarters of 90 % of the shortfall above the tolerance goes.
+    x, y = (f[h._CATEGORIES].to_numpy() for f in (frame, new))
+    np.testing.assert_allclose(y[:, :6].sum(axis=1), 3)
+    short = lambda v: np.maximum(0, v[:, :6] @ np.arange(1, 7) - private_residents(frame[h._POP].to_numpy(), frame[OUTSIDE].to_numpy()))
+    a, d = (frame.index[frame[h._CELL] == c][0] for c in "AD")
+    np.testing.assert_allclose(short(x)[[a, d]], 8)
+    assert (short(y)[[a, d]] < 8 - .75 * .5 * (8 - 1.41)).all() and (short(y) <= short(x) + 1e-6).all()
+    changed = {*h._CATEGORIES, *h._AGES, "other"} | {c for c in frame if c[:2] in ("M_", "F_")}
+    pd.testing.assert_frame_equal(new.drop(columns=changed), frame.drop(columns=changed))
+    fit = read_fit(tmp_path / "v12.parquet")
+    assert (fit["ab90_reference"], fit["household_rule"], fit["household_strength"]) == ("v8_midctrl_dn", "noise_anchors", V12_RULE.strength)
+    assert (fit["cell_ages"], fit["residual_reference"]) == ("fine_age_groups", "v8_midctrl_dn")
