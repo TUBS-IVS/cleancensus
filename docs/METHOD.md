@@ -1290,7 +1290,9 @@ into single ages is not. If every group is treated alone, the ages get worse.
 
 Inside an interval, the single ages keep their proportions. No interval falls below 2 % of its former value. Afterwards the cells of
 a square are scaled until every age has the persons of the square again and every cell its residents. Men and women change like the
-age itself. Cells without published residents and cells without a square stay as they are.
+age itself, and all age groups of the file follow. Cells without published residents and cells without a square stay as they are and
+do not enter the totals of their square. Only the squares keep their persons per age. Where a square lies in two municipalities, a
+few persons of an age can move from one to the other.
 
 The published mean age is no input of any step, so that it can judge the result. The sources of the constants, the gain by cell size
 and state and the tables that brought no gain are documented in the [design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md).

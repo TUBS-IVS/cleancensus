@@ -409,7 +409,8 @@ The check of a household release has eight conditions. In conditions 1 to 5 and 
    reference. A smaller gap can come from the census noise alone
 7. Distance to the published rows of household sizes, with 0 for a dash, at most 3.5 % above the reference. This is half of the
    increase that v10 had over v8
-8. Error of the mean age against the published one, in cells without residents outside private households
+8. Error of the mean age against the published one, in cells with published households and without residents outside private
+   households. The common shift of all cells is removed first, separately for each file
 
 Conditions 1 and 2 hold by construction for a candidate that applies the
 [lower bounds](METHOD.md#household-reconciliation) to this reference. The limits of 45 % and 3.5 % are chosen values.

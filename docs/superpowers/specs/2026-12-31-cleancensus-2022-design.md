@@ -98,6 +98,10 @@ Fehler gegen das veröffentlichte Durchschnittsalter je Zelle, v8 gegen den neue
 Besser in allen 16 Ländern (−8,9 bis −11,5 %). Je Quadrat bleiben die Personen je Altersjahr gleich, je Zelle die Einwohner. Männer
 und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 
+**Altersgrenzen der Haushalte:** Gegen die neuen Altersjahre gemessen fehlen den reinen Seniorenhaushalten in der Region 12.716
+Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten ohne Senioren 10.161 Personen unter 65 (v8: 12.631, −19,6 %). Zusammen sind es
+7,7 % weniger. Keine Bedingung der Abnahme misst das.
+
 **Geprüft und nicht übernommen:**
 
 | Quelle | Ergebnis |
@@ -108,7 +112,8 @@ und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 ## Ein Schritt statt zwei
 
 v12 entsteht direkt aus v8: Altersjahre, Haushaltsabgleich mit diesen Altersjahren, Rundungskorrektur der übrigen Tabellen. Geschrieben
-wird einmal. Die Zwischenfassung v8.2 entfällt. Die überholten Fassungen bleiben berechenbar (`config_v81.toml` bis `config_v10.toml`).
+wird einmal. Eine Spalte, die aus den Altersjahren folgt und nicht neu berechnet wird, bricht den Lauf ab. Die erste Fassung hatte neun
+Zehnjahresgruppen ohne Geschlecht vergessen, gefunden von der Codeprüfung. Die Zwischenfassung v8.2 entfällt. Die überholten Fassungen bleiben berechenbar (`config_v81.toml` bis `config_v10.toml`).
 
 ## Abnahme
 

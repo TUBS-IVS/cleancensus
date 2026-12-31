@@ -105,8 +105,9 @@ def _squares(ages, residents, groups, starts, noise_variance):
 def refine_grid(source, destatis_dir, workers: int) -> np.ndarray:
     """New single ages for a finished 100 m file, (cells, 101) in the order of the file.
 
-    Every 1 km square keeps its persons per age and every cell its residents. Cells without a square in the 1 km
-    table (``is_orphan``) were not fitted to one and stay as they are.
+    Every 1 km square keeps its persons per age and every cell its residents. Two kinds of cells stay as they are and
+    do not enter the totals of their square: those without published residents, which have no measurement, and those
+    without a square in the 1 km table (``is_orphan``), which were not fitted to one.
     """
     grid, population = pq.ParquetFile(source), residents_column("100m")
     cells = grid.read(columns=[h._CELL, h._GROUP, population, "is_orphan"]).to_pandas()
@@ -120,7 +121,7 @@ def refine_grid(source, destatis_dir, workers: int) -> np.ndarray:
     groups = load_fine_ages(cells, destatis_dir)
     residents = cells[population].to_numpy(dtype=float)
 
-    fitted = np.flatnonzero(~cells["is_orphan"].to_numpy(dtype=bool))
+    fitted = np.flatnonzero(~cells["is_orphan"].to_numpy(dtype=bool) & (np.nan_to_num(residents) > 0))
     order = fitted[np.argsort(cells[h._GROUP].to_numpy(dtype=str)[fitted], kind="stable")]
     squares = cells[h._GROUP].to_numpy(dtype=str)[order]
     edges = np.r_[np.flatnonzero(np.r_[True, squares[1:] != squares[:-1]]), len(order)]
@@ -145,19 +146,27 @@ def refine_grid(source, destatis_dir, workers: int) -> np.ndarray:
 def age_columns(batch, new: np.ndarray) -> dict[str, np.ndarray]:
     """All columns of a finished file that follow from the single ages, for the rows of ``batch``.
 
-    The share of men at an age belongs to the municipality, so men and women change like the age itself.
+    The share of men at an age belongs to the municipality, so men and women change like the age itself. Their sum is
+    the new age exactly, while the former columns met the former age only up to the rounding of the shares.
     """
     def read(names):
         return np.column_stack([batch.column(name).to_numpy() for name in names])
 
-    old = read(h._AGES)
-    factor = np.divide(new, old, out=np.zeros_like(new), where=old > 0)
+    names = {sex: [f"{sex}_{age}" for age in h._AGES] for sex in "MF"}
+    former = {sex: read(names[sex]) for sex in "MF"}
+    both = former["M"] + former["F"]
+    if ((both <= 0) & (new > 0)).any():
+        raise ValueError("Ages without men and women")
+    factor = np.divide(new, both, out=np.zeros_like(new), where=both > 0)
     out = dict(zip(h._AGES, new.T))
+    out |= {f"AGE_{label}_agg": new[:, low:high + 1].sum(axis=1) for label, low, high in AGE_BINS}
     for sex in "MF":
-        names = [f"{sex}_{age}" for age in h._AGES]
-        persons = read(names) * factor
-        out |= dict(zip(names, persons.T))
+        persons = former[sex] * factor
+        out |= dict(zip(names[sex], persons.T))
         out[f"{sex}_TOTAL"] = persons.sum(axis=1)
         for label, low, high in AGE_BINS:
             out[f"{sex}_AGE_{label}_agg"] = persons[:, low:high + 1].sum(axis=1)
+    forgotten = [name for name in batch.schema.names if "AGE_" in name and name not in out]
+    if forgotten:
+        raise ValueError(f"Columns that follow from the ages would keep their former values: {forgotten}")
     return out

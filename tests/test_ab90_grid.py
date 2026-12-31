@@ -402,6 +402,7 @@ def finished_file(path):
                RAW_POP: residents, h.HH_ADJ_100: 3., HH_RAW: 3., OUTSIDE: [0., 0., np.nan, 0., 4., 0.], "is_orphan": False,
                "other": np.arange(6.)}
     columns |= dict(zip(h._CATEGORIES, x.T)) | dict(zip(h._AGES, ages.T))
+    columns |= {f"AGE_{label}_agg": ages[:, low:high + 1].sum(axis=1) for label, low, high in AGE_BINS}
     for sex, share in (("M", men), ("F", 1 - men)):
         part = ages * share
         columns |= {f"{sex}_{a}": part[:, i] for i, a in enumerate(h._AGES)} | {f"{sex}_TOTAL": part.sum(axis=1)}
@@ -413,6 +414,7 @@ def finished_file(path):
 
 def test_v12_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeypatch):
     from cleancensus import residual_grid
+    from cleancensus.enrich import AGE_BINS
     from cleancensus.config import V12
     from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_ages, write_archive, write_table
     frame = finished_file(tmp_path / "v8.parquet")
@@ -448,7 +450,11 @@ def test_v12_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeyp
     a, d = (frame.index[frame[h._CELL] == c][0] for c in "AD")
     np.testing.assert_allclose(short(x)[[a, d]], 8)
     assert (short(y)[[a, d]] < 8 - .75 * .5 * (8 - 1.41)).all() and (short(y) <= short(x) + 1e-6).all()
-    changed = {*h._CATEGORIES, *h._AGES, "other"} | {c for c in frame if c[:2] in ("M_", "F_")}
+    for sex in ("", "M_", "F_"):
+        single = new[[f"{sex}{a}" for a in h._AGES]].to_numpy()
+        for label, low, high in AGE_BINS:
+            np.testing.assert_allclose(new[f"{sex}AGE_{label}_agg"], single[:, low:high + 1].sum(axis=1), atol=1e-9)
+    changed = {*h._CATEGORIES, "other"} | {c for c in frame if c.startswith(("AGE_", "M_", "F_"))}
     pd.testing.assert_frame_equal(new.drop(columns=changed), frame.drop(columns=changed))
     fit = read_fit(tmp_path / "v12.parquet")
     assert (fit["ab90_reference"], fit["household_rule"], fit["household_strength"]) == ("v8_midctrl_dn", "noise_anchors", V12_RULE.strength)

@@ -68,15 +68,15 @@ def test_known_truth_comes_closer_and_a_shuffled_table_does_not_help():
 
 
 def grid(tmp_path, order=None):
-    """Two squares of three and two cells and a cell without a square, in the given file order."""
+    """Two squares of three and two cells, a cell without a square (F) and one without published residents (G)."""
     rng = np.random.default_rng(1)
-    residents = np.array([8., 20., 5., 30., 12., 7.])
-    ages = rng.random((6, 101)) + .1
-    ages *= (np.array([8.2, 19.5, 5.1, 30.4, 11.6, 7.]) / ages.sum(axis=1))[:, None]
-    frame = pd.DataFrame({h._CELL: list("ABCDEF"), h._GROUP: ["1", "1", "1", "2", "2", "none"], RESIDENTS: residents,
-                          "is_orphan": [False] * 5 + [True]})
+    residents = np.array([8., 20., 5., 30., 12., 7., np.nan])
+    ages = rng.random((7, 101)) + .1
+    ages *= (np.array([8.2, 19.5, 5.1, 30.4, 11.6, 7., 2.]) / ages.sum(axis=1))[:, None]
+    frame = pd.DataFrame({h._CELL: list("ABCDEFG"), h._GROUP: ["1", "1", "1", "2", "2", "none", "1"], RESIDENTS: residents,
+                          "is_orphan": [False] * 5 + [True, False]})
     frame = frame.join(pd.DataFrame(ages, columns=h._AGES))
-    frame.iloc[order if order is not None else range(6)].to_parquet(tmp_path / "grid.parquet", index=False)
+    frame.iloc[order if order is not None else range(7)].to_parquet(tmp_path / "grid.parquet", index=False)
     write_ages(tmp_path, "A;8;–;–;–;–;–;–;–;6;–;–;–", "B;20;–;–;–;–;–;–;12;3;–;–;–", "C;5;–;–;–;–;–;–;–;–;–;–;4",
                "D;30;3;–;–;–;–;–;9;11;–;–;4", "E;12;–;–;–;–;–;–;–;–;–;3;7", "F;7;–;–;–;–;–;–;7;–;–;–;–")
     return ages
@@ -88,9 +88,9 @@ def test_squares_keep_their_ages_and_cells_their_residents_in_any_file_order(tmp
     np.testing.assert_allclose(new.sum(axis=1), ages.sum(axis=1), atol=1e-7)
     for square in (slice(0, 3), slice(3, 5)):
         np.testing.assert_allclose(new[square].sum(axis=0), ages[square].sum(axis=0), atol=1e-6)
-    np.testing.assert_array_equal(new[5], ages[5])
+    np.testing.assert_array_equal(new[5:], ages[5:])
     assert by_group(new)[4, 10] > by_group(ages)[4, 10] + .5
-    order = [5, 3, 0, 4, 2, 1]
+    order = [5, 3, 6, 0, 4, 2, 1]
     grid(tmp_path, order)
     np.testing.assert_allclose(refine_grid(tmp_path / "grid.parquet", tmp_path, 1), new[order], atol=1e-7)
 
@@ -100,17 +100,28 @@ def test_men_women_and_groups_follow_the_ages():
     rng = np.random.default_rng(3)
     old, men = rng.random((4, 101)), rng.random(101)
     old[0, 30] = 0.
-    frame = dict(zip(h._AGES, old.T)) | {f"M_{a}": old[:, i] * men[i] for i, a in enumerate(h._AGES)}
-    frame |= {f"F_{a}": old[:, i] * (1 - men[i]) for i, a in enumerate(h._AGES)}
+    men[40] = 1.                                        # no women of this age in the municipality
+    noise = 1 + 1e-6 * rng.uniform(-1, 1, (2, 4, 101))  # the shares of the file are rounded to single precision
+    frame = dict(zip(h._AGES, old.T)) | {f"M_{a}": (old * men * noise[0])[:, i] for i, a in enumerate(h._AGES)}
+    frame |= {f"F_{a}": (old * (1 - men) * noise[1])[:, i] for i, a in enumerate(h._AGES)}
     batch, new = pa.RecordBatch.from_pydict(frame), old * rng.uniform(.5, 2, old.shape)
     out = fine_ages.age_columns(batch, new)
-    assert set(out) == {*frame, "M_TOTAL", "F_TOTAL", *(f"{s}_AGE_{label}_agg" for s in "MF" for label, _, _ in AGE_BINS)}
+    groups = {f"{s}AGE_{label}_agg" for s in ("", "M_", "F_") for label, _, _ in AGE_BINS}
+    assert set(out) == {*frame, "M_TOTAL", "F_TOTAL", *groups}
     m, f = (np.column_stack([out[f"{s}_{a}"] for a in h._AGES]) for s in "MF")
-    np.testing.assert_allclose(m, new * men, atol=1e-12)
-    np.testing.assert_allclose(m + f, new, atol=1e-12)
+    np.testing.assert_allclose(m, new * men, rtol=3e-6)
+    np.testing.assert_allclose(m + f, new, rtol=1e-14)
+    assert (f[:, 40] == 0).all() and m.min() >= 0
     np.testing.assert_allclose(out["M_TOTAL"] + out["F_TOTAL"], new.sum(axis=1))
     np.testing.assert_allclose(out["F_AGE_80_plus_agg"], f[:, 80:].sum(axis=1))
     np.testing.assert_allclose(sum(out[f"M_AGE_{label}_agg"] for label, _, _ in AGE_BINS), m.sum(axis=1))
+    for label, low, high in AGE_BINS:
+        np.testing.assert_allclose(out[f"AGE_{label}_agg"], new[:, low:high + 1].sum(axis=1))
+    with pytest.raises(ValueError, match="former values: .'AGE_65_plus'"):
+        fine_ages.age_columns(pa.RecordBatch.from_pydict(frame | {"AGE_65_plus": np.zeros(4)}), new)
+    frame["M_AGE_30"], frame["F_AGE_30"] = np.zeros(4), np.zeros(4)
+    with pytest.raises(ValueError, match="without men and women"):
+        fine_ages.age_columns(pa.RecordBatch.from_pydict(frame), new)
 
 
 def test_shapes_that_do_not_fit_are_refused():

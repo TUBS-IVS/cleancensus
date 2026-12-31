@@ -107,6 +107,8 @@ def write_grid(source, target, values, *, private=False, ages=None, edits=(), fi
             if ages is not None:
                 for name, column in fine_ages.age_columns(batch, ages[offset:offset + len(batch)]).items():
                     i = schema.get_field_index(name)
+                    if i < 0:
+                        raise ValueError(f"{source} has no column {name}")
                     arrays[i] = pa.array(column, type=schema.field(i).type)
             apply_edits(arrays, schema, edits, offset)
             writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
