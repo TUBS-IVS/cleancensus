@@ -22,7 +22,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from cleancensus import households as h
-from cleancensus.ab90_grid import OUTSIDE, RAW_POP, V12_RULE, private_residents
+from cleancensus.ab90_grid import OUTSIDE, RAW_POP, RULE_2022, private_residents
 from cleancensus.ab90_inputs import load_published, load_sizes
 from cleancensus.plausibility import HH_RAW
 from cleancensus.yardstick import mean_age_error
@@ -31,7 +31,7 @@ AVG_SIZE = "DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter"
 AVG_AGE = "Durchschnittsalter_Durchschnittsalter_100m-Gitter"
 COLUMNS = [h._CELL, RAW_POP, HH_RAW, h._POP, h.HH_ADJ_100, OUTSIDE, AVG_SIZE, AVG_AGE, *h._CATEGORIES]
 MIN_HOUSEHOLDS = 15          # below this the published mean household size says too little about a cell
-NOISE_PERSONS = V12_RULE.gap_tolerance  # a smaller shortfall of a cell can come from the census noise alone
+NOISE_PERSONS = RULE_2022.gap_tolerance  # a smaller shortfall of a cell can come from the census noise alone
 MAX_SHORTFALL_RATIO = 0.45   # missing persons beyond the noise, as a share of the reference's
 MAX_DISTANCE_RATIO = 1.035   # distance to the published size rows: half of the increase that v10 had over v8
 

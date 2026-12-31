@@ -9,7 +9,7 @@ import pytest
 
 from cleancensus import ab90_release as release, households as h, names
 from cleancensus.ab90_grid import (
-    ARS, OUTSIDE, RAW_POP, Rule, V12_RULE, _block, _noise_anchors, check, private_residents, reconcile, solve_grid,
+    ARS, OUTSIDE, RAW_POP, RULE_2022, Rule, _block, _noise_anchors, check, private_residents, reconcile, solve_grid,
 )
 from cleancensus.config import load_config
 from cleancensus.pipeline import plan
@@ -20,12 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def candidate():
-    return load_config(ROOT / "config_v81.toml")
+    return load_config(ROOT / "superseded/config_v81.toml")
 
 
 def test_reference_and_limits(tmp_path):
     cfg = candidate()
-    original = load_config(ROOT / "config_v8.toml")
+    original = load_config(ROOT / "config_base_grids.toml")
     assert cfg.ab90_reference == original.version_tag == "v8_midctrl_dn"
     assert cfg.version_tag == "v8.1_midctrl_dn"
     assert replace(cfg, version_tag=original.version_tag, ab90_reference=None) == original
@@ -262,11 +262,11 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     assert seen[1][1] is None
 
 
-CHAINS = [("config_v81.toml", "v8.1_midctrl_dn", "v8_midctrl_dn", "ab90"),
-          ("config_v82.toml", "v8.2_midctrl_dn", "v8_midctrl_dn", "ab90"),
-          ("config_v9.toml", "v9_ab90_midctrl_dn", "v8.1_midctrl_dn", "residuals"),
-          ("config_v10.toml", "v10_midctrl_dn", "v8.2_midctrl_dn", "residuals"),
-          ("config_denoise.toml", "v12_midctrl_dn", "v8_midctrl_dn", "ab90")]
+CHAINS = [("superseded/config_v81.toml", "v8.1_midctrl_dn", "v8_midctrl_dn", "ab90"),
+          ("superseded/config_v82.toml", "v8.2_midctrl_dn", "v8_midctrl_dn", "ab90"),
+          ("superseded/config_v9.toml", "v9_ab90_midctrl_dn", "v8.1_midctrl_dn", "residuals"),
+          ("superseded/config_v10.toml", "v10_midctrl_dn", "v8.2_midctrl_dn", "residuals"),
+          ("config_cleancensus_2022.toml", "cleancensus_2022", "v8_midctrl_dn", "ab90")]
 
 
 @pytest.mark.parametrize("profile,tag,reference,step", CHAINS)
@@ -314,7 +314,7 @@ def test_a_missing_outside_estimate_counts_as_nobody_in_the_file_check(tmp_path)
     np.testing.assert_array_equal(pd.read_parquet(dst)[h._CATEGORIES], y)
 
 
-@pytest.mark.parametrize("profile,rule", [("config_v81.toml", False), ("config_v82.toml", True)])
+@pytest.mark.parametrize("profile,rule", [("superseded/config_v81.toml", False), ("superseded/config_v82.toml", True)])
 def test_build_hands_the_rule_of_the_version_to_both_steps(profile, rule, tmp_path, monkeypatch):
     class Written(Exception):
         pass
@@ -338,11 +338,11 @@ def test_build_hands_the_rule_of_the_version_to_both_steps(profile, rule, tmp_pa
     assert seen == [rule, rule]
 
 
-def test_build_sends_v12_through_its_own_step(tmp_path, monkeypatch):
+def test_build_sends_the_release_through_its_own_step(tmp_path, monkeypatch):
     class Written(Exception):
         pass
 
-    def write_v12(cfg, base, target, cache):
+    def write_release(cfg, base, target, cache):
         seen.append((cfg.version_tag, base.version_tag, target.name, cache))
         raise Written
 
@@ -350,19 +350,19 @@ def test_build_sends_v12_through_its_own_step(tmp_path, monkeypatch):
         raise AssertionError("the step of a superseded version ran")
 
     seen = []
-    cfg = replace(load_config(ROOT / "config_denoise.toml"), outputs_dir=tmp_path)
+    cfg = replace(load_config(ROOT / "config_cleancensus_2022.toml"), outputs_dir=tmp_path)
     base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=None)
     monkeypatch.setattr(release, "_reference", lambda cfg: base)
     monkeypatch.setattr(release, "_national_controls", lambda base: None)
-    monkeypatch.setattr(release, "_write_v12", write_v12)
+    monkeypatch.setattr(release, "_write_2022", write_release)
     monkeypatch.setattr(release, "solve_grid", superseded)
     monkeypatch.setattr(release, "write_grid", superseded)
     with pytest.raises(Written):
         release.build(cfg)
-    assert seen == [("v12_midctrl_dn", "v8_midctrl_dn", cfg.out_100.name, cfg.work_dir / "ab90")]
+    assert seen == [("cleancensus_2022", "v8_midctrl_dn", cfg.out_100.name, cfg.work_dir / "ab90")]
 
 
-# --- the rule of v12
+# --- the rule of CleanCensus 2022
 
 def test_the_strength_goes_part_of_the_way_and_shares_the_stored_solution(tmp_path):
     frame, x, population, _ = three_cells()
@@ -410,7 +410,7 @@ def test_every_published_size_is_an_anchor_and_a_blank_class_of_a_published_row_
 
 
 def finished_file(path):
-    """A small v8 output: two squares of three cells in mixed order, with every column that v12 reads or replaces."""
+    """A small v8 output: two squares of three cells in mixed order, with every column that the release step reads or replaces."""
     from cleancensus.enrich import AGE_BINS
     rng = np.random.default_rng(4)
     x = np.zeros((6, 21))
@@ -436,10 +436,10 @@ def finished_file(path):
     return frame
 
 
-def test_v12_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeypatch):
+def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeypatch):
     from cleancensus import residual_grid
     from cleancensus.enrich import AGE_BINS
-    from cleancensus.config import V12
+    from cleancensus.config import CLEANCENSUS_2022
     from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_ages, write_archive, write_table
     frame = finished_file(tmp_path / "v8.parquet")
     write_archive(tmp_path, *(f"{c};3;–;–;–;–;–;3" for c in "AD"), *(f"{c};3;–;3;–;–;–;–" for c in "BCEF"))
@@ -448,15 +448,15 @@ def test_v12_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeyp
     write_table(tmp_path, SENIOR)
     write_ages(tmp_path, *(f"{c};{n};–;–;–;–;–;–;{n};–;–;–;–" for c, n in zip("ABCDEF", (10, 20, 9, 10, 20, 9))))
     monkeypatch.setattr(residual_grid, "residual_edits", lambda base: [(["other"], np.array([1, 4]), np.array([[70.], [80.]]))])
-    cfg = replace(load_config(ROOT / "config_denoise.toml"), destatis_dir=tmp_path)
-    assert cfg.version_tag == V12 and cfg.destatis_raw_dir == tmp_path
+    cfg = replace(load_config(ROOT / "config_cleancensus_2022.toml"), destatis_dir=tmp_path)
+    assert cfg.version_tag == CLEANCENSUS_2022 and cfg.destatis_raw_dir == tmp_path
 
     class Base:
         out_100, version_tag = tmp_path / "v8.parquet", "v8_midctrl_dn"
 
     monkeypatch.setattr(release.parallel, "default_workers", lambda: 1)
-    release._write_v12(cfg, Base, tmp_path / "v12.parquet", None)
-    new = pd.read_parquet(tmp_path / "v12.parquet")
+    release._write_2022(cfg, Base, tmp_path / "new.parquet", None)
+    new = pd.read_parquet(tmp_path / "new.parquet")
     assert list(new) == list(frame) and new[h._CELL].equals(frame[h._CELL])
     assert new["other"].tolist() == [4., 70., 2., 5., 80., 3.]
     # Ages: more persons from 25 to 39 in every cell is impossible, the squares keep their persons per age.
@@ -480,6 +480,6 @@ def test_v12_changes_ages_households_and_residuals_in_one_file(tmp_path, monkeyp
             np.testing.assert_allclose(new[f"{sex}AGE_{label}_agg"], single[:, low:high + 1].sum(axis=1), atol=1e-9)
     changed = {*h._CATEGORIES, "other"} | {c for c in frame if c.startswith(("AGE_", "M_", "F_"))}
     pd.testing.assert_frame_equal(new.drop(columns=changed), frame.drop(columns=changed))
-    fit = read_fit(tmp_path / "v12.parquet")
-    assert (fit["ab90_reference"], fit["household_rule"], fit["household_strength"]) == ("v8_midctrl_dn", "noise_anchors", V12_RULE.strength)
+    fit = read_fit(tmp_path / "new.parquet")
+    assert (fit["ab90_reference"], fit["household_rule"], fit["household_strength"]) == ("v8_midctrl_dn", "noise_anchors", RULE_2022.strength)
     assert (fit["cell_ages"], fit["residual_reference"]) == ("fine_age_groups", "v8_midctrl_dn")

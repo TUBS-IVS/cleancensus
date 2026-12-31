@@ -12,14 +12,14 @@ from cleancensus.pipeline import plan
 from cleancensus.residual_grid import corrections, independent_specs
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAINS = [("config_v9.toml", "config_v81.toml"), ("config_v10.toml", "config_v82.toml")]
+CHAINS = [("superseded/config_v9.toml", "superseded/config_v81.toml"), ("superseded/config_v10.toml", "superseded/config_v82.toml")]
 
 
 @pytest.mark.parametrize("profile,previous", CHAINS)
 def test_national_chain_and_reference_guard(profile, previous, tmp_path):
     cfg = load_config(ROOT / profile)
     prev = load_config(ROOT / previous)
-    assert load_config(ROOT / "config_v8.toml").work_dir != cfg.work_dir
+    assert load_config(ROOT / "config_base_grids.toml").work_dir != cfg.work_dir
     assert cfg.ab90_reference == prev.version_tag
     assert cfg.version_tag in ("v9_ab90_midctrl_dn", "v10_midctrl_dn")
     assert replace(cfg, version_tag=prev.version_tag, ab90_reference=prev.ab90_reference) == prev
@@ -55,10 +55,10 @@ def test_report_requires_the_targeted_rules_to_pass(profile, previous, tmp_path)
             ab90_release.check_reports(base, cfg)
 
 
-def test_v12_needs_solved_residuals_and_a_smaller_shortfall(tmp_path):
+def test_the_release_needs_solved_residuals_and_a_smaller_shortfall(tmp_path):
     """It does the work of both former steps in one, so its report has to meet the conditions of both."""
-    cfg = replace(load_config(ROOT / "config_denoise.toml"), outputs_dir=tmp_path)
-    base = replace(load_config(ROOT / "config_v8.toml"), outputs_dir=tmp_path)
+    cfg = replace(load_config(ROOT / "config_cleancensus_2022.toml"), outputs_dir=tmp_path)
+    base = replace(load_config(ROOT / "config_base_grids.toml"), outputs_dir=tmp_path)
     before = pd.DataFrame([
         ["1km", s.name, "child_category/" + col, True, "fail", 10, 1, 1, 1., np.nan]
         for s in independent_specs(cfg) for col in s.child_cat_cols
@@ -85,7 +85,7 @@ def test_v12_needs_solved_residuals_and_a_smaller_shortfall(tmp_path):
 
 
 def test_stored_values_keep_every_cell_and_exclude_orphans():
-    spec = independent_specs(load_config(ROOT / "config_denoise.toml"))[0]
+    spec = independent_specs(load_config(ROOT / "config_cleancensus_2022.toml"))[0]
     ids = np.array(["A", "B", "A", "orphan"])
     values = np.array([[2., 1.], [1., 1.], [4., 1.], [9., 7.]])
     target = pd.DataFrame([[4., 4.0000001], [1., 1.]], index=["A", "B"])

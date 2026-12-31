@@ -153,7 +153,7 @@ def test_final_counts_are_checked_against_the_floors(monkeypatch):
         solve_square("square", x, fixed, targets, floors)
 
 
-# --- noise_anchors and gap_tolerance (v12)
+# --- noise_anchors and gap_tolerance (CleanCensus 2022)
 
 NAN = np.nan
 

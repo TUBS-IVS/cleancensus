@@ -44,7 +44,7 @@ class Rule:
 V10_RULE = Rule()
 # 1.41 persons are the standard deviation of the census noise of one published number. For the strength see
 # "Household reconciliation" in docs/METHOD.md.
-V12_RULE = Rule(noise_anchors=True, gap_tolerance=1.41, strength=0.75)
+RULE_2022 = Rule(noise_anchors=True, gap_tolerance=1.41, strength=0.75)
 
 
 def private_residents(population: np.ndarray, outside: np.ndarray) -> np.ndarray:

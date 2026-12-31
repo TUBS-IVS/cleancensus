@@ -1,0 +1,70 @@
+{
+ "mean_age": {
+  "cells": 2506946,
+  "groups": [
+   ["All cells", 2506946, 1.4534, 1.3781],
+   ["1 to 10", 666917, 5.4355, 5.1962],
+   ["11 to 30", 1031348, 2.3606, 2.2179],
+   ["31 to 100", 694056, 0.9975, 0.961],
+   ["Over 100", 114625, 0.4092, 0.3708]
+  ]
+ },
+ "strength": {
+  "cells": 2444349,
+  "limit": 0.45,
+  "curve": [
+   [0.0, 0.3141, 1.0],
+   [0.1, 0.3219, 0.924],
+   [0.2, 0.328, 0.8479],
+   [0.3, 0.3323, 0.7719],
+   [0.4, 0.3347, 0.6958],
+   [0.5, 0.3353, 0.6198],
+   [0.6, 0.334, 0.5438],
+   [0.7, 0.3311, 0.4677],
+   [0.75, 0.3291, 0.4297],
+   [0.8, 0.3268, 0.3917],
+   [0.9, 0.3213, 0.3157],
+   [1.0, 0.3148, 0.2396]
+  ]
+ },
+ "states": [
+  [1, "Schleswig-Holstein", 109282, 20065, 1611, 1.766, 1.6685],
+  [2, "Hamburg", 27247, 6694, 280, 0.7869, 0.7442],
+  [13, "Mecklenburg-Vorpommern", 64714, 9963, 1339, 1.9642, 1.8527],
+  [4, "Bremen", 11693, 2958, 123, 0.8694, 0.8133],
+  [3, "Lower Saxony", 319950, 57982, 3977, 1.8988, 1.8019],
+  [11, "Berlin", 39140, 9958, 584, 0.5888, 0.5532],
+  [12, "Brandenburg", 110400, 17928, 1017, 1.9912, 1.8841],
+  [15, "Saxony-Anhalt", 83783, 14094, 681, 1.8155, 1.7073],
+  [5, "North Rhine-Westphalia", 456202, 97316, 3560, 1.2326, 1.1693],
+  [14, "Saxony", 140238, 23712, 1343, 1.6332, 1.542],
+  [16, "Thuringia", 76129, 14007, 1095, 1.693, 1.5974],
+  [6, "Hesse", 169599, 37539, 1729, 1.2988, 1.2328],
+  [7, "Rhineland-Palatinate", 141143, 28418, 1137, 1.6043, 1.5248],
+  [10, "Saarland", 35474, 7504, 213, 1.6302, 1.5436],
+  [8, "Baden-Württemberg", 298167, 66858, 4308, 1.2907, 1.2268],
+  [9, "Bavaria", 449780, 87520, 8254, 1.6323, 1.5531]
+ ],
+ "population": {
+  "residents": 1129427,
+  "households": 558148,
+  "cells": 43598,
+  "conditions": [
+   ["Mean age of a cell"],
+   ["Persons per household"],
+   ["Sums per square and district"],
+   ["Tenure and building type"],
+   ["Employment by age"],
+   ["Households in small cells"],
+   ["Households by size"],
+   ["Large households per city district"],
+   ["Ages and sizes at the final homes"],
+   ["Residents per cell, clearly closer"]
+  ],
+  "errors": [
+   ["Residents per cell", "persons in sum", 86477, 75781],
+   ["Persons per household", "percent", 4.1587, 3.6066],
+   ["Mean age of a cell", "years", 2.5055, 2.4623]
+  ]
+ }
+}

@@ -1,8 +1,7 @@
-# Retained national MiD reference with the original v8 final rake.
-# The IPF steps for ages and household tables use denoised cell values; the published age
-# tables and household totals stay raw. Intermediates go to work_denoise/v8_reference/.
-# Method: docs/METHOD.md (Denoising). Keys: docs/CONFIG.md ([denoise]), which also gives the
-# memory a national run needs. Acceptance on raw data: python -m tools.denoise_check.
+# CleanCensus 2022, the production version, made in one step from the complete output of config_base_grids.toml: the ages of the cells
+# with the census table of eleven age groups, the household reconciliation at three quarters of its strength, and the
+# residual correction. Keep v8, its manifest and its reports in data/outputs. Needs the archive of the eleven groups with
+# its 100 m table.
 #
 # Harmonization scope = the MiD-controllable topics plus the building table:
 #   Whg_Gebaeudetyp   -> building_type control (MiD haustyp)
@@ -12,8 +11,9 @@
 # (household_size / Lebensform / Geburtsland are already _adj via the topics8 stage.)
 
 [data]
-# denoised files are marked by the ending "_dn"
-version_tag = "v8_midctrl_dn"
+# the files are named after the release: cleancensus_2022_100m.parquet, cleancensus_2022_1km.parquet
+version_tag = "cleancensus_2022"
+ab90_reference = "v8_midctrl_dn"
 
 [harmonize]
 topics = ["Whg_Gebaeudetyp", "Geb_Gebaeudetyp", "HH_Seniorenstatus", "HH_Familientyp"]

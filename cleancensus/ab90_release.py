@@ -12,8 +12,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from cleancensus import fine_ages, households as h, names, parallel
-from cleancensus.ab90_grid import OUTSIDE, V10_RULE, V12_RULE, log, private_residents, solve_grid
-from cleancensus.config import REFERENCES, V12, V8, V81, balances_residuals
+from cleancensus.ab90_grid import OUTSIDE, RULE_2022, V10_RULE, log, private_residents, solve_grid
+from cleancensus.config import CLEANCENSUS_2022, REFERENCES, V8, V81, balances_residuals
 from cleancensus.denoise_stage import kept_files
 from cleancensus.sanity import run_sanity
 from cleancensus.stages import fit_metadata, load_frame, read_fit
@@ -45,7 +45,7 @@ def _reference(cfg):
     if cfg.version_tag not in REFERENCES or cfg.ab90_reference != REFERENCES[cfg.version_tag]:
         raise ValueError("Expected distinct, consecutive reference and output versions")
     base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=REFERENCES.get(cfg.ab90_reference))
-    path = base.outputs_dir / f"run_manifest_{base.version_tag}.json"
+    path = base.outputs_dir / names.manifest(base.version_tag)
     if not path.is_file():
         raise FileNotFoundError(f"Missing completed {base.version_tag} reference including {path}")
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -138,7 +138,7 @@ def check_reports(base, candidate):
             or (current.at_least_one > previous.at_least_one).any()
             or (current.maximum > previous.maximum + 1e-6).any()):
         raise ValueError("Required consistency checks failed")
-    if balances_residuals(candidate.version_tag) or candidate.version_tag == V12:
+    if balances_residuals(candidate.version_tag) or candidate.version_tag == CLEANCENSUS_2022:
         from cleancensus.residual_grid import independent_specs
         for spec in independent_specs(candidate):
             rules = current.loc[("1km", spec.name)]
@@ -154,16 +154,16 @@ def check_reports(base, candidate):
         raise ValueError("No reduction in the saved household deficit")
 
 
-def _write_v12(cfg, base, target, cache):
+def _write_2022(cfg, base, target, cache):
     """Ages, households and residual corrections of the version in one pass over the reference."""
     from cleancensus.residual_grid import residual_edits
 
     workers = parallel.default_workers()
     ages = fine_ages.refine_grid(base.out_100, cfg.destatis_raw_dir, workers)
-    values = solve_grid(base.out_100, cfg.destatis_raw_dir, workers, cache=cache, protect=True, rule=V12_RULE, ages=ages)
+    values = solve_grid(base.out_100, cfg.destatis_raw_dir, workers, cache=cache, protect=True, rule=RULE_2022, ages=ages)
     write_grid(base.out_100, target, values, private=True, ages=ages, edits=residual_edits(base), fit={
-        "household_rule": "noise_anchors", "household_strength": V12_RULE.strength,
-        "household_gap_tolerance": V12_RULE.gap_tolerance, "cell_ages": "fine_age_groups",
+        "household_rule": "noise_anchors", "household_strength": RULE_2022.strength,
+        "household_gap_tolerance": RULE_2022.gap_tolerance, "cell_ages": "fine_age_groups",
         "residual_reference": base.version_tag})
 
 
@@ -177,8 +177,8 @@ def build(cfg, *, force=False):
     with TemporaryDirectory(dir=cfg.outputs_dir, prefix="ab90-") as directory:
         staged = replace(cfg, outputs_dir=Path(directory))
         cache = None if force else cfg.work_dir / "ab90"
-        if cfg.version_tag == V12:
-            _write_v12(cfg, base, staged.out_100, cache)
+        if cfg.version_tag == CLEANCENSUS_2022:
+            _write_2022(cfg, base, staged.out_100, cache)
         elif balances_residuals(cfg.version_tag):
             from cleancensus.residual_grid import write_balanced_grid
             write_balanced_grid(base, staged.out_100)

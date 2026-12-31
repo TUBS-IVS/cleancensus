@@ -12,9 +12,9 @@ V81 = "v8.1_midctrl_dn"
 V9 = "v9_ab90_midctrl_dn"
 V82 = "v8.2_midctrl_dn"
 V10 = "v10_midctrl_dn"
-V12 = "v12_midctrl_dn"  # CleanCensus 2022, the production version
-# Each derived version and the finished version it starts from. All but V12 are superseded.
-REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82, V12: V8}
+CLEANCENSUS_2022 = "cleancensus_2022"  # the production version, working name v12
+# Each derived version and the finished version it starts from. All but CLEANCENSUS_2022 are superseded.
+REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82, CLEANCENSUS_2022: V8}
 
 
 def balances_residuals(version_tag: str) -> bool:
@@ -329,16 +329,17 @@ def _resolve_denoise(denoise: dict, repo_root: Path, version_tag: str,
             raise ValueError(f"[denoise] noise_sd, noise_max_shift: {error}") from error
     if not 0 < d.learn_share <= 1:
         raise ValueError(f"[denoise] learn_share must be in (0, 1], got {d.learn_share}")
-    if d.enabled and not version_tag.endswith("_dn"):
+    denoised = version_tag.endswith("_dn") or version_tag == CLEANCENSUS_2022
+    if d.enabled and not denoised:
         by_default = "" if "enabled" in denoise else " by default"
         raise ValueError(
             f"[denoise] is on{by_default} and requires a [data] version_tag ending in '_dn' "
             f"(got {version_tag!r}), so a run never overwrites a file without denoising. "
             f"Use version_tag = '{version_tag}_dn', or [denoise] enabled = false for a run without denoising")
-    if version_tag.endswith("_dn") and not d.enabled:
+    if denoised and not d.enabled:
         needed = f" and all raw->prepared stages in [stages]; off: {off}" if off else ""
         raise ValueError(
-            f"[data] version_tag {version_tag!r}: the ending '_dn' marks denoised files and "
+            f"[data] version_tag {version_tag!r}: this name marks denoised files (ending '_dn' or a release) and "
             f"requires [denoise] enabled = true{needed}")
     if d.enabled and off:
         raise ValueError(

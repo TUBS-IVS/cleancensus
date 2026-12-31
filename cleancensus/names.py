@@ -1,6 +1,7 @@
 """Single source of truth for cleancensus artifact file names.
 
-Public output schema is FIXED: ``zensus2022_grid_{level}_de_{tag}.parquet``.
+Public output schema is FIXED: ``zensus2022_grid_{level}_de_{tag}.parquet``. A finished release names its files after
+itself instead, e.g. ``cleancensus_2022_100m.parquet`` (tags that start with ``RELEASE``).
 work_dir intermediates use a stage-numbered scheme (``NN_<stage>_<level>.parquet``).
 Every renamed file keeps a legacy alias so existing artifacts, gate references and
 downstream consumers still resolve — callers read "new name first, then aliases" via
@@ -12,6 +13,7 @@ from pathlib import Path
 
 # canonical level spellings
 LEVELS = ("10km", "1km", "100m")
+RELEASE = "cleancensus_"
 
 
 _INT_LEVEL = {10: "10km", 1: "1km", 100: "100m"}
@@ -35,6 +37,12 @@ def _lvl(level) -> str:
     return s
 
 
+def _file(tag: str, release: str, other: str, ending: str, subset: bool = False) -> str:
+    """``<tag>_<release>.<ending>`` for a finished release, ``<other>.<ending>`` for every other run."""
+    stem = f"{tag}_{release}" if tag.startswith(RELEASE) else other
+    return f"{stem}{'_SUBSET' if subset else ''}.{ending}"
+
+
 def canonical_input(level) -> str:
     """Canonical prepared-input filename for a level."""
     return f"zensus2022_grid_{_lvl(level)}_de_prepared.parquet"
@@ -42,32 +50,32 @@ def canonical_input(level) -> str:
 
 def conflicts(tag: str, *, subset: bool = False) -> str:
     """Cells whose persons and household sizes contradict each other."""
-    suffix = "_SUBSET" if subset else ""
-    return f"person_household_conflicts_{tag}{suffix}.parquet"
+    return _file(tag, "conflicts", f"person_household_conflicts_{tag}", "parquet", subset)
 
 
 def consistency(tag: str, *, subset: bool = False) -> str:
     """Report of the accounting rules that hold in the finished cell files."""
-    suffix = "_SUBSET" if subset else ""
-    return f"consistency_{tag}{suffix}.csv"
+    return _file(tag, "consistency", f"consistency_{tag}", "csv", subset)
+
+
+def manifest(tag: str) -> str:
+    """Settings, version, run times and file sizes of a run."""
+    return _file(tag, "manifest", f"run_manifest_{tag}", "json")
 
 
 def output(level, tag: str, *, subset: bool = False) -> str:
     """Final output filename. Schema is fixed; subset gets a ``_SUBSET`` suffix."""
-    suffix = "_SUBSET" if subset else ""
-    return f"zensus2022_grid_{_lvl(level)}_de_{tag}{suffix}.parquet"
+    return _file(tag, _lvl(level), f"zensus2022_grid_{_lvl(level)}_de_{tag}", "parquet", subset)
 
 
 def denoise_model(tag: str, *, subset: bool = False) -> str:
     """The model of the denoise stage, kept next to the outputs of the run."""
-    suffix = "_SUBSET" if subset else ""
-    return f"denoise_model_{tag}{suffix}.npz"
+    return _file(tag, "denoise_model", f"denoise_model_{tag}", "npz", subset)
 
 
 def denoise_report(tag: str, *, subset: bool = False) -> str:
     """The report of the denoise stage, kept next to the outputs of the run."""
-    suffix = "_SUBSET" if subset else ""
-    return f"denoise_report_{tag}{suffix}.json"
+    return _file(tag, "denoise_report", f"denoise_report_{tag}", "json", subset)
 
 
 # work_dir intermediates: NN_<stage>_<level>.parquet

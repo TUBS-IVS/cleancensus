@@ -13,7 +13,7 @@ uv run python -m tools.readme_figures extract --raw data/raw              # raw 
 uv run python -m tools.readme_figures extract-regression --raw data/raw   # tables of the regression, about an hour
 ```
 
-The first command uses [`tables`](tables) and the [national category checks](../../docs/results/v10/residuals.csv).
+The first command uses [`tables`](tables) and the [national category checks](../../docs/results/cleancensus_2022/residuals.csv).
 Run it again if these tables, the stages or the
 weights of the pipeline change, which `tests/test_readme_figures.py` checks. The second command needs the
 [raw data](../../README.md#getting-the-data) no. 1, 2 and 4. The third one also needs no. 5 and about 6 GB of memory, and it has to be
@@ -32,14 +32,19 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `regression` | One cell of 100 m that is not used for learning: census numbers, coefficients and estimates of the regression | `tables/regression.json` |
 | `mean-age` | Residents by the error of the calculated mean age of their cell, in classes of half a year | `tables/mean_age.json` |
 | `corrections` | Published and fitted sums across six 100 m breakdowns | `tables/topics.json` and `tables/corrections.json` |
-| `pipeline` | Initial dependencies and the two final adjustments with their checks | `REGISTRY` and the national branch of `cleancensus/pipeline.py` |
+| `pipeline` | Dependencies of the first run and the three final steps of the second one | `REGISTRY` and the national branch of `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell: standard, and the weight of dwellings, buildings by type, owners and renters | `TrustBlend` in `cleancensus/harmonization.py`, `SPEC_EXPECTED` in `cleancensus/tenure.py` |
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
 | `small-cells` | Share of published household totals represented by size categories in each group | `tables/small_cells.json` |
 | `estimate` | Example of a cell with 3 published households whose other tables point to 4 | `combine` in `cleancensus/denoise.py` |
 | `household-gain` | Minimum person shortfall above two and five on the same cells | [National household estimates](../../docs/RELEASES.md#household-estimates), `tables/releases.json` |
-| `fuel-transfer` | Coverage of the Bochum square and the national check of heating fuel counts | [Heating fuels](../../docs/RELEASES.md#heating-fuels), `tables/releases.json` and [category checks](../../docs/results/v10/residuals.csv) |
-| `household-mix` | Synthetic two-cell example with fixed totals | Verified against the [solver](../../cleancensus/ab90.py) in [the figure tests](../../tests/test_readme_figures.py) |
+| `fuel-transfer` | Coverage of the Bochum square and the national check of heating fuel counts | [Heating fuels](../../docs/RELEASES.md#heating-fuels), `tables/releases.json` and [category checks](../../docs/results/cleancensus_2022/residuals.csv) |
+| `contradictions` | Cells per square of 10 km whose household sizes need over five residents more than the cell has | `tables/contradictions.csv` |
+| `states` | The same by federal state, and the error of the mean age before and after the second count | `tables/contradictions.csv` (map), `tables/final_steps.json` |
+| `second-count` | Invented cell, corrected by `refine_ages` in `cleancensus/fine_ages.py`, and the error of the mean age by size of the cell | `second_count.TEN_YEARS` and `FINE`, `tables/final_steps.json` |
+| `household-mix` | Two invented cells and the full solution of the [solver](../../cleancensus/ab90.py) with the rule of the release | `household_step.CELLS`, verified in [the figure tests](../../tests/test_readme_figures.py) |
+| `strength` | Fit of the household sizes to the mean age and remaining shortfall by the length of the step | `tables/final_steps.json` |
+| `population` | Conditions and errors of the test with a synthetic population | `tables/final_steps.json`, from the [run record](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml) |
 | `household-bound` | Illustrative lower bound from only two known size classes in one cell | Invented counts in `households.household_bound` |
 | `card-*` | Symbols without data | – |
 
@@ -90,6 +95,17 @@ of the **finished** 100 m file. These columns contain estimates after fitting.
 - For `small_cells.json`, group by positive published household total. Store the number of cells, the mean published total and the mean of the six size classes summed per cell on each side. Both bars divide by the same published mean. Figures use ratios of group totals.
 - For `above_two` and `above_five`, also require a positive published population. Weight the six size counts by 1 through 6, subtract the residents and count strict exceedances. With visible categories, subtract the published population. With fitted categories, subtract the residents in private households, which are `POP_TOTAL_100m_adj` minus `Pers_ausserhalb_HH_100m-Gitter`, at least zero and with a missing estimate counted as zero. Each pair is ordered published, then harmonized.
 - In `releases.json`, the 10 lines of `coverage` run north to south, with cells west to east. An asterisk marks a row in the output square. Fuel pairs give the fitted sum just before and after the last balancing step. The national figures come from the `national` row for `Energietraeger`.
+
+### Tables of the final steps
+
+`contradictions.csv` and `final_steps.json` are recorded from the finished grids. They hold sums over at least a square of 10 km or a size class, no
+values of single cells.
+
+- **`contradictions.csv`:** For each square of 10 km, the state with most of its residents, the cells with positive published residents and households, and those of them short by more than five as in `above_five`. The sums equal `above_five` in `releases.json`.
+- **`states`:** Cells by the state of their municipality key. 158 cells have no key. The last two numbers are the error of the mean age in years with the ages of the base grid and of the finished grid. It is defined as in `mean_age_error` of [`household_release.py`](../household_release.py), with the common shift of all cells taken off first.
+- **`mean_age`:** The same error for all cells and by their published residents.
+- **`strength`:** For each length of the step, the part of the differences in the mean age that the household sizes explain and the share of the missing residents beyond 1.41 per cell that is left ([definition](../../docs/METHOD.md#household-reconciliation)). It leaves out the Braunschweig region.
+- **`population`:** Errors of the finished populations over the whole region. "Households in small cells" are the households in cells of the right size class.
 
 ## Licenses
 
