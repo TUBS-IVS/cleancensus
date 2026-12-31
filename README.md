@@ -708,6 +708,8 @@ The main run describes the census date, 15 May 2022. The optional [Estimation mo
 takes that grid forward to 31 December of a later year. It writes a separate set of files. The example below
 covers a Greater Braunschweig study for 2025. It used additional local processing and data.
 The repository alone cannot rebuild the illustrated run. Its household inputs are under review.
+The regional step also cannot run on the output of the packaged annual command alone. It rejects a draft
+export and needs further household inputs from a prepared study.
 
 <p align="center">
   <picture>
@@ -718,9 +720,10 @@ The repository alone cannot rebuild the illustrated run. Its household inputs ar
 <p align="center"><b>Figure 14.</b> One square kilometre in Braunschweig. Blue shows the harmonized census and orange the year-end estimate.</p>
 
 The annual model moves age groups forward without a life table. Municipal age and sex counts constrain
-the totals, but mortality within the open oldest group is missing. Finer local age controls correct this
-in the regional step. The study also accounts for boundary changes and uses buildings and dwelling stocks
-to locate growth.
+the totals, but mortality within the open oldest group is missing. Finer local age controls in the regional
+step correct the municipal totals by age group only. The age refinement keeps each cell's total of residents
+aged 75 and older, so it leaves the oldest residents where a population without deaths puts them.
+The study also accounts for boundary changes and uses buildings and dwelling stocks to locate growth.
 Where district counts for the previous December exist, a final adjustment moves residents and households
 together. It changes the private population of an eligible cell by at most 5%. This limit applies to the last
 step alone. New sites and cells with residents outside private households retain their annual allocation.
@@ -739,13 +742,20 @@ The regional estimate covers **1,133,421 residents**. The seven municipalities w
 **29.64** on the same basis. The calibrated estimate has the smaller error in 78 of 189 districts.
 Its error against unscaled register counts is **66.54**. We used the 2025 registers to select the
 method, but kept their district counts out of the fit. District totals cannot verify individual buildings.
+The annual grid in these comparisons already contains older district shares for five municipalities.
 
 On 96 recurring districts at later dates the same grid gives **38.08** residents of error.
 Keeping December 2025 shares gives **23.35**. A separate refit using those shares gives **28.45**.
 All three comparisons hold the 2025 municipal totals fixed.
 
 The [household sensitivity check](docs/regional-estimates.md#sensitivity-to-the-census-household-fit)
-retained more published size categories. Its district error was similar at **33.69 residents**.
+retained more published size categories. A category with a positive census count counts as lost when its
+2025 estimate is below 0.5 households, and the result depends on this threshold.
+Its district error was similar at **33.69 residents**.
+
+For households, only `household_change` in `balance.csv` measures the change since the census date. The
+household fit does not return the census total even for an unchanged population. This method effect is
+part of the raw difference to the census.
 
 ### What another region needs
 
@@ -775,6 +785,13 @@ residents in a cell. The models learned from published census counts outside Gre
 The regional study uses the neural network as one input to the building weights. It learned census-date
 population levels. A separate experiment on changes between the 2011 and 2022 censuses is outside this run. Official counts
 still determine the population of each municipality.
+
+The district comparison does not show what the network contributes. Across the 189 districts of the seven
+municipalities with district counts, the mean absolute error is **51.64** residents for the annual grid,
+**33.62** after the regional step and **29.64** for unchanged December 2024 district shares. In the other
+106 municipalities the regional step keeps the cell totals of the annual grid, and no district data here
+test the building weights there. A [review](https://github.com/TUBS-IVS/cleancensus/pull/27#pullrequestreview-6561988163) splits
+the district error into unchanged shares, ageing and the building signal.
 
 <p align="center">
   <picture>

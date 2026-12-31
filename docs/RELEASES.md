@@ -273,7 +273,9 @@ uv run python -m cleancensus.estimation --study ../study-v9 --year 2025 --region
 The study root contains the following files under `results/`.
 
 * `inputs/v9_100m_complete.parquet` and `inputs/v9_1km_complete.parquet` are regional extracts
-  from the two production files of that release. Preserve the Parquet fit metadata and include all children of
+  from the two production files of that release. A study on the v10 release names them `v10_100m_complete.parquet`
+  and `v10_1km_complete.parquet`. A study holds the extracts of one release, and their names must agree with
+  the fit metadata. Preserve the Parquet fit metadata and include all children of
   intersected kilometre squares. When present, `inputs/extract.json` records the national filenames,
   local filenames and local SHA-256 digests under `100m` and `1km`.
 * `S01/` contains the census-based municipal inventory (`geography.csv`), population definitions
@@ -291,8 +293,10 @@ The study root contains the following files under `results/`.
   A transferred cell takes the receiving municipality's census RegioStaR code where available.
 
 Read `manifest.json` before using `cells_100m.parquet` or `cells_1km.parquet`. A `draft` status
-blocks release even if the municipal controls match. Check `balance.csv`, `controls.csv` and
-`territory_unresolved.csv` for details. Counts are fractional estimates. Fields starting with
+blocks release even if the municipal controls match, and the
+[regional calibration](regional-estimates.md#optional-regional-calibration) rejects it.
+Check `balance.csv`, `controls.csv` and `territory_unresolved.csv` for details.
+Counts are fractional estimates. Fields starting with
 `reference_2022_` describe the census date. National runs support only `--controls-only`.
 
 The regional estimator allocates the municipal dwelling stock, including vacancies, using
@@ -307,7 +311,8 @@ demolitions remove the original stock.
 
 Compare `households` with `households_model_2022` in `balance.csv` to measure the annual change.
 The latter applies the same model to the census ages. The raw difference from the harmonized
-census total (`households_v9`) combines `household_method_effect` and `household_change`.
+census total (`households_v9`, or `households_v10` in a study on the v10 release) combines
+`household_method_effect` and `household_change`.
 The family signal is capped locally and redistributed within a municipality where possible.
 `minor_families_unallocated` records any amount with no room left.
 

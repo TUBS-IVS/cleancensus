@@ -378,8 +378,9 @@ def run(annual, inputs, output):
         "cell_change_limit": cal.CAP,
         "base_method": manifest["method"],
     }
-    if "conflict_status" in manifest:
-        metadata["conflict_status"] = manifest["conflict_status"]
+    for key in ("conflict_status", "baseline_version", "product"):
+        if key in manifest:
+            metadata[key] = manifest[key]
     children = load_children(
         inputs / "with_minors_soft.parquet",
         year,
