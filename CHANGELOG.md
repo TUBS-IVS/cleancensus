@@ -23,6 +23,7 @@ The national [production profile](config_denoise.toml) now builds `v12_midctrl_d
 - **Acceptance:** `tools/household_release.py` counts only missing persons beyond the noise and also checks the distance to the
   published sizes and the mean age ([conditions](docs/DATA.md#tools-that-check-the-output)).
 - **Profiles:** `config_v10.toml` holds the former standard. The number 11 was used for rejected variants.
+- **Not included:** The [annual command](docs/RELEASES.md#running-the-regional-estimator) still reads extracts of v9 and v10 only.
 
 [Results and digests](docs/RELEASES.md) · [Reasons and measurements](docs/superpowers/specs/2026-12-31-cleancensus-2022-design.md)
 

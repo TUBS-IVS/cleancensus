@@ -128,3 +128,17 @@ Zehnjahresgruppen ohne Geschlecht vergessen, gefunden von der Codeprüfung. Die 
 Dazu: erklärter Anteil bundesweit ohne die Region nicht unter v8, und die Zellen der Region gleich der Datei des Kontrolllaufs.
 
 **Modell:** Kontrolllauf mit PopulationSim für die Region, zehn Bedingungen wie am 30.12.2026, vor dem Start festgeschrieben.
+
+## Ergebnis (31.12.2026)
+
+- **Datei:** Alle acht Bedingungen erfüllt, bundesweit ([Zahlen](../../results/v12/summary.json)). Der erklärte Anteil steigt außerhalb der Region
+  von 31,4 auf 32,9 %, in 15 von 16 Ländern. Hamburg fällt von 28,7 auf 28,2 % ([nach Ländern](../../results/v12/evidence.txt)).
+- **Modell:** Alle zehn Bedingungen des Kontrolllaufs erfüllt ([Laufbericht](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
+  Damit gilt Entscheidung 3: CleanCensus 2022 ist die Produktionsfassung.
+- **Datei des Kontrolllaufs:** Sie hatte noch neun Alterssummen von v8, die PopulationSim nicht liest. Die Ziele aus der bundesweiten Datei
+  weichen um höchstens 0,001 ab, außer in 12 von 43.598 Zellen mit einer anderen, gleich guten Lösung der Haushaltsgrößen.
+
+**Grenzen:** Eine Ziehung je Fassung, nur eine Region, keine Wege und kein MATSim. Die Stärke von drei Vierteln wurde nach Sicht der
+regionalen Zahlen gewählt. Der wahre Fehler einer Zelle bleibt unbekannt, weil auch die Vergleichswerte verändert veröffentlicht sind.
+
+**Offen:** Der Jahresbefehl (`cleancensus.estimation`) nimmt die Fassung noch nicht an.

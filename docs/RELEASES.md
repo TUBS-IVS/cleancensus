@@ -192,7 +192,9 @@ The 1 km file has been the same since v8. In the 100 m file, only the ages and t
 
 v10 moved households until almost every cell had enough residents. This went too far. In every federal state, the household sizes of
 v10 agree no better with the published mean age than those of v8, and in a test with a synthetic population the sizes and ages moved
-away from the census. A weaker step keeps most of the gain without this price. The
+away from the census. A weaker step keeps most of the gain without this price. In the same test, the residents per cell come
+12% closer to the census than with v8, and the household sizes and ages move closer as well
+([run record](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)). The
 [design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md) documents the choice, the second measurement of the ages and
 what was tried without success.
 
@@ -275,7 +277,7 @@ The study root contains the following files under `results/`.
 * `inputs/v9_100m_complete.parquet` and `inputs/v9_1km_complete.parquet` are regional extracts
   from the two production files of that release. A study on the v10 release names them `v10_100m_complete.parquet`
   and `v10_1km_complete.parquet`. A study holds the extracts of one release, and their names must agree with
-  the fit metadata. Preserve the Parquet fit metadata and include all children of
+  the fit metadata. The command does not accept CleanCensus 2022 yet. Preserve the Parquet fit metadata and include all children of
   intersected kilometre squares. When present, `inputs/extract.json` records the national filenames,
   local filenames and local SHA-256 digests under `100m` and `1km`.
 * `S01/` contains the census-based municipal inventory (`geography.csv`), population definitions
