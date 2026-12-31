@@ -6,6 +6,7 @@ from tools.readme_figures.svgkit import box, document, end, loop, num, path, tex
 
 Square = tuple[int, int, int, int, int, int]  # x and y in units of 10 km, state, comparable cells, short as published, harmonized
 NORTH, WEST = 355, 402  # of the area drawn, in units of 10 km
+NORTH_TO_SOUTH = (1, 2, 13, 4, 3, 11, 12, 15, 5, 14, 16, 6, 7, 10, 8, 9)  # official keys of the states
 
 # Share of the brightest color and width of a light by the number of cells, from few to many.
 STEPS = (1, 5, 15, 40, 90, 180, 350, 650)
@@ -105,7 +106,7 @@ def contradictions(squares: list[Square], width: int = kit.WIDE) -> tuple[str, d
 
 def states(squares: list[Square], data: dict, width: int = kit.WIDE) -> tuple[str, dict]:
     """The states light up from north to south together with their row in the table."""
-    rows = data["states"]
+    rows = [next(row for row in data["states"] if row[0] == number) for number in NORTH_TO_SOUTH]
     wide = width == kit.WIDE
     each, total = 1.0, len(rows) * 1.0 + 1.5
     percent = lambda second: num(100 * second / total, 2) + "%"
@@ -128,7 +129,7 @@ def states(squares: list[Square], data: dict, width: int = kit.WIDE) -> tuple[st
     heads = ((xb, "Cells short by more than", "five residents", "start"), (xr, "Error of the", "mean age", "end")) if wide else ((xb, "Cells short by", "more than five", "start"), (xr, "Error of the", "mean age", "end"))
     for x, one, two, anchor in heads:
         body += [text(one, x, first - 78, 23, kit.MUTED, anchor=anchor), text(two, x, first - 50, 23, kit.MUTED, anchor=anchor)]
-    for i, (_, name, cells, before, after, old, new) in enumerate(rows):
+    for i, (_, name, cells, before, after, old, new, *_) in enumerate(rows):
         y = first + i * line
         body.append(f'<rect class="a motion" style="animation-delay:{num(i * each, 2)}s" x="{x0 - 14}" y="{num(y - line * .68)}" width="{xr - x0 + 28}" height="{line - 3}" rx="8" fill="{kit.RESTORED}" fill-opacity=".17"/>')
         body.append(text(name, x0, y, 25 if wide else 23, kit.TEXT))
@@ -148,4 +149,4 @@ def states(squares: list[Square], data: dict, width: int = kit.WIDE) -> tuple[st
     gains = [1 - r[6] / r[5] for r in rows]
     description = (f"Map of the 16 federal states with two results each. The share of cells whose households need over five residents more than the cell has falls everywhere, to between {min(shares):.1%} and {max(shares):.1%}. "
                    f"The second count of the ages lowers the error of the mean age by {100 * min(gains):.1f} to {100 * max(gains):.1f}%.")
-    return document(width, height, title, description, css, body, defs), {"states": [r[1:] for r in rows]}
+    return document(width, height, title, description, css, body, defs), {"states": [r[1:7] for r in rows]}

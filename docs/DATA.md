@@ -349,7 +349,8 @@ At the end of a run, `run_manifest_<version_tag>.json` is written if `write_mani
 | `outputs` | Name and size in bytes of each output file. The consistency report is only listed if this run wrote it |
 
 `config_resolved` contains `version_tag`, `topics`, `derived_tenure`, `derived_vacancy`, the ten switches of
-[`[harmonize]`](CONFIG.md#harmonize), `consistency_report`, `mode`, `ars_prefixes`, `sanity` and `stages`. With `[denoise] enabled`,
+[`[harmonize]`](CONFIG.md#harmonize), `consistency_report`, `mode`, `ars_prefixes`, `sanity` and `stages`. The second run of the
+[national build](CONFIG.md#national-build) adds `ab90_reference`. With `[denoise] enabled`,
 the block `denoise` is added. It contains the values with which the output was computed (`noise_sd`, `noise_max_shift`, `learn_share`,
 `seed`, `model_path`, `calibrated_households`) and is read from `denoise_report_<version_tag>.json`, or from `09_denoise_report.json`
 if this file is missing.
@@ -366,11 +367,18 @@ object under the key `cleancensus_fit` in the metadata of the Parquet file and a
 | `extend` | `two_level_topics`, `full_weight_dwelling_types`, `building_types_from_dwellings`, `fill_hidden_cells`, `shared_household_groups`, `fine_age_groups`, `topics`, and at 100 m `ars_prefixes` and `residents_outside_households` |
 | `tenure` | `owner_quote_dash_as_zero`, `expected_owners` |
 | `vacancy` | `vacancy_gaps_from_households` |
+| Second run of the [national build](CONFIG.md#national-build), 100 m only | `ab90_reference`, `household_rule`, `household_strength`, `household_gap_tolerance`, `cell_ages`, `residual_reference` |
 
 The settings describe the topics that were fitted in this run. Columns that a run copies from a prepared input file keep the fit of
 that file. A file without this key or without one of the settings was computed with the former fit (`false`). `fine_age_groups` is
 `null` if the ages originate from a prepared input file, since the settings of such a file are unknown. A run that uses the ages of
 its own intermediate files does not accept such an output file.
+
+The second run copies the 1 km file of the base grids, so that this file keeps their settings. In the 100 m file, `ab90_reference` and
+`residual_reference` name the version whose households and whose other tables were corrected (`v8_midctrl_dn`). `household_rule` is
+`noise_anchors` if the published numbers hold the estimates. `household_strength` is the length of the household step (0.75) and
+`household_gap_tolerance` the number of missing residents per cell that it accepts (1.41). `cell_ages` is `fine_age_groups` if the ages
+were corrected with the second census table. [METHOD.md](METHOD.md#household-reconciliation) describes the rules.
 
 `topics` lists the harmonized topics and `ars_prefixes` the districts of a subset. The list of districts is empty if the file covers
 Germany. The 1 km file always covers Germany and therefore stores no districts. In files that were written before these two entries
@@ -389,7 +397,7 @@ file is recognized by its content ([CONFIG.md](CONFIG.md#harmonize)).
 
 ### Tools that check the output
 
-Three tools in `tools/` work on finished files. They change nothing in the output files. The first two are described in
+Four tools in `tools/` work on finished files. They change nothing in the output files. The first two are described in
 [METHOD.md](METHOD.md#9-checks-from-outside-and-constants):
 
 | Tool | Command | Result |
@@ -397,6 +405,7 @@ Three tools in `tools/` work on finished files. They change nothing in the outpu
 | Comparison of a 100 m file with the municipal tables of the census | `uv run python -m tools.check_municipalities <100 m file> --tables <folder> --out check.csv` | Log and CSV with one row per file and table: the share in the wrong class for all municipalities and for four size classes. With `--persons`, also the persons outside private households |
 | Measurement of the constants of the small-cell rules | `uv run python -m tools.small_cell_constants --merged <folder> --quotes <folder> --out constants.json` | Log and JSON with the totals, sizes, profiles and owner supplements, measured again on the merged tables |
 | Check of a new household release against its reference | `uv run python -m tools.household_release --reference <100 m file> --candidate <100 m file> --raw <folder> --out summary.json` | JSON with the measures of the reference and the candidate. The exit code is 1 if one of the eight conditions below fails |
+| Evidence for a household release | `uv run python -m tools.release_evidence --base <100 m file> --release <100 m file> --raw <folder> --out <folder>` | `evidence.json`, the same figures as text in `evidence.txt`, and `contradictions.csv` with sums per square of 10 km: contradictions by threshold, fit to the published mean age by state and by length of the household step, distances to the published sizes. `--other <name>=<100 m file>` adds another version. The definitions are in [the script](../tools/release_evidence.py), the results for CleanCensus 2022 in [this folder](results/cleancensus_2022) |
 
 The check of a household release has eight conditions. In conditions 1 to 5 and 8, the candidate must not exceed the reference.
 

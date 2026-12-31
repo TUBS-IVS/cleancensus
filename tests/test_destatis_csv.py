@@ -595,7 +595,9 @@ class TestFineAges:
         """In DESTATIS_TABLES it would be read at 100 m, and by tools that go through that dict."""
         assert list(destatis_csv.DESTATIS_FINE_AGES) == [FINE_AGES_ZIP]
         assert FINE_AGES_ZIP not in destatis_csv.DESTATIS_TABLES | destatis_csv.DESTATIS_TOTALS_ONLY
-        assert set(destatis_csv.DESTATIS_FINE_AGES[FINE_AGES_ZIP]["csv_names"]) == {"10km", "1km"}
+        entry = destatis_csv.DESTATIS_FINE_AGES[FINE_AGES_ZIP]
+        assert set(entry["csv_names"]) == {"10km", "1km"}
+        assert entry["cell_csv"] == entry["csv_names"]["1km"].replace("_1km-", "_100m-")
 
     @pytest.mark.parametrize("folder", ["", "Alter_in_infrastrukturellen_Altersgruppen/", "a/b/"])
     @pytest.mark.parametrize("level", ["10km", "1km"])

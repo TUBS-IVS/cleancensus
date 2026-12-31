@@ -27,9 +27,10 @@ These totals are independent published statistics (NOT the sum of the category
 columns, which would be subject to disclosure-control perturbation).  They are
 required by the topics8/extend stage.
 
-DESTATIS_FINE_AGES: the table with eleven age groups, which z22data lacks as well.  It is
-read for 10 km and 1 km only and only on request (``fine_ages``), because its columns
-change the age fit (docs/METHOD.md, "Single ages").
+DESTATIS_FINE_AGES: the table with eleven age groups, which z22data lacks as well.  The merge
+reads it for 10 km and 1 km only and only on request (``fine_ages``), because its columns
+change the age fit (docs/METHOD.md, "Single ages").  Its 100 m table corrects the ages of the
+finished cells (ab90_inputs.load_fine_ages).
 """
 from __future__ import annotations
 
@@ -311,8 +312,9 @@ DESTATIS_TOTALS_ONLY: dict[str, dict] = {
 # Fine age groups
 # ---------------------------------------------------------------------------
 
-# Not in DESTATIS_TABLES: no 100m table, and a missing archive is an error, not a warning.
-# "csv_names" holds base names, because the folder inside the archive is not known.
+# Not in DESTATIS_TABLES: the merge must not read the 100 m table, and a missing archive is an
+# error, not a warning. "csv_names" holds the levels of the merge, "cell_csv" the 100 m table.
+# All are base names, because the folder inside the archive is not known.
 # The CSV also has Insgesamt_Bevoelkerung. It is left out on purpose: ingest_totals.py would
 # let it vote on the population totals.
 DESTATIS_FINE_AGES: dict[str, dict] = {
@@ -321,6 +323,7 @@ DESTATIS_FINE_AGES: dict[str, dict] = {
             "10km": "Zensus2022_Alter_INFR_10km-Gitter.csv",
             "1km":  "Zensus2022_Alter_INFR_1km-Gitter.csv",
         },
+        "cell_csv": "Zensus2022_Alter_INFR_100m-Gitter.csv",
         "data_cols": [
             "Unter3",
             "a3bis5",

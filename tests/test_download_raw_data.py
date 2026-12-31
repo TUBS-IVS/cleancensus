@@ -88,18 +88,20 @@ def test_the_script_fetches_every_archive_of_the_registries():
 
 FINE_AGES_ZIP, = DESTATIS_FINE_AGES
 _10KM, _1KM = DESTATIS_FINE_AGES[FINE_AGES_ZIP]["csv_names"].values()
+_100M = DESTATIS_FINE_AGES[FINE_AGES_ZIP]["cell_csv"]
 
 
 @pytest.mark.parametrize("members, message", [
-    ([_10KM, _1KM], None),
-    ([f"some folder/{_10KM}", f"other/{_1KM}"], None),
-    ([_10KM], f"{FINE_AGES_ZIP} [1km]"),
-    ([_10KM, _1KM, f"copy/{_1KM}"], f"{FINE_AGES_ZIP} [1km]"),
-    ([_10KM, f"old_{_1KM}"], f"{FINE_AGES_ZIP} [1km]"),
+    ([_10KM, _1KM, _100M], None),
+    ([f"some folder/{_10KM}", f"other/{_1KM}", _100M], None),
+    ([_10KM, _100M], f"{FINE_AGES_ZIP} [1km]"),
+    ([_10KM, _1KM, _100M, f"copy/{_1KM}"], f"{FINE_AGES_ZIP} [1km]"),
+    ([_10KM, f"old_{_1KM}", _100M], f"{FINE_AGES_ZIP} [1km]"),
+    ([_10KM, _1KM], f"{FINE_AGES_ZIP} [100m]"),
     (None, f"missing: {FINE_AGES_ZIP}"),
 ])
 def test_verify_raw_data_checks_every_archive(tmp_path, monkeypatch, capsys, members, message):
-    """The fine age groups by file name and at two levels, all others by full path and at three."""
+    """The fine age groups by file name, all others by full path."""
     for name, spec in (DESTATIS_TABLES | DESTATIS_TOTALS_ONLY).items():
         (tmp_path / "destatis").mkdir(exist_ok=True)
         _zip(tmp_path / "destatis" / name, dict.fromkeys(spec["csv_names"].values(), b"x"))
@@ -109,7 +111,7 @@ def test_verify_raw_data_checks_every_archive(tmp_path, monkeypatch, capsys, mem
     monkeypatch.setattr(tool, "RAW", tmp_path)
     assert tool.check_destatis() is (message is None)
     out = capsys.readouterr().out
-    assert ("23 ZIPs, 68 member paths verified" if message is None else message) in out
+    assert ("23 ZIPs, 69 member paths verified" if message is None else message) in out
 
 
 def test_verify_raw_data_wants_the_full_member_path_of_the_other_archives(tmp_path, monkeypatch, capsys):

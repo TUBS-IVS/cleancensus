@@ -66,8 +66,9 @@ in the other three tables, the numbers are 52,413 and 49,609.
 
 This follows from the rule by construction and is no evidence of a better fit. The estimates also stay close to the published
 size classes, which v10 had left. The table compares the finished grids with the base grids and with v10, the superseded version before. The full
-list of measures is in [`summary.json`](results/cleancensus_2022/summary.json), and the comparisons with v10, with the local registers and at
-other thresholds are in [`comparison.txt`](results/cleancensus_2022/comparison.txt).
+list of measures is in [`summary.json`](results/cleancensus_2022/summary.json). The comparison with v10, other thresholds and all following
+figures on ages and states are in [`evidence.txt`](results/cleancensus_2022/evidence.txt), written by
+[`release_evidence.py`](../tools/release_evidence.py), which also holds the definitions.
 
 | Published size classes | Base grids | v10 | CleanCensus 2022 |
 |---|---:|---:|---:|
@@ -77,11 +78,11 @@ other thresholds are in [`comparison.txt`](results/cleancensus_2022/comparison.t
 | Estimates below half the published count | 594,843 | 833,532 | 638,199 |
 
 Whether the sizes move closer to the published table depends on the reading of its dashes. Against the published numbers alone,
-the distance grows by 1.5% over the base grids, from 1.00 to 1.02 households per number. With 0 for every dash, it falls by 0.7%. Neither
-reading proves a better or a worse fit. The [noise model](METHOD.md#noise-model) alone shifts a number by 1.08 households on
-average, and a dash can also stand for a small number: in the cells with a published number of households, the size table leaves
-out about 1.9 of 39.4 million households. The gain of this version is the agreement of the sizes with the residents and the mean
-age of a cell.
+the distance grows by 1.5% over the base grids, from 1.00 to 1.02 households per number. With 0 for every dash, it falls by 0.7%.
+Neither reading proves a better or a worse fit. The [noise model](METHOD.md#noise-model) alone shifts true counts of seven and
+more by 1.08 households on average, and a dash can also stand for a small number: in the cells with a published number of
+households, the size table leaves out about 1.9 of 39.4 million households. The gain of this version is the agreement of the sizes
+with the residents and the mean age of a cell.
 
 The [paired comparison](../README.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
 published totals for both households and residents. The published side compares the published size counts with the
@@ -96,7 +97,9 @@ conflicts where the breakdown is incomplete. The thresholds are strict and each 
 | Above five people | 502,543 (19.84%) | 31,258 (1.23%) |
 
 The first row does not fall, and this is intended. The census noise of a single published number has a standard deviation of 1.41,
-so that the step leaves smaller gaps alone. Closing them had cost v10 the fit of the household sizes and ages.
+so that the step accepts gaps up to this size. The cells short by between 1.41 and two people even rise from 169,733 in the base
+grids to 436,552, because larger gaps shrink into this range. Closing these gaps had cost v10 the fit of the household sizes and
+ages.
 
 Across the **entire grid**, 39,033 cells have a fitted shortfall above five people. Summing all positive shortfalls gives
 2,484,320 person equivalents, 873,004 of them beyond 1.41 per cell. Before the step, these were 3,644,049 and 2,032,410. This
@@ -104,11 +107,13 @@ leaves 68.2% of the whole shortfall and 43.0% of the part beyond 1.41. The accep
 since this version. Under the former rule, which counted every missing person, this version would have failed.
 
 **What is left.** In 27,531 of the 31,258 remaining cells (88%), the comparable cells of the whole 1 km square need more residents
-than they have, so that no exchange inside the square can resolve them. In these 31,258 cells, the census publishes 1.46 residents per
-household, compared with 2.03 in the others. The squares with the most of them lie in Würzburg, Hanover, Göttingen, Regensburg, Munich
-and Düsseldorf. One explanation is the definition of the census. A person with a secondary residence belongs to the household in this
-dwelling ([quality report, p. 7](https://www.destatis.de/DE/Methoden/Qualitaet/Qualitaetsberichte/Bevoelkerung/zensus-2022.pdf?__blob=publicationFile&v=4)),
-but the number of residents only counts the sole or main residence ([census act, § 3](https://www.gesetze-im-internet.de/zensg_2021/BJNR185100019.html)).
+than they have ([section 2](results/cleancensus_2022/evidence.txt)), so that no exchange inside the square can resolve them. In
+these 31,258 cells, the census publishes 1.46 residents per household, compared with 2.03 in the others. The squares with the most
+of them lie in Würzburg, Hanover, Göttingen, Regensburg, Munich and Düsseldorf. One explanation is the definition of the census. A
+person with a secondary residence belongs to the household in this dwelling ([quality report, p.
+7](https://www.destatis.de/DE/Methoden/Qualitaet/Qualitaetsberichte/Bevoelkerung/zensus-2022.pdf?__blob=publicationFile&v=4)), but
+the number of residents only counts the sole or main residence ([census act, §
+3](https://www.gesetze-im-internet.de/zensg_2021/BJNR185100019.html)).
 
 The optimization covered 229,547 intersections of municipalities and 1 km squares and used all 5,537,627 published size counts. It
 left the 258 cells without a municipality key unchanged. The largest drift in a household class total within an intersection was
@@ -129,16 +134,16 @@ cells in Germany outside the Braunschweig region, whose figures had been seen wh
 | Differences between the cells of a square that the household sizes explain | 31.4% | 28.9% | 32.9% |
 | Mean error of the ages of a cell, years | 1.448 | 1.448 | 1.373 |
 
-The new ages are closer in all 16 states, with a squared error that is 8.9 to 11.5% lower. The household sizes explain more than in the base grids
-in 15 states. The exception is Hamburg with 28.2 instead of 28.7%. All values by state are in
+The new ages are closer in all 16 states, with a mean error that is 4.9 to 6.5% lower. The household sizes explain more than in
+the base grids in 15 states. The exception is Hamburg with 28.2 instead of 28.7%. All values by state are in
 [`evidence.txt`](results/cleancensus_2022/evidence.txt).
 
-Measured against the ages of its own version, the households with seniors lack 908,502 residents aged 65 and over, 3.0% more
-than in the base grids. The households with younger people lack 715,795 residents under 65, 18.7% fewer. The increase comes from the new
-ages, not from the household step: against the new ages, the households of the base grids lack 946,800 residents aged 65 and over, and the
-step lowers this by 4.0%. No acceptance condition covers these figures. The [consistency reports](DATA.md#consistency-report) of
-two versions cannot be compared in this point, because the rule checks only cells whose tables agree
-([`comparison.txt`](results/cleancensus_2022/comparison.txt)).
+Measured against the ages of its own version, the households with seniors lack 908,502 residents aged 65 and over, 3.0% more than
+in the base grids. The households with younger people lack 715,795 residents under 65, 18.7% fewer. The increase comes from the
+new ages, not from the household step: against the new ages, the households of the base grids lack 946,800 residents aged 65 and
+over, and the step lowers this by 4.0%. No acceptance condition covers these figures. The [consistency
+reports](DATA.md#consistency-report) of two versions cannot be compared in this point, because the rule checks only cells whose
+tables agree: 3,033,862 cells of the base grids and 3,065,793 of the finished ones.
 
 <p align="center">
   <picture>
@@ -150,7 +155,7 @@ two versions cannot be compared in this point, because the rule checks only cell
 
 ### Test in a synthetic population
 
-The grids serve as input for synthetic populations. The [control run](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)
+The grids serve as input for synthetic populations. The [control run](https://github.com/TUBS-IVS/eqasim-bs/blob/4029b42e6ae3f01821cdb2f51b080f7af2f3716f/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)
 in eqasim-bs builds the population of Greater Braunschweig with 1,129,427 people twice, from the base grids and from CleanCensus 2022.
 Ten conditions were fixed in writing before the run, and all of them hold. A superseded version (v10) had missed three of them.
 
@@ -177,9 +182,10 @@ household share in percentage points, using area overlap.
 | Braunschweig, 31 December | 74 | 3.903 |
 | Wolfsburg, 31 March | 41 | 2.480 |
 
-The base grids have errors of 3.909 and 2.480 points, so that the registers show no difference between the two. Their dates and
-definitions differ from the census. The area comparisons cannot establish true household locations.
-Independent evidence at the level of rural cells is lacking. The national fit does not assign households to buildings.
+The base grids have errors of 3.909 and 2.480 points ([all versions](results/cleancensus_2022/comparison.txt)), so that the
+registers show no difference between the two. Their dates and definitions differ from the census. The area comparisons cannot
+establish true household locations. Independent evidence at the level of rural cells is lacking. The national fit does not assign
+households to buildings.
 
 ## Category totals
 

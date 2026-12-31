@@ -22,10 +22,11 @@ from the complete base grids (v8) in one step ([build](docs/CONFIG.md#national-b
 
 - **Ages of the 100 m cells:** The census table of eleven age groups enters as a
   [second measurement](docs/METHOD.md#second-measurement-of-the-cell-ages). The archive needs its 100 m table.
-- **Households:** The [reconciliation](docs/METHOD.md#household-reconciliation) holds every published size near itself, leaves gaps
-  within the census noise alone and goes three quarters of the way.
+- **Households:** The [reconciliation](docs/METHOD.md#household-reconciliation) holds every published size near itself, accepts gaps
+  within the census noise and goes three quarters of the way.
 - **Acceptance:** `tools/household_release.py` counts only missing persons beyond the noise and also checks the distance to the
-  published sizes and the mean age ([conditions](docs/DATA.md#tools-that-check-the-output)).
+  published sizes and the mean age ([conditions](docs/DATA.md#tools-that-check-the-output)). `tools/release_evidence.py` computes the
+  other figures of the documentation from the finished files, and `tools/verify_raw_data.py` also looks for the 100 m table of the ages.
 - **README:** New animated figures show the contradictions on a map, the second count of the ages, the household step, the results by
   federal state and the test with a synthetic population. All maps are drawn from the finished file.
 - **Profiles:** `superseded/config_v10.toml` holds the former standard. The number 11 was used for rejected variants.

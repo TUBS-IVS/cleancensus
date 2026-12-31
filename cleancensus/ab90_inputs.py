@@ -129,7 +129,7 @@ def load_anchors(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
 
 _AGE_ARCHIVE, = destatis_csv.DESTATIS_FINE_AGES
 _AGE_GROUPS = destatis_csv.DESTATIS_FINE_AGES[_AGE_ARCHIVE]["data_cols"]
-_AGE_CSV = destatis_csv.DESTATIS_FINE_AGES[_AGE_ARCHIVE]["csv_names"]["1km"].replace("_1km-", "_100m-")
+_AGE_CSV = destatis_csv.DESTATIS_FINE_AGES[_AGE_ARCHIVE]["cell_csv"]
 
 
 def load_fine_ages(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:

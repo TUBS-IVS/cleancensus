@@ -151,4 +151,4 @@ def strength(data: dict, width: int = kit.WIDE) -> tuple[str, dict]:
         body.append(text(words, 36 + (k * (w + 28) if wide else 0), y + 22 + (0 if wide else k * 38), 24, color))
     description = (f"Two curves over the share of the way that the household step goes. The household sizes explain {curve[0][1]:.1%} of the differences in the mean age at the start, {best[1]:.1%} at half the way, "
                    f"{chosen[1]:.1%} at three quarters and {curve[-1][1]:.1%} at the full way. Of the missing residents beyond the census noise, {chosen[2]:.0%} are left at three quarters. The limit is {limit:.0%}.")
-    return document(width, y + (54 if wide else 92), title, description, css, body), {"chosen": STRENGTH, **data}
+    return document(width, y + (54 if wide else 92), title, description, css, body), {"chosen": STRENGTH, "cells": data["cells"], "limit": limit, "curve": curve}

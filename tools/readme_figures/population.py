@@ -9,7 +9,6 @@ SECONDS = 13.0
 
 def population(data: dict, width: int = kit.WIDE) -> tuple[str, dict]:
     """Ten conditions are ticked off one after another, then the three errors shrink."""
-    data = data["population"]
     wide = width == kit.WIDE
     percent = lambda second: num(100 * second / SECONDS, 2) + "%"
     title = "Tested with a synthetic population"

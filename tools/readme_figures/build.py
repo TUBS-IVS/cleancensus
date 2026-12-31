@@ -16,10 +16,11 @@ from tools.readme_figures.regression import mean_age, regression
 from tools.readme_figures.second_count import second_count
 
 Figure = Callable[[int], tuple[str, dict]]  # width -> (svg, numbers shown)
+RESULTS = TABLES.parents[2] / "docs/results/cleancensus_2022"
 
 
-def load(name: str):
-    path = TABLES / name
+def load(name: str, folder: Path = TABLES):
+    path = folder / name
     if name.endswith(".csv"):
         with open(path, encoding="utf-8", newline="") as f:
             return [tuple(map(json.loads, row)) for row in list(csv.reader(f))[1:]]
@@ -32,9 +33,9 @@ def figures() -> dict[str, Figure]:
     region, small, classes = load("diagonal.csv"), load("ipf.json"), load("small_cells.json")
     cell, errors = load("regression.json"), load("mean_age.json")
     release = load("releases.json")
-    lights, final = load("contradictions.csv"), load("final_steps.json")
+    lights, evidence = load("contradictions.csv", RESULTS), load("evidence.json", RESULTS)
     study = load("annual-study.json")
-    with (TABLES.parents[2] / "docs/results/cleancensus_2022/residuals.csv").open(encoding="utf-8", newline="") as stream:
+    with (RESULTS / "residuals.csv").open(encoding="utf-8", newline="") as stream:
         fuel = next(r for r in csv.DictReader(stream) if r["profile"] == "national" and r["topic"] == "Energietraeger")
     return {
         "hero": lambda width: hero(squares, width),
@@ -53,11 +54,11 @@ def figures() -> dict[str, Figure]:
         "estimate": households.estimate,
         "household-bound": households.household_bound,
         "contradictions": lambda width: germany.contradictions(lights, width),
-        "second-count": lambda width: second_count(final, width),
+        "second-count": lambda width: second_count(evidence, width),
         "household-mix": household_step.household_mix,
-        "strength": lambda width: household_step.strength(final, width),
-        "states": lambda width: germany.states(lights, final, width),
-        "population": lambda width: population(final, width),
+        "strength": lambda width: household_step.strength(evidence, width),
+        "states": lambda width: germany.states(lights, evidence, width),
+        "population": lambda width: population(load("population.json"), width),
         "household-gain": lambda width: releases.household_gain(release, width),
         "annual-square": lambda width: annual.square(load("annual.json"), width),
         "annual-region": lambda width: annual.region(load("annual.json"), width),

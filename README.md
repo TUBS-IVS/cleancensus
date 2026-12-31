@@ -61,10 +61,11 @@ other. In **502,543 cells**, the published household sizes need over five reside
 </p>
 
 **What is left has a reason.** In 88 % of the remaining cells, the households of the whole square kilometer need more residents
-than it has, so that no shift between its cells can help. The brightest squares belong to university cities such as Würzburg,
-Göttingen, Regensburg and Jena. One explanation is the definition: the census counts people with a secondary residence in the household they
-live in ([quality report, p. 7](https://www.destatis.de/DE/Methoden/Qualitaet/Qualitaetsberichte/Bevoelkerung/zensus-2022.pdf?__blob=publicationFile&v=4)),
-but not as residents of the place ([census act, § 3](https://www.gesetze-im-internet.de/zensg_2021/BJNR185100019.html)).
+than it has ([counts](docs/results/cleancensus_2022/evidence.txt), section 2), so that no shift between its cells can help. The
+brightest squares belong to university cities such as Würzburg, Göttingen, Regensburg and Jena. One explanation is the definition:
+the census counts people with a secondary residence in the household they live in ([quality report, p.
+7](https://www.destatis.de/DE/Methoden/Qualitaet/Qualitaetsberichte/Bevoelkerung/zensus-2022.pdf?__blob=publicationFile&v=4)), but
+not as residents of the place ([census act, § 3](https://www.gesetze-im-internet.de/zensg_2021/BJNR185100019.html)).
 
 | In short | Before | CleanCensus 2022 |
 |---|---:|---:|
@@ -298,8 +299,10 @@ residents and its number of households, and the area keeps its number of househo
 Cell A in Figure 11 has 29 residents, but its households need 38, and cell B has room. Three rules limit the exchange:
 
 1. **Published numbers hold.** Every published number of households by size holds its estimate near itself. No estimate ends more
-   than four households away, the largest shift of the [noise model](docs/METHOD.md#noise-model), and distances above two count four times.
-2. **Small gaps stay.** Up to 1.41 missing residents per cell can come from the noise of a single number. The step leaves them alone.
+   than four households away, the largest shift of the [noise model](docs/METHOD.md#noise-model), unless the base grid was already
+   farther away. The part of a distance above two households counts four times.
+2. **Small gaps are accepted.** Up to 1.41 missing residents per cell can come from the noise of a single number. The step only
+   reduces what is missing beyond that.
 3. **Three quarters of the way.** The solver removes at least 90 % of the shortfall that can be removed beyond this tolerance. The
    grid goes three quarters of the way to this solution. In the example, the shortfall falls from 9 to 3.9 instead of 2.2.
 
@@ -516,9 +519,12 @@ in private households, since residents of homes belong to no household.
 <picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.23% after harmonization."></picture>
 
 The published breakdown can omit households, so the blue bars show only conflicts visible in the published data.
-Cells short by more than five people also count towards the threshold of more than two. Smaller gaps are left out, since the census
-noise of a single number can cause them, and the harmonization leaves them alone. The percentages describe contradictions between tables.
-They do not measure how many residents were missed or how accurately individual households were located.
+Cells short by more than five people also count towards the threshold of more than two. The percentages describe contradictions between
+tables. They do not measure how many residents were missed or how accurately individual households were located.
+
+**Smaller gaps do not become rarer.** Up to 1.41 missing residents per cell can come from the census noise of a single number, and the
+harmonization accepts them. Above one person, it therefore has more short cells than the published tables, 933,368 instead of 871,793
+([all thresholds](docs/results/cleancensus_2022/evidence.txt), section 1).
 
 Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **39,033 cells**.
 
@@ -543,14 +549,14 @@ It writes two separate Parquet reports and leaves all targets unchanged. Run
 
 Every state gains in both measures of Figure 15. One figure does not improve everywhere: in Hamburg, the household sizes explain the
 mean age slightly less than in the base grids, 28.2 instead of 28.7 %. They explain more in the other 15 states
-([all values](docs/results/cleancensus_2022/evidence.txt)).
+([all values](docs/results/cleancensus_2022/evidence.txt), section 5).
 
 ### Does it work in a synthetic population?
 
 The grids are made for synthetic populations. We therefore built the same population twice, from the base grids and from
 CleanCensus 2022, for the 1.1 million people of Greater Braunschweig. PopulationSim selects survey households so that they match the
 cells, and every household receives a home. Ten conditions had been written down before the run. All of them hold
-([run record](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
+([run record](https://github.com/TUBS-IVS/eqasim-bs/blob/4029b42e6ae3f01821cdb2f51b080f7af2f3716f/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
 
 <p align="center">
   <picture>
@@ -949,6 +955,7 @@ from new housing. A missing residential code alone leaves the estimate unchanged
 | `cleancensus/households.py`, `buildings.py` | Functions of the Braunschweig pilot |
 | `tools/download_raw_data.sh`, `verify_raw_data.py`, `download_zensus_grid.py` | Download and check of the raw data |
 | `tools/denoise_check.py` | Acceptance test of the regression |
+| `tools/household_release.py`, `release_evidence.py` | Acceptance test of the finished grids and the [figures](docs/results/cleancensus_2022) quoted here |
 | `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two runs |
 | `tools/make_hero_figure.py`, `make_attribute_gallery.py`, [`readme_figures/`](tools/readme_figures/README.md) | Maps and animated figures of this page |
 | `tools/joint_pilot.py`, `bs_extract.py`, `bs_replay.py`, `mid_exchange.py`, `synpop_pilot.py`, `variant_*.py` | Experiments of the Braunschweig pilot |

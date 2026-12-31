@@ -515,8 +515,8 @@ away from a cell instead of changing several classes a little.
    $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$. $B_*$ is the minimum under all the
    limits above, including the lower bounds.
 2. **A.** Keep the distance to the published size counts at or below its initial value when feasible. Otherwise take only
-   the extra distance needed to meet the preceding constraint. Distances above two households count four times, so that
-   several small distances are preferred to one large distance (ASSUMPTION, both values are set by hand).
+   the extra distance needed to meet the preceding constraint. The part of a distance above two households counts four times,
+   so that several small distances are preferred to one large distance (ASSUMPTION, both values are set by hand).
 3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries
    per cell for size, living arrangement, family type and senior status. Several solutions can tie.
 
@@ -533,9 +533,12 @@ census noise, unless the initial value already did. A dash in a published row co
 it stands for zero or a small number changed to zero. A cell without published households provides no anchor.
 
 The result is **three quarters of the way** from the initial values to this solution. All totals per cell, municipality and square
-are the same in both states and therefore also between them. The full way would overshoot: measured against the published mean age,
-the household sizes of the cells first get better and then worse with the strength of the step, in every federal state. The
-[design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md) holds the measurements and the choice.
+are the same in both states and therefore also between them. The full way would overshoot: measured against the published mean
+age, the household sizes of the cells first get better and then worse with the length of the step, in Germany and in each of the
+16 states. They fit best after 30 to 60 % of the way ([values by state](results/cleancensus_2022/evidence.txt), section 5). Three
+quarters is longer, because the step has to close enough of the contradictions as well. The [design
+note](superpowers/specs/2026-12-31-cleancensus-2022-design.md) describes how this length was chosen with figures of the
+Braunschweig region.
 
 <p align="center">
   <picture>

@@ -128,4 +128,4 @@ def second_count(data: dict, width: int = kit.WIDE) -> tuple[str, dict]:
                    f"The second table publishes 8 children under 3 and raises the estimate to {sums[1][0]:.1f}. In Germany, the error of the mean age falls from {rows[0][2]:.2f} to {rows[0][3]:.2f} years.")
     return (document(width, y + high, "A second count of the ages", description, css, body, defs),
             {"illustration": {"ten_year_groups": list(TEN_YEARS), "second_table": list(FINE), "first_estimate": [round(float(v), 2) for v in sums[0]], "estimate": [round(float(v), 2) for v in sums[1]]},
-             **data["mean_age"]})
+             "cells": data["mean_age"]["cells"], "groups": rows})

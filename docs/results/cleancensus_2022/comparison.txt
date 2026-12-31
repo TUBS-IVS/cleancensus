@@ -1,55 +1,21 @@
-Figures of CleanCensus 2022 (v12) that summary.json and evidence.txt do not hold. Computed on 2026-12-31 on the national
-files of v8, v10 and v12 and on the published 100 m tables.
+Checks of CleanCensus 2022 that need more than the national files, so that no tool of this repository writes them.
+All other figures are in summary.json (tools/household_release.py) and evidence.txt (tools/release_evidence.py).
+v8 = base grids, v10 = superseded version, v12 = working name of CleanCensus 2022. Computed on 2026-12-31.
 
-1. Cells whose household sizes need more residents than the cell has, 2,533,099 cells with published residents and households
-   published = published sizes against published residents, versions = fitted sizes against residents in private households
-   short by more than   published             v8                    v10                   v12
-   1 person             871,793 (34.42%)      933,544 (36.85%)      342,679 (13.53%)      933,368 (36.85%)
-   1.41 persons         871,793 (34.42%)      800,808 (31.61%)      268,104 (10.58%)      800,629 (31.61%)
-   2 persons            761,491 (30.06%)      631,075 (24.91%)      186,467 ( 7.36%)      364,077 (14.37%)
-   3 persons            664,017 (26.21%)      412,148 (16.27%)      101,629 ( 4.01%)      125,415 ( 4.95%)
-   4 persons            579,305 (22.87%)      265,153 (10.47%)       56,998 ( 2.25%)       57,815 ( 2.28%)
-   5 persons            502,543 (19.84%)      168,621 ( 6.66%)       33,151 ( 1.31%)       31,258 ( 1.23%)
-
-2. Fitted against published household sizes, all cells
-                                                                v8            v10           v12
-   absolute difference to all published size counts             5,558,254     6,335,293     5,638,923
-   the same with 0 for every dash of a published row            10,615,257    11,365,963    10,536,409
-   published counts with an estimate of at most one household   145,318       383,608       109,884
-   estimates below half the published count                     594,843       833,532       638,199
-
-3. Share of one-person households against the local registers, mean absolute error over the areas in percentage points,
-   weighted by the households of the register
+1. Share of one-person households against the local registers of both cities, which are no part of this repository.
+   The cells are divided among the areas by overlap. Mean absolute error over the areas in percentage points, weighted by the
+   households of the register
                                              v8       v10      v12
    Braunschweig, 74 areas, 31 Dec 2022       3.909    3.895    3.903
    Wolfsburg, 41 areas, 31 Mar 2022          2.480    2.480    2.480
 
-4. Equally good solutions, 43,660 cells of the Braunschweig region solved twice with ages that differ by at most 0.000003 persons
+2. Equally good solutions: the 43,660 cells of the Braunschweig region solved twice, with ages that differ by at most
+   0.000003 persons
    another solution in 13 cells of 4 square parts, 1.10 households in another size class in sum, at most 0.261 per cell and class
    shortfall 36,425.0867 in both, total change against v8 42,268.8807 in both
 
-5. Fitted against published household sizes by class, 2,557,261 cells with a published number of households
-   numbers = 5,537,627 published size counts, dashes = 9,805,939 fields without a count, 0 for each
-           distance to the numbers                per number        households in the dashes
-   size    v8          v12         change         v8      v12       v8          v12         change
-   1       1,586,013   1,589,078   +0.19%         1.026   1.028     1,174,813   1,141,051   -2.87%
-   2       1,530,205   1,614,108   +5.48%         0.923   0.973     1,179,038   1,091,030   -7.46%
-   3         945,024     955,639   +1.12%         0.910   0.920       989,800     974,700   -1.53%
-   4         823,262     822,868   -0.05%         1.002   1.001       921,454     918,234   -0.35%
-   5         425,204     421,225   -0.94%         1.377   1.364       503,572     498,082   -1.09%
-   6+        248,546     236,005   -5.05%         1.512   1.436       288,326     274,388   -4.83%
-   all     5,558,254   5,638,923   +1.45%         1.004   1.018     5,057,003   4,897,485   -3.15%
-   mean absolute shift of a number by the noise model of the denoising, true counts from 7 on: 1.079
-   households in these cells: 39,448,641 fitted, 39,615,530 published, 37,550,847 as sum of the published sizes
-   535,566 of the cells have no size count at all and hold 2,068,423 fitted households
-
-6. Residents that the households lack by age, computed with cleancensus.ab90_grid._gaps
-   65 and over = need of the households of seniors only and of mixed households, under 65 = of those without seniors and mixed ones
-                                                               65 and over                     under 65
-   cells                        ages                 v8         v12        change    v8         v12        change
-   all 3,148,482                of each version      882,429    908,502    +2.95%    880,226    715,795    -18.68%
-   all 3,148,482                of v12 for both      946,800    908,502    -4.04%    892,529    715,795    -19.80%
-   region, 43,660               of each version       12,149     12,716    +4.67%     12,631     10,161    -19.55%
-   region, 43,660               of v12 for both       13,155     12,716    -3.34%     12,853     10,161    -20.94%
-   The sums of the consistency reports, 844,781 and 876,027 or 833,784 and 671,549, come from different cells: the rule checks
-   3,033,862 cells of v8 and 3,065,793 of v12, those whose ages and household tables agree.
+3. Section 8 of evidence.txt for the 43,660 cells of the Braunschweig region: residents that the households lack by age
+                                              65 and over    under 65
+   v8                                              12,149      12,631
+   v8 with the ages of v12                         13,155      12,853
+   v12                                             12,716      10,161

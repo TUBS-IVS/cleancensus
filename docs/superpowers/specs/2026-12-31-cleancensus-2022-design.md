@@ -37,7 +37,7 @@ Deutschland ohne die Region Braunschweig, 2.444.349 Zellen, Mischung aus v8 und 
 Der Vorabtest vom 31.12.2026 hatte zwei Änderungen am Verfahren gebracht, die hier übernommen sind:
 
 - **Jede veröffentlichte Größenzahl ist ein Anker**, nicht nur die 7 % in stimmigen Zellen. Ein Wert endet höchstens 4 Haushalte
-  von seiner Zahl entfernt, außer er lag schon in v8 weiter weg. Abstände über 2 zählen vierfach. Eine leere Klasse einer
+  von seiner Zahl entfernt, außer er lag schon in v8 weiter weg. Der Teil eines Abstands über 2 zählt vierfach. Eine leere Klasse einer
   veröffentlichten Zeile zählt als 0, aber ohne feste Grenze.
 - **Toleranz:** Fehlen einer Zelle bis zu 1,41 Personen, greift der Schritt nicht ein. Das ist die Standardabweichung des Rauschens
   einer veröffentlichten Zahl.
@@ -102,8 +102,9 @@ und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 **Altersgrenzen der Haushalte:** Jede Fassung an ihren eigenen Altersjahren gemessen, fehlen den Haushalten mit Senioren in der
 Region 12.716 Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten mit Jüngeren 10.161 Personen unter 65 (v8: 12.631, −19,6 %).
 Zusammen sind es 7,7 % weniger. Der Anstieg bei den Senioren kommt von den neuen Altersjahren: Gemessen an diesen fehlen den
-Haushalten von v8 13.155 Personen ab 65, und der Haushaltsabgleich senkt das um 3,3 %. Keine Bedingung der Abnahme misst das.
-Bundesweite Zahlen: [comparison.txt](../../results/cleancensus_2022/comparison.txt), Abschnitt 6.
+Haushalten von v8 13.155 Personen ab 65, und der Haushaltsabgleich senkt das um 3,3 %. Keine Bedingung der Abnahme misst das
+([Zahlen der Region](../../results/cleancensus_2022/comparison.txt), Abschnitt 3).
+Bundesweite Zahlen: [evidence.txt](../../results/cleancensus_2022/evidence.txt), Abschnitt 8.
 
 **Geprüft und nicht übernommen:**
 
@@ -141,7 +142,7 @@ Dazu: erklärter Anteil bundesweit ohne die Region nicht unter v8, und die Zelle
 - **Haushaltsgrößen:** Ob v12 näher an der veröffentlichten Tabelle liegt, hängt von der Lesart der Striche ab. Nur an den Zahlen
   gemessen ist der Abstand 1,5 % größer als in v8, mit 0 für jeden Strich 0,7 % kleiner. Bedingung 7 (höchstens 3,5 % darüber) hält
   in beiden Lesarten. Der Gewinn liegt in der Stimmigkeit mit Einwohnern und Durchschnittsalter, nicht in den Größen selbst.
-- **Modell:** Alle zehn Bedingungen des Kontrolllaufs erfüllt ([Laufbericht](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
+- **Modell:** Alle zehn Bedingungen des Kontrolllaufs erfüllt ([Laufbericht](https://github.com/TUBS-IVS/eqasim-bs/blob/4029b42e6ae3f01821cdb2f51b080f7af2f3716f/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
   Damit gilt Entscheidung 3: CleanCensus 2022 ist die Produktionsfassung.
 - **Datei des Kontrolllaufs:** Sie hatte noch neun Alterssummen von v8, die PopulationSim nicht liest. Die Ziele aus der bundesweiten Datei
   weichen um höchstens 0,001 ab, außer in 12 von 43.598 Zellen mit einer anderen, gleich guten Lösung der Haushaltsgrößen. Die
