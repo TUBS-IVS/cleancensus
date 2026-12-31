@@ -3,7 +3,7 @@
 
 Both inputs are finished 100 m cell files with the same cells in the same order. The facts about a cell (residents,
 residents outside private households, households, mean household size) are taken from the candidate. The summary goes
-to a JSON file; pairs are ``[reference, candidate]``. The exit code is 1 if one of the six acceptance conditions fails.
+to a JSON file; pairs are ``[reference, candidate]``. The exit code is 1 if one of the eight acceptance conditions fails.
 
     python -m tools.household_release --reference CELLS --candidate CELLS --raw DIR --out JSON
 
@@ -22,21 +22,26 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from cleancensus import households as h
-from cleancensus.ab90_grid import OUTSIDE, RAW_POP, private_residents
+from cleancensus.ab90_grid import OUTSIDE, RAW_POP, V12_RULE, private_residents
 from cleancensus.ab90_inputs import load_published, load_sizes
 from cleancensus.plausibility import HH_RAW
+from cleancensus.yardstick import mean_age_error
 
 AVG_SIZE = "DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter"
-COLUMNS = [h._CELL, RAW_POP, HH_RAW, h._POP, h.HH_ADJ_100, OUTSIDE, AVG_SIZE, *h._CATEGORIES]
+AVG_AGE = "Durchschnittsalter_Durchschnittsalter_100m-Gitter"
+COLUMNS = [h._CELL, RAW_POP, HH_RAW, h._POP, h.HH_ADJ_100, OUTSIDE, AVG_SIZE, AVG_AGE, *h._CATEGORIES]
 MIN_HOUSEHOLDS = 15          # below this the published mean household size says too little about a cell
-MAX_SHORTFALL_RATIO = 0.45   # missing persons of the candidate as a share of the reference's
+NOISE_PERSONS = V12_RULE.gap_tolerance  # a smaller shortfall of a cell can come from the census noise alone
+MAX_SHORTFALL_RATIO = 0.45   # missing persons beyond the noise, as a share of the reference's
+MAX_DISTANCE_RATIO = 1.035   # distance to the published size rows: half of the increase that v10 had over v8
 
-# The first five acceptance conditions: the candidate must not exceed the reference.
+# In these six acceptance conditions the candidate must not exceed the reference.
 _NOT_ABOVE = (("emptied_sizes", "Published size classes below 0.5"),
               ("emptied_other", "Published values of the three other tables below 0.5"),
               ("six_plus_in_home_cells", "Households of six or more persons in cells with homes"),
               ("size_error_home", "Error of the mean household size in cells with homes"),
-              ("size_error_other", "Error of the mean household size in all other cells"))
+              ("size_error_other", "Error of the mean household size in all other cells"),
+              ("mean_age_error", "Error of the published mean age, years"))
 
 
 def _short(gap: np.ndarray, persons: int) -> int:
@@ -50,8 +55,22 @@ def _mean_error(need, households, published, mask) -> float:
     return float(np.average(np.abs(need[mask] / households[mask] - published[mask]), weights=households[mask]))
 
 
-def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarray, published: np.ndarray) -> dict:
+def mean_ages(path: Path) -> np.ndarray:
+    """Mean age of every cell of a file from its single ages, NaN without persons."""
+    out = []
+    for batch in pq.ParquetFile(path).iter_batches(columns=h._AGES, batch_size=131072):
+        ages = np.nan_to_num(np.column_stack([batch.column(a).to_numpy(zero_copy_only=False) for a in h._AGES]))
+        persons = ages.sum(axis=1)
+        out.append(np.divide(ages @ np.arange(len(h._AGES)), persons, out=np.full(len(ages), np.nan), where=persons > 0))
+    return np.concatenate(out)
+
+
+def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarray, published: np.ndarray,
+              ages: Sequence[np.ndarray]) -> dict:
     """Compare two releases; sizes and published come from load_sizes and load_published for their cells.
+
+    ``ages`` are the ``mean_ages`` of the reference and the candidate. The published mean age is no input of any
+    step. It is compared where all residents of a cell live in private households.
 
     The pairs ``at_most_one_sizes`` and ``below_half_sizes`` are reported only. The lower bound of one household
     keeps neither of them from growing.
@@ -59,9 +78,9 @@ def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarra
     if not np.array_equal(reference[h._CELL].to_numpy(), candidate[h._CELL].to_numpy()):
         raise ValueError("Reference and candidate need the same cells in the same order")
     before, after = values = [frame[h._CATEGORIES].to_numpy(dtype=float) for frame in (reference, candidate)]
-    population, households, raw_pop, hh_raw, outside, average = (
+    population, households, raw_pop, hh_raw, outside, average, average_age = (
         candidate[column].to_numpy(dtype=float, na_value=np.nan)
-        for column in (h._POP, h.HH_ADJ_100, RAW_POP, HH_RAW, OUTSIDE, AVG_SIZE))
+        for column in (h._POP, h.HH_ADJ_100, RAW_POP, HH_RAW, OUTSIDE, AVG_SIZE, AVG_AGE))
     # A missing count would pass every comparison below unnoticed.
     if not all(np.isfinite(array).all() for array in (before, after, population, households)):
         raise ValueError("Household counts and residents must be finite")
@@ -73,6 +92,8 @@ def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarra
     home = outside > 0
     comparable = (raw_pop > 0) & (hh_raw > 0)
     judged = (households >= MIN_HOUSEHOLDS) & (average > 0)
+    aged = comparable & ~home & np.isfinite(average_age) & np.isfinite(ages[0]) & np.isfinite(ages[1])
+    rows = hh_raw > 0
     stated_sizes = sizes > 0
     stated_other = published[:, 6:]
     six = [float(v[:, 5].sum()) for v in values]
@@ -88,6 +109,7 @@ def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarra
         "above_one_all": _short(gap_all[1][comparable], 1),
         "above_five_all": _short(gap_all[1][comparable], 5),
         "shortfall_private": [float(np.maximum(0., gap).sum()) for gap in gap_private],
+        "shortfall_beyond_noise": [float(np.maximum(0., gap - NOISE_PERSONS).sum()) for gap in gap_private],
         "shortfall_all": [float(np.maximum(0., gap).sum()) for gap in gap_all],
         "short_cells_gt1": [_short(gap, 1) for gap in gap_private],
         "short_cells_gt5": [_short(gap, 5) for gap in gap_private],
@@ -99,6 +121,9 @@ def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarra
         "published_sizes": int(stated_sizes.sum()),
         "emptied_sizes": [int((v[:, :6][stated_sizes] < .5).sum()) for v in values],
         "distance_sizes": [float(np.abs(v[:, :6][stated_sizes] - sizes[stated_sizes]).sum()) for v in values],
+        "distance_rows": [float(np.abs(v[rows, :6] - np.nan_to_num(sizes[rows])).sum()) for v in values],
+        "mean_age_cells": int(aged.sum()),
+        "mean_age_error": [mean_age_error(age[aged], average_age[aged], raw_pop[aged]) for age in ages],
         "at_most_one_sizes": [int((v[:, :6][stated_sizes] <= 1 + 1e-6).sum()) for v in values],
         "below_half_sizes": [int((v[:, :6][stated_sizes] < .5 * sizes[stated_sizes]).sum()) for v in values],
         "published_other": int(stated_other.sum()),
@@ -109,16 +134,18 @@ def summarize(reference: pd.DataFrame, candidate: pd.DataFrame, sizes: np.ndarra
 
 
 def accept(summary: dict) -> list[str]:
-    """The acceptance conditions 1 to 6 that the candidate fails, empty if it is accepted."""
+    """The acceptance conditions 1 to 8 that the candidate fails, empty if it is accepted."""
     failed = []
     for key, what in _NOT_ABOVE:
         reference, candidate = summary[key]
         if not candidate <= reference:  # not "candidate > reference": a NaN must fail
             failed.append(f"{what}: {candidate:.6g}, allowed at most {reference:.6g} as in the reference.")
-    reference, candidate = summary["shortfall_private"]
-    if not candidate <= MAX_SHORTFALL_RATIO * reference:
-        failed.append(f"Missing persons against residents in private households: {candidate:.0f}, allowed at most "
-                      f"{MAX_SHORTFALL_RATIO:.0%} of the reference's {reference:.0f}.")
+    for key, what, ratio in (
+            ("shortfall_beyond_noise", f"Missing persons above {NOISE_PERSONS} per cell", MAX_SHORTFALL_RATIO),
+            ("distance_rows", "Distance to the published rows of household sizes", MAX_DISTANCE_RATIO)):
+        reference, candidate = summary[key]
+        if not candidate <= ratio * reference:
+            failed.append(f"{what}: {candidate:.0f}, allowed at most {ratio:.1%} of the reference's {reference:.0f}.")
     return failed
 
 
@@ -133,10 +160,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     reference, candidate = (pq.read_table(path, columns=COLUMNS).to_pandas()
                             for path in (args.reference, args.candidate))
     cells = candidate[[h._CELL]]
-    summary = summarize(reference, candidate, load_sizes(cells, args.raw), load_published(cells, args.raw))
+    summary = summarize(reference, candidate, load_sizes(cells, args.raw), load_published(cells, args.raw),
+                        [mean_ages(args.reference), mean_ages(args.candidate)])
     args.out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     failed = accept(summary)
-    print("\n".join(failed) or "All six acceptance conditions are met.", flush=True)
+    print("\n".join(failed) or "All eight acceptance conditions are met.", flush=True)
     return 1 if failed else 0
 
 

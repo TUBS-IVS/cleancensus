@@ -485,7 +485,8 @@ Three ways to share the groups were compared:
 
 ### Household reconciliation
 
-The national AB90 pass starts with the fitted and denoised grids. It treats each intersection of a municipality
+The national household step (AB90) starts with the fitted and denoised grids and, in CleanCensus 2022, with the
+[updated ages](#second-measurement-of-the-cell-ages). It treats each intersection of a municipality
 and a 1 km square separately. No household weight crosses either boundary. A cell without a municipality
 key keeps its original values. The grid uses municipal boundaries as of 1 January 2022.
 
@@ -495,6 +496,9 @@ households. This is `POP_TOTAL_100m_adj` minus the estimated
 as zero. The shortfall is $d_i = \max(0, \sum_{k=1}^6 k h_{ik} - p_i)$. Six is the lower bound of the open class.
 An excess of residents in another cell cannot cancel a positive shortfall. In particular,
 the measure does not determine the size of the largest households.
+
+A shortfall of up to 1.41 persons can come from the census noise of a single published number. The step leaves it alone: in the
+following, $d_i$ stands for the part above 1.41.
 
 The [solver](../cleancensus/ab90.py) keeps population and household totals fixed per cell. It preserves
 the four household tables' shared groups, their class sums within the intersection and the existing
@@ -510,18 +514,26 @@ away from a cell instead of changing several classes a little.
 1. **B.** Minimize the sum of shortfalls. If the starting sum is $B_0$ and the attainable minimum is
    $B_*$, require the remaining steps to stay at or below $B_0 - 0.9(B_0 - B_*)$. $B_*$ is the minimum under all the
    limits above, including the lower bounds.
-2. **A.** Keep the total absolute distance to eligible published size counts at or below its initial value
-   when feasible. Otherwise take only the extra distance needed to meet the preceding constraint.
+2. **A.** Keep the distance to the published size counts at or below its initial value when feasible. Otherwise take only
+   the extra distance needed to meet the preceding constraint. Distances above two households count four times.
 3. **Minimum change.** Among feasible solutions minimize the sum of absolute changes to the 21 entries
    per cell for size, living arrangement, family type and senior status. Several solutions can tie.
 
-Eligible rows have positive population and household totals. Reported sizes must add to the household total
-and their minimum demand must fit the population. Only explicit numeric entries, including numeric zeros,
-are used as anchors. The descriptive source audit records a dash as a released zero. The optimization
-deliberately gives that symbol no weight. An absent row provides no anchor.
+Every published size count is an anchor. No result lies more than four households from its number, the largest shift of the
+census noise, unless the initial value already did. A dash in a published row counts as 0 in step 2, but without this bound, since
+it stands for zero or a small number changed to zero. A cell without published households provides no anchor.
+
+The result is **three quarters of the way** from the initial values to this solution. All totals per cell, municipality and square
+are the same in both states and therefore also between them. The full way would overshoot: measured against the published mean age,
+the household sizes of the cells first get better and then worse with the strength of the step, in every federal state. The
+[design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md) holds the measurements and the choice.
+
+The superseded versions v8.1 to v10 went the full way without a tolerance. Their anchors were only the rows whose sizes add to
+the household total and fit the population, and a dash gave no anchor.
 
 The implementation allows a numerical reserve of `1e-7` where needed and checks the solution at `1e-6`.
-These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.
+A conflict with the residents of an age group may grow by 0.0001 persons in the last step, since the tables of v8 differ by rounding
+residues. These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.
 See the [national results](RELEASES.md) for the measured shortfalls and limits of this check.
 
 ## 4. Orphan imputation (`impute_orphan_rows_100m`)
@@ -1239,10 +1251,11 @@ them to the classes that are published for the square or cell itself:
 The fine groups (`fine_age_groups`) describe how the classes of the other two tables are divided further inside a square, for example
 the persons aged 10 to 17 into the ages 10 to 15 and 16 to 17. Without them, this division would be the one of the area above.
 
-They are not used at 100 m. At this level, eleven classes represent a handful of persons, so that the table mainly consists of
-census noise and would make the ages worse. In addition, the denoising ([section 7](#7-denoising-of-the-100-m-cells-denoise))
-has no corrected values for them. The cells therefore receive the division of their 1 km square. The measurements are documented in
-the [design note](superpowers/specs/2026-12-23-fine-age-groups-design.md).
+The fit does not use them at 100 m. At this level, eleven classes represent a handful of persons, so that the table mainly consists
+of census noise and would make the ages worse if it were fitted directly
+([measurements](superpowers/specs/2026-12-23-fine-age-groups-design.md)). In addition, the denoising
+([section 7](#7-denoising-of-the-100-m-cells-denoise)) has no corrected values for them. The cells therefore first receive the
+division of their 1 km square. CleanCensus 2022 then uses the table as a [second measurement](#second-measurement-of-the-cell-ages).
 
 The fit follows the scheme of [section 3](#3-trust-blended-downscaling-downscale_topic), but it scales whole age classes instead of
 single categories. At 10 km, the published classes count with 99 %. At 1 km and 100 m, their weight depends on the number of
@@ -1253,6 +1266,34 @@ w = 0.40 + 0.60 \cdot \min\left(1, \frac{t}{100}\right)
 ```
 
 With denoising, the classes of the 100 m cells count in full.
+
+### Second measurement of the cell ages
+
+The table of the eleven fine groups counts the persons of a cell once more, with noise of its own. The national build of
+[CleanCensus 2022](CONFIG.md#national-build) combines it with the finished ages (`fine_ages.py`). For a cell, let $x$ be the
+fitted persons in the sixteen age intervals between the borders of the ten-year and the fine groups, $H$ the matrix that adds them
+up to the eleven groups, and $y$ the published numbers, with 0 for a dash. The new estimate is the best linear one:
+
+```math
+x' = x + V H^\top \left(H V H^\top + R\right)^{-1} (y - Hx)
+```
+
+$R$ is the noise of the published numbers, $2.0 \cdot (1 - e^{-Hx})$ per group, since a true zero is published without noise.
+$V$ is the error of the fitted ages. It has two parts, and this matters: the total of a ten-year group is known well, its division
+into single ages is not. If every group is treated alone, the ages get worse.
+
+| Part of the error | Variance |
+|---|---|
+| Total of a ten-year group with $M$ persons | $\min(0.3 M, 1.4)$ |
+| Division inside a ten-year group | $0.7$ per person |
+| Total of the cell | $0$, the residents are fixed |
+
+Inside an interval, the single ages keep their proportions. No interval falls below 2 % of its former value. Afterwards the cells of
+a square are scaled until every age has the persons of the square again and every cell its residents. Men and women change like the
+age itself. Cells without published residents and cells without a square stay as they are.
+
+The published mean age is no input of any step, so that it can judge the result. The sources of the constants, the gain by cell size
+and state and the tables that brought no gain are documented in the [design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md).
 
 ### Age by sex (`gender` stage)
 

@@ -458,8 +458,8 @@ Then verify the downloaded archives, municipal boundaries, RegioStaR workbook an
 uv run python tools/verify_raw_data.py
 ```
 
-Follow the [three national commands and dry run](docs/CONFIG.md#configuration) in order. The first run builds the base grids.
-The next reconciles the household tables. The last balances independent categories and checks both grids.
+Follow the [two national commands and dry run](docs/CONFIG.md#configuration) in order. The first run builds the base grids.
+The second updates the ages of the cells, reconciles the household tables, balances the independent categories and checks both grids.
 Keep the completed grids, their reports and the original Destatis archives for subsequent steps.
 
 1. **Installation:** The environment is managed with [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -470,7 +470,7 @@ Keep the completed grids, their reports and the original Destatis archives for s
 
 | File | Content |
 |---|---|
-| [`config_denoise.toml`](config_denoise.toml) | Final national fit after the [household adjustment](docs/CONFIG.md#national-household-adjustment) |
+| [`config_denoise.toml`](config_denoise.toml) | CleanCensus 2022, the [national build](docs/CONFIG.md#national-build) on the finished base grids |
 | `config_mid_controls.toml` | National fit without the [regression against census noise](#regression-against-the-census-noise) |
 | `config_full.toml` | All 22 topics with independent category balancing, without the national household adjustment |
 | `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship |
@@ -496,7 +496,7 @@ Keep the output of each completed step. Use `--force` only to replace the select
 The household adjustment can reuse verified blocks after an interruption. The category adjustment rereads the completed household fit.
 
 In the raw-data pipeline, finished stages are skipped. For caches created before the final category
-correction, follow the [upgrade instructions](docs/CONFIG.md#national-residual-correction).
+correction, follow the [upgrade instructions](docs/CONFIG.md#national-build).
 `--from <stage>` skips the stages
 before the given one, and `--force` computes finished stages again. Before the first stage starts, the pipeline compares the
 settings stored in existing files with the configuration. It refuses to build on files with other settings and names the command

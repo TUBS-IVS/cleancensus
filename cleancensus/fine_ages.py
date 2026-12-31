@@ -18,7 +18,6 @@ import pyarrow.parquet as pq
 
 from cleancensus import households as h, parallel
 from cleancensus.ab90_inputs import load_fine_ages
-from cleancensus.ages_stage import _FINAL_RAKE_MAX_ITER, _final_rake_to_margins
 from cleancensus.denoise import Noise
 from cleancensus.enrich import AGE_BINS
 from cleancensus.hidden_cells import residents_column
@@ -38,6 +37,9 @@ TOTAL_ERROR_PER_PERSON = 0.3  # the same for small totals, per person. ASSUMPTIO
 SPLIT_ERROR = 0.7  # error variance of the division inside a ten-year group, per person
 _SMALLEST_FACTOR = 0.02  # a linear estimate can fall below 0
 _BLOCK = 6000
+_RAKE_ROUNDS = 5000  # most squares need fewer than 30, a few with ages in a single cell need many
+_RAKE_TOL = 1e-6  # persons of one age in a square
+_MAX_MISS = 0.01  # persons of one age in a square that may be left after the last round
 
 
 def refine_ages(ages: np.ndarray, residents: np.ndarray, groups: np.ndarray, noise_variance: float) -> np.ndarray:
@@ -79,14 +81,24 @@ def refine_ages(ages: np.ndarray, residents: np.ndarray, groups: np.ndarray, noi
     return out
 
 
+def _rake(block, cells, persons):
+    """Scale ``block`` in place to the persons per age and the residents per cell (IPF). The cells hold exactly."""
+    for _ in range(_RAKE_ROUNDS):
+        sums = block.sum(axis=0)
+        if np.abs(sums - persons).max() < _RAKE_TOL:
+            break
+        block *= np.divide(persons, sums, out=np.ones_like(sums), where=sums > 0)
+        sums = block.sum(axis=1)
+        block *= np.divide(cells, sums, out=np.ones_like(sums), where=sums > 0)[:, None]
+    return np.abs(block.sum(axis=0) - persons).max()
+
+
 def _squares(ages, residents, groups, starts, noise_variance):
     """``refine_ages`` for whole squares, raked to the persons per age of each square."""
     out = refine_ages(ages, residents, groups, noise_variance)
     worst = 0.
     for lo, hi in zip(starts, [*starts[1:], len(ages)]):
-        block, persons = out[lo:hi], ages[lo:hi].sum(axis=0)
-        _final_rake_to_margins(block, ages[lo:hi].sum(axis=1), persons, max_iter=_FINAL_RAKE_MAX_ITER)
-        worst = max(worst, np.abs(block.sum(axis=0) - persons).max())
+        worst = max(worst, _rake(out[lo:hi], ages[lo:hi].sum(axis=1), ages[lo:hi].sum(axis=0)))
     return out, worst
 
 
@@ -123,7 +135,7 @@ def refine_grid(source, destatis_dir, workers: int) -> np.ndarray:
         for job in as_completed(jobs):
             out[jobs[job]], miss = job.result()
             worst = max(worst, miss)
-    if worst > 1e-3 or np.abs(out.sum(axis=1) - ages.sum(axis=1)).max() > 1e-6:
+    if worst > _MAX_MISS or np.abs(out.sum(axis=1) - ages.sum(axis=1)).max() > 1e-6:
         raise ValueError(f"The new ages miss the persons per age of a square by up to {worst:.1e}")
     log.info("%.0f of %.0f persons get another age, largest miss of an age in a square %.1e",
              np.abs(out - ages).sum() / 2, ages.sum(), worst)

@@ -197,6 +197,10 @@ used for the [single ages](METHOD.md#single-ages-ages-stage). The intermediate f
 contain them as published (`Unter3_Alter_INFR_1km-Gitter` to `a75undaelter_Alter_INFR_1km-Gitter`), whereas the 100 m files do not.
 The total of the table (`Insgesamt_Bevoelkerung`) is not taken over.
 
+The [national build](CONFIG.md#national-build) reads the 100 m table of the same archive as a
+[second measurement of the ages](METHOD.md#second-measurement-of-the-cell-ages). It stops if the table names other residents than the
+population table.
+
 ### Tenure columns (when `derived_tenure = true`)
 
 | Column at 1 km and 100 m | Content |
@@ -392,19 +396,23 @@ Three tools in `tools/` work on finished files. They change nothing in the outpu
 |---|---|---|
 | Comparison of a 100 m file with the municipal tables of the census | `uv run python -m tools.check_municipalities <100 m file> --tables <folder> --out check.csv` | Log and CSV with one row per file and table: the share in the wrong class for all municipalities and for four size classes. With `--persons`, also the persons outside private households |
 | Measurement of the constants of the small-cell rules | `uv run python -m tools.small_cell_constants --merged <folder> --quotes <folder> --out constants.json` | Log and JSON with the totals, sizes, profiles and owner supplements, measured again on the merged tables |
-| Check of a new household release against its reference | `uv run python -m tools.household_release --reference <100 m file> --candidate <100 m file> --raw <folder> --out summary.json` | JSON with the measures of the reference and the candidate. The exit code is 1 if one of the six conditions below fails |
+| Check of a new household release against its reference | `uv run python -m tools.household_release --reference <100 m file> --candidate <100 m file> --raw <folder> --out summary.json` | JSON with the measures of the reference and the candidate. The exit code is 1 if one of the eight conditions below fails |
 
-The check of a household release has six conditions. In conditions 1 to 5, the candidate must not exceed the reference.
+The check of a household release has eight conditions. In conditions 1 to 5 and 8, the candidate must not exceed the reference.
 
 1. Published size classes below 0.5 households
 2. Published values of the three other household tables below 0.5
 3. Households of six or more persons in cells with homes
 4. Error of the mean household size in cells with homes
 5. Error of the mean household size in all other cells
-6. Persons missing against the residents in private households, at most 45 % of those of the reference
+6. Persons missing against the residents in private households, as far as they exceed 1.41 per cell, at most 45 % of those of the
+   reference. A smaller gap can come from the census noise alone
+7. Distance to the published rows of household sizes, with 0 for a dash, at most 3.5 % above the reference. This is half of the
+   increase that v10 had over v8
+8. Error of the mean age against the published one, in cells without residents outside private households
 
 Conditions 1 and 2 hold by construction for a candidate that applies the
-[lower bounds](METHOD.md#household-reconciliation) to this reference. The limit of 45 % is a chosen value.
+[lower bounds](METHOD.md#household-reconciliation) to this reference. The limits of 45 % and 3.5 % are chosen values.
 
 ---
 

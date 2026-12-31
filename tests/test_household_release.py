@@ -21,6 +21,7 @@ def frames():
     ref[HH_RAW] = [3., 3., np.nan]
     ref[h.HH_ADJ_100] = 2.
     ref[AVG] = [2., 1.5, np.nan]
+    ref[tool.AVG_AGE] = [40., 50., np.nan]
     sizes = h._CATEGORIES[:6]
     ref.loc[:, sizes] = [[0, 1, 0, 0, 0, 1], [1, 1, 0, 0, 0, 0], [0, 2, 0, 0, 0, 0]]
     ref.loc[0, h._CATEGORIES[7]] = 1.
@@ -32,7 +33,10 @@ def frames():
     published = np.zeros((3, 21), dtype=bool)
     published[:, :6] = published_sizes > 0
     published[0, 7] = True
-    return ref, cand, published_sizes, published
+    return ref, cand, published_sizes, published, AGES
+
+
+AGES = [np.array([43., 60., 10.]), np.array([41., 90., np.nan])]
 
 
 def test_every_key_follows_its_definition(monkeypatch):
@@ -50,51 +54,66 @@ def test_every_key_follows_its_definition(monkeypatch):
     assert (s["published_other"], s["emptied_other"]) == (1, [0, 1])
     assert s["at_most_one_sizes"] == [4, 4] and s["below_half_sizes"] == [4, 4]
     assert s["moved_share"] == 2 / 6 and s["moved_share_six"] == 1.
+    # Rows of a and b against 0-3-0-0-0-3 and 3-3-0-0-0-0: 4 + 4 before, 6 + 6 after.
+    np.testing.assert_allclose(s["shortfall_beyond_noise"], [4 - 1.41, 2 - 1.41])
+    assert s["distance_rows"] == [8., 12.] and s["mean_age_cells"] == 1
     failed = tool.accept(s)
-    assert len(failed) == 5 and not any("other cells" in text for text in failed)
+    assert len(failed) == 5 and not any("other cells" in text or "beyond" in text for text in failed)
+
+
+def test_the_mean_age_is_judged_in_cells_without_a_home_after_removing_the_common_shift(tmp_path):
+    ref, cand, sizes, published, _ = frames()
+    frame, other = (pd.concat([f] * 2, ignore_index=True).assign(**{h._CELL: list("abcdef")}) for f in (ref, cand))
+    ages = [np.array([43., 0., 0., 47., 0., 0.]), np.array([41., 0., 0., 41., 0., 0.])]
+    s = tool.summarize(frame, other, np.tile(sizes, (2, 1)), np.tile(published, (2, 1)), ages)
+    assert s["mean_age_cells"] == 2 and s["mean_age_error"] == [2., 0.]
+    file = pd.DataFrame(0., index=range(3), columns=h._AGES)
+    file.loc[0, ["AGE_30", "AGE_40"]] = file.loc[1, "AGE_100"] = 2.
+    file.to_parquet(tmp_path / "cells.parquet")
+    np.testing.assert_array_equal(tool.mean_ages(tmp_path / "cells.parquet"), [35., 100., np.nan])
 
 
 def test_shrunken_classes_are_measured_against_one_household_and_half_the_published_count():
-    ref, cand, published_sizes, published = frames()
+    ref, cand, published_sizes, published, ages = frames()
     stated = [(0, 1), (0, 5), (1, 0), (1, 1)]                  # the four published size counts
     for (row, size), count, old, new in zip(stated, [3., 3., 8., 3.], [1., 1. + 5e-7, 4., 1.5], [.5, 1.2, 3.9, 3.]):
         published_sizes[row, size] = count
         ref.loc[row, h._CATEGORIES[size]] = old
         cand.loc[row, h._CATEGORIES[size]] = new
-    s = tool.summarize(ref, cand, published_sizes, published)
+    s = tool.summarize(ref, cand, published_sizes, published, ages)
     assert s["at_most_one_sizes"] == [2, 1]                    # 1 + 5e-7 still counts as one household
     assert s["below_half_sizes"] == [2, 3]                     # 1.5 of 3 is half, not below it
 
 
 def test_a_candidate_within_all_limits_is_accepted():
-    ref, cand, sizes, published = frames()
-    s = tool.summarize(ref, cand, sizes, published)
-    s.update(emptied_sizes=[2, 2], emptied_other=[1, 1], six_plus_in_home_cells=[1., 1.],
-             size_error_home=[.3, .3], size_error_other=[.3, .2], shortfall_private=[100., 44.])
+    s = tool.summarize(*frames())
+    s.update(emptied_sizes=[2, 2], emptied_other=[1, 1], six_plus_in_home_cells=[1., 1.], mean_age_error=[2., 1.9],
+             size_error_home=[.3, .3], size_error_other=[.3, .2], shortfall_beyond_noise=[100., 44.], distance_rows=[100., 103.])
     assert tool.accept(s) == []
-    s["shortfall_private"] = [100., 46.]
-    assert len(tool.accept(s)) == 1
+    for key, pair in (("shortfall_beyond_noise", [100., 46.]), ("distance_rows", [100., 104.]), ("mean_age_error", [2., 2.1])):
+        assert len(tool.accept(s | {key: pair})) == 1
 
 
-@pytest.mark.parametrize("key", ["emptied_sizes", "emptied_other", "six_plus_in_home_cells",
-                                 "size_error_home", "size_error_other", "shortfall_private"])
+NOT_ABOVE = ["emptied_sizes", "emptied_other", "six_plus_in_home_cells", "size_error_home", "size_error_other", "mean_age_error"]
+
+
+@pytest.mark.parametrize("key", [*NOT_ABOVE, "shortfall_beyond_noise", "distance_rows"])
 def test_a_missing_value_is_never_accepted(key):
-    s = dict.fromkeys(["emptied_sizes", "emptied_other", "six_plus_in_home_cells",
-                       "size_error_home", "size_error_other"], [1., 1.]) | {"shortfall_private": [100., 44.]}
+    s = dict.fromkeys(NOT_ABOVE, [1., 1.]) | {"shortfall_beyond_noise": [100., 44.], "distance_rows": [100., 100.]}
     assert tool.accept(s) == []
     for pair in ([np.nan, s[key][1]], [s[key][0], np.nan]):
         assert len(tool.accept(s | {key: pair})) == 1
 
 
 def test_files_with_other_cells_or_order_are_refused():
-    ref, cand, sizes, published = frames()
+    ref, cand, *rest = frames()
     for other in (cand.iloc[::-1], cand.iloc[:2], cand.assign(**{h._CELL: list("abd")})):
         with pytest.raises(ValueError, match="same cells"):
-            tool.summarize(ref, other, sizes, published)
+            tool.summarize(ref, other, *rest)
 
 
 def test_a_missing_household_count_is_refused():
-    ref, cand, sizes, published = frames()
+    ref, cand, *rest = frames()
     cand.loc[0, h._CATEGORIES[7]] = np.nan              # would otherwise not count as emptied
     with pytest.raises(ValueError, match="finite"):
-        tool.summarize(ref, cand, sizes, published)
+        tool.summarize(ref, cand, *rest)

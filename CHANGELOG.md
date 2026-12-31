@@ -11,16 +11,31 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
-## [v10] — National category reconciliation on v8.2, 2026-12-30
+## [v12] — CleanCensus 2022, 2026-12-31
 
-The national [production profile](config_denoise.toml) now creates `v10_midctrl_dn` from the complete v8.2
+The national [production profile](config_denoise.toml) now builds `v12_midctrl_dn` from the complete v8 output in one step
+([build](docs/CONFIG.md#national-build)). Against v10:
+
+- **Ages of the 100 m cells:** The census table of eleven age groups enters as a
+  [second measurement](docs/METHOD.md#second-measurement-of-the-cell-ages). The archive needs its 100 m table.
+- **Households:** The [reconciliation](docs/METHOD.md#household-reconciliation) holds every published size near itself, leaves gaps
+  within the census noise alone and goes three quarters of the way.
+- **Acceptance:** `tools/household_release.py` counts only missing persons beyond the noise and also checks the distance to the
+  published sizes and the mean age ([conditions](docs/DATA.md#tools-that-check-the-output)).
+- **Profiles:** `config_v10.toml` holds the former standard. The number 11 was used for rejected variants.
+
+[Results and digests](docs/RELEASES.md) · [Reasons and measurements](docs/superpowers/specs/2026-12-31-cleancensus-2022-design.md)
+
+## [v10] — National category reconciliation on v8.2, 2026-12-30, superseded by v12
+
+[`config_v10.toml`](config_v10.toml) creates `v10_midctrl_dn` from the complete v8.2
 release with the same category correction as v9. The 1 km grid is the same file as before.
 [Results, digests and the reasons for the replacement](docs/RELEASES.md)
 
-## [v8.2] — National household reconciliation, 2026-12-30
+## [v8.2] — National household reconciliation, 2026-12-30, superseded by v12
 
 `config_v82.toml` builds `v8.2_midctrl_dn` from the v8 release with
-[AB90](docs/CONFIG.md#national-household-adjustment) and two new rules. Residents outside private households are no
+[AB90](docs/CONFIG.md#national-build) and two new rules. Residents outside private households are no
 room for households, and a household count that the census publishes above zero is no longer emptied. As in v8.1,
 only the 21 household categories at 100 m can change. `tools/household_release.py` measures a household release
 against its reference and checks the acceptance conditions. `config_v81.toml` and `config_v9.toml` keep the former
@@ -40,7 +55,7 @@ It writes separate reports and leaves all estimates unchanged.
 
 ## [v8.1] — National household reconciliation, 2026-12-28, superseded by v8.2
 
-`config_v81.toml` builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-household-adjustment).
+`config_v81.toml` builds `v8.1_midctrl_dn` using [AB90](docs/CONFIG.md#national-build).
 Keep the completed `v8_midctrl_dn` files, reports and manifest. On a fresh installation first build that reference
 with `config_v8.toml`, which retains the previous national profile. The v8.1 data release leaves population and
 household totals per cell and the entire 1 km file unchanged. Only the 21 household categories at 100 m can change.
