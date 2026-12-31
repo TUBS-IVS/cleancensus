@@ -110,7 +110,7 @@ DESTATIS_ZIPS=(
   Religion.zip
   Groesse_der_Kernfamilie.zip
   Typ_der_Kernfamilie_nach_Kindern.zip
-  # -- fine age groups at 10 km and 1 km, for the merge and ages stages --
+  # -- fine age groups: 10 km and 1 km for the merge and ages stages, 100 m for the second run --
   Alter_in_infrastrukturellen_Altersgruppen.zip
 )
 

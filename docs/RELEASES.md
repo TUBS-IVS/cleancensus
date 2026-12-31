@@ -107,10 +107,12 @@ leaves 68.2% of the whole shortfall and 43.0% of the part beyond 1.41. The accep
 since this version. Under the former rule, which counted every missing person, this version would have failed.
 
 **What is left.** In 27,531 of the 31,258 remaining cells (88%), the comparable cells of the whole 1 km square need more residents
-than they have ([section 2](results/cleancensus_2022/evidence.txt)), so that no exchange inside the square can resolve them. In
-these 31,258 cells, the census publishes 1.46 residents per household, compared with 2.03 in the others. The squares with the most
-of them lie in Würzburg, Hanover, Göttingen, Regensburg, Munich and Düsseldorf. One explanation is the definition of the census. A
-person with a secondary residence belongs to the household in this dwelling ([quality report, p.
+than they have ([section 2](results/cleancensus_2022/evidence.txt)), so that exchanges inside the square cannot close all of its
+gaps. A part also remains because the step ends at three quarters: the full way would leave 24.0 instead of 43.0% of the missing
+residents beyond 1.41 per cell (section 6). In these 31,258 cells, the census publishes 1.46 residents per household, compared
+with 2.03 in the others. The squares with the most of them lie in Würzburg, Hanover, Göttingen, Regensburg, Munich and Düsseldorf.
+One explanation is the definition of the census. A person with a secondary residence belongs to the household in this dwelling
+([quality report, p.
 7](https://www.destatis.de/DE/Methoden/Qualitaet/Qualitaetsberichte/Bevoelkerung/zensus-2022.pdf?__blob=publicationFile&v=4)), but
 the number of residents only counts the sole or main residence ([census act, §
 3](https://www.gesetze-im-internet.de/zensg_2021/BJNR185100019.html)).
@@ -143,7 +145,8 @@ in the base grids. The households with younger people lack 715,795 residents und
 new ages, not from the household step: against the new ages, the households of the base grids lack 946,800 residents aged 65 and
 over, and the step lowers this by 4.0%. No acceptance condition covers these figures. The [consistency
 reports](DATA.md#consistency-report) of two versions cannot be compared in this point, because the rule checks only cells whose
-tables agree: 3,033,862 cells of the base grids and 3,065,793 of the finished ones.
+tables agree, 3,033,862 cells of the base grids and 3,065,793 of the finished ones ([section
+4](results/cleancensus_2022/comparison.txt)).
 
 <p align="center">
   <picture>

@@ -12,16 +12,19 @@ Definitions
 - **Shortfall** of a cell: persons that its household sizes need at least (six for the open class) beyond its residents.
   Published sizes are compared with the published residents, fitted sizes with the residents in private households.
 - **Comparable cells** have positive published residents and households.
-- **Error of the mean age**: absolute difference between the mean of the single ages and the published mean age in
-  comparable cells without residents outside private households, weighted by residents, after the weighted mean
-  difference of all these cells is taken off.
+- **Error of the mean age**: absolute difference between the mean of the single ages and the published mean age, weighted by
+  residents, after the weighted mean difference of all cells used is taken off. Sections 4 and 5 use the comparable cells
+  without residents outside private households, section 3 the cells of the explained share.
 - **Explained share**: how much of the differences in the published mean age between the cells of a square the household
   sizes explain. Weighted regression of the mean age on the shares of the sizes 2 to 6, all relative to the weighted mean of
-  the square, with FOLDS groups of whole squares: every group is predicted from the others. It leaves out LEFT_OUT, whose
+  the square, with FOLDS groups of whole squares: every group is predicted from the others. It uses the comparable cells that
+  have a square, a published mean age and fewer than 0.5 residents outside private households, and no cell of LEFT_OUT, whose
   figures were known when the length of the household step was chosen. The interval of a difference between two files is
   that of a ratio of sums over squares (95 %).
-- **Length of the step**: the release goes ab90_grid.RULE_2022.strength of the way from the base grid to the full solution,
-  so that every other length follows from the two files.
+- **Missing persons** in sections 3 and 6: sum of the shortfalls, or of their parts beyond 1.41 per cell, over all cells
+  outside LEFT_OUT, also those with homes and those without published values, relative to the base grid.
+- **Length of the step**: the file of a release stores how far it goes from the base grid to the full solution
+  (household_strength, 1 without this entry). Every other length follows from the two files.
 """
 from __future__ import annotations
 
@@ -42,6 +45,7 @@ from cleancensus.ab90_grid import OUTSIDE, RAW_POP, RULE_2022, _gaps, private_re
 from cleancensus.ab90_inputs import load_sizes
 from cleancensus.denoise import Noise, _shift_probabilities
 from cleancensus.plausibility import HH_RAW
+from cleancensus.stages import read_fit
 from tools.household_release import AVG_AGE, MAX_SHORTFALL_RATIO
 
 FACTS = [h._CELL, h._GROUP, "Land", RAW_POP, HH_RAW, h._POP, h.HH_ADJ_100, OUTSIDE, AVG_AGE]
@@ -49,7 +53,7 @@ SIZES = np.arange(1, 7)
 FOLDS, SEED = 5, 20261230
 LEFT_OUT = (3_170_000, 3_304_000, 4_319_000, 4_396_000)  # rectangle around the Braunschweig region: north, east (EPSG:3035)
 LIMITS = (1, RULE_2022.gap_tolerance, 2, 3, 4, 5)        # persons short
-LENGTHS = tuple(round(.1 * k, 1) for k in range(11)) + (RULE_2022.strength,)
+LENGTHS = tuple(round(.1 * k, 1) for k in range(11))       # of the household step, besides that of the release
 CELL_SIZES = (("All cells", 1, np.inf), ("1 to 10", 1, 10), ("11 to 30", 11, 30), ("31 to 100", 31, 100), ("Over 100", 101, np.inf))
 STATES = ("Schleswig-Holstein", "Hamburg", "Lower Saxony", "Bremen", "North Rhine-Westphalia", "Hesse", "Rhineland-Palatinate",
           "Baden-Württemberg", "Bavaria", "Saarland", "Berlin", "Brandenburg", "Mecklenburg-Vorpommern", "Saxony", "Saxony-Anhalt", "Thuringia")
@@ -134,11 +138,11 @@ def _left_out(cells: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return place[:, 0], place[:, 1], (place[:, 0] >= south) & (place[:, 0] < north) & (place[:, 1] >= west) & (place[:, 1] < east)
 
 
-def evidence(cells: pd.DataFrame, grids: dict[str, Grid], sizes: np.ndarray) -> tuple[dict, pd.DataFrame]:
+def evidence(cells: pd.DataFrame, grids: dict[str, Grid], sizes: np.ndarray, strength: float) -> tuple[dict, pd.DataFrame]:
     """All figures and the sums per square of 10 km.
 
     ``cells`` holds the FACTS of the release. ``grids`` maps "base", "release" and further names to files. ``sizes`` are the
-    published household sizes, NaN for a dash.
+    published household sizes, NaN for a dash. ``strength`` is the length of the household step in the release.
     """
     base, release = grids["base"], grids["release"]
     residents, households, outside, published_age = (cells[c].to_numpy(dtype=float, na_value=np.nan) for c in (RAW_POP, HH_RAW, OUTSIDE, AVG_AGE))
@@ -215,14 +219,14 @@ def evidence(cells: pd.DataFrame, grids: dict[str, Grid], sizes: np.ndarray) -> 
     years = {name: age_errors(grid, judged) for name, grid in grids.items()}
     outside_region = {name: np.maximum(0, gap[~left_out]) for name, gap in gaps.items()}
     beyond = lambda gap: float(np.maximum(0, gap - RULE_2022.gap_tolerance).sum())
-    result["explained"] = {"cells": int(used.sum()), "files": {name: {
+    result["explained"] = {"cells": int(used.sum()), "cells_of_the_missing": int((~left_out).sum()), "files": {name: {
         "share": round(model.share(errors[name]), 4), "against_base": model.interval(errors["base"], errors[name]),
         "missing": round(float(outside_region[name].sum() / outside_region["base"].sum()), 4),
         "missing_beyond_noise": round(beyond(outside_region[name]) / beyond(outside_region["base"]), 4),
         "mean_age_error": round(float(np.average(np.abs(years[name]), weights=residents[judged])), 4)} for name in grids}}
 
     # Every length of the step.
-    full = base.sizes + (release.sizes - base.sizes) / RULE_2022.strength
+    full = base.sizes + (release.sizes - base.sizes) / strength
     where = state[model.rows]
     present = [int(n) for n in np.unique(where[where > 0])]
 
@@ -234,8 +238,8 @@ def evidence(cells: pd.DataFrame, grids: dict[str, Grid], sizes: np.ndarray) -> 
                 [round(model.share(error, where == n), 4) for n in present])
 
     with ThreadPoolExecutor(4) as pool:
-        steps = list(pool.map(step, sorted(LENGTHS)))
-    result["strength"] = {"cells": int(used.sum()), "limit": MAX_SHORTFALL_RATIO, "curve": [row for row, _ in steps],
+        steps = list(pool.map(step, sorted({*LENGTHS, strength})))
+    result["strength"] = {"cells": int(used.sum()), "release": strength, "limit": MAX_SHORTFALL_RATIO, "curve": [row for row, _ in steps],
                           "explained_by_state": [[n, *(shares[k] for _, shares in steps)] for k, n in enumerate(present)]}
 
     # States: published and fitted shortfall, error of the mean age, explained share.
@@ -270,7 +274,8 @@ def report(result: dict) -> str:
               "   whose comparable cells need more persons in sum than they have. Published residents per household there and in the other",
               f"   comparable cells: {left['residents_per_household'][0]} and {left['residents_per_household'][1]}"]
     explained = result["explained"]
-    lines += ["", f"3. Fit to the published mean age, {explained['cells']:,} cells outside the region that was used for the choice of the step",
+    lines += ["", "3. Germany without the region that was used for the choice of the household step: fit to the published mean age (explained share",
+              f"   and error) in {explained['cells']:,} cells, and missing persons in all {explained['cells_of_the_missing']:,} cells, relative to the base grid",
               f"   {'':10s} {'explained':>10s} {'gain against base, 95 %':>25s} {'missing':>9s} {'beyond 1.41':>12s} {'error, years':>13s}"]
     lines += [f"   {name:10s} {e['share']:10.4f} {'[' + ', '.join(f'{v:+.4f}' for v in e['against_base']) + ']':>25s} {e['missing']:9.1%} {e['missing_beyond_noise']:12.1%} {e['mean_age_error']:13.3f}"
               for name, e in explained["files"].items()]
@@ -285,8 +290,8 @@ def report(result: dict) -> str:
     lines += ["", "5. States: comparable cells, short by more than five as published and in the release, error of the mean age in years and explained share",
               "   in base and release, and the length of the household step with the highest explained share (it rises up to there and then falls)"]
     lines += [f"   {name:24s} {cells:8,d} {a:8,d} {b:6,d}   {c:.4f} -> {d:.4f}   {e:.4f} -> {f:.4f} {best[number]:>5s}" for number, name, cells, a, b, c, d, e, f in result["states"]]
-    lines += ["", "6. Length of the household step: explained share, share of the missing persons beyond 1.41 per cell that is left"]
-    lines += [f"   {length:5.0%} {share:8.4f} {rest:8.1%}" for length, share, rest in result["strength"]["curve"]]
+    lines += ["", "6. Length of the household step, cells as in section 3: explained share, share of the missing persons beyond 1.41 per cell that is left"]
+    lines += [f"   {length:5.0%} {share:8.4f} {rest:8.1%}{'   release' if length == result['strength']['release'] else ''}" for length, share, rest in result["strength"]["curve"]]
     sizes = result["sizes"]
     lines += ["", f"7. Published household sizes: absolute difference to {sizes['numbers'][-1]:,} numbers, and households in {sizes['dashes'][-1]:,} dashes",
               "   size " + "".join(f"{'numbers ' + name:>20s}{'dashes ' + name:>20s}" for name in names)]
@@ -323,7 +328,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         for path in (args.base, *(path for name, path in files.items() if name not in ("base", "release"))):
             if not pq.read_table(path, columns=[h._CELL])[h._CELL].to_pandas().equals(cells[h._CELL]):
                 raise ValueError(f"{path} has other cells or another order")
-        result, squares = evidence(cells, grids, load_sizes(cells[[h._CELL]], args.raw))
+        result, squares = evidence(cells, grids, load_sizes(cells[[h._CELL]], args.raw), read_fit(args.release).get("household_strength", 1.))
         result = {"files": {name: job.result() for name, job in digests.items()}, **result}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "evidence.json").write_text(_dump(result) + "\n", encoding="utf-8", newline="\n")

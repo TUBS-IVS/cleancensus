@@ -61,7 +61,8 @@ other. In **502,543 cells**, the published household sizes need over five reside
 </p>
 
 **What is left has a reason.** In 88 % of the remaining cells, the households of the whole square kilometer need more residents
-than it has ([counts](docs/results/cleancensus_2022/evidence.txt), section 2), so that no shift between its cells can help. The
+than it has ([counts](docs/results/cleancensus_2022/evidence.txt), section 2), so that shifts between its cells cannot close every
+gap there. A part also remains because the household step ends after three quarters of the way on purpose (Figure 12). The
 brightest squares belong to university cities such as Würzburg, Göttingen, Regensburg and Jena. One explanation is the definition:
 the census counts people with a secondary residence in the household they live in ([quality report, p.
 7](https://www.destatis.de/DE/Methoden/Qualitaet/Qualitaetsberichte/Bevoelkerung/zensus-2022.pdf?__blob=publicationFile&v=4)), but

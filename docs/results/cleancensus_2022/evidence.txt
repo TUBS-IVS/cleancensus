@@ -17,7 +17,8 @@ release      12,771,307,735 bytes  sha256 00ee7b9cdf7fc4423ee058755be0c12bef6b38
    whose comparable cells need more persons in sum than they have. Published residents per household there and in the other
    comparable cells: 1.457 and 2.031
 
-3. Fit to the published mean age, 2,444,349 cells outside the region that was used for the choice of the step
+3. Germany without the region that was used for the choice of the household step: fit to the published mean age (explained share
+   and error) in 2,444,349 cells, and missing persons in all 3,074,638 cells, relative to the base grid
                explained   gain against base, 95 %   missing  beyond 1.41  error, years
    base           0.3141        [+0.0000, +0.0000]    100.0%       100.0%         1.448
    v10            0.2889        [-0.0261, -0.0245]     34.3%        28.9%         1.448
@@ -50,7 +51,7 @@ release      12,771,307,735 bytes  sha256 00ee7b9cdf7fc4423ee058755be0c12bef6b38
    Saxony-Anhalt              83,783   14,094    681   1.8155 -> 1.7073   0.2770 -> 0.3064   60%
    Thuringia                  76,129   14,007  1,095   1.6930 -> 1.5974   0.2544 -> 0.2825   60%
 
-6. Length of the household step: explained share, share of the missing persons beyond 1.41 per cell that is left
+6. Length of the household step, cells as in section 3: explained share, share of the missing persons beyond 1.41 per cell that is left
       0%   0.3141   100.0%
      10%   0.3219    92.4%
      20%   0.3280    84.8%
@@ -59,7 +60,7 @@ release      12,771,307,735 bytes  sha256 00ee7b9cdf7fc4423ee058755be0c12bef6b38
      50%   0.3353    62.0%
      60%   0.3340    54.4%
      70%   0.3311    46.8%
-     75%   0.3291    43.0%
+     75%   0.3291    43.0%   release
      80%   0.3268    39.2%
      90%   0.3213    31.6%
     100%   0.3148    24.0%

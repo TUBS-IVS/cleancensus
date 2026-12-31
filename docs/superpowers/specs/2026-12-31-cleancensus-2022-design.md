@@ -34,6 +34,10 @@ Deutschland ohne die Region Braunschweig, 2.444.349 Zellen, Mischung aus v8 und 
 
 40 % ist in allen 16 Ländern besser als v8, v10 in keinem. Die Richtung stimmt also, die Stärke nicht.
 
+Diese Tabelle und die der Region weiter unten entstanden vor dem Bau der Fassung mit Einzelskripten. Von ihnen hält
+[evidence.txt](../../results/cleancensus_2022/evidence.txt) die erklärten Anteile von v8 und v10 fest und dieselbe Kurve für das
+endgültige Verfahren (Abschnitte 3, 5 und 6).
+
 Der Vorabtest vom 31.12.2026 hatte zwei Änderungen am Verfahren gebracht, die hier übernommen sind:
 
 - **Jede veröffentlichte Größenzahl ist ein Anker**, nicht nur die 7 % in stimmigen Zellen. Ein Wert endet höchstens 4 Haushalte
@@ -85,8 +89,9 @@ Alter schlechter (mit den elf Gruppen −2,5 %, mit zusätzlichen Fünfjahresgru
 27 Kombinationen (0,1 bis 0,3; 0,7 bis 2,1; 0,4 bis 1,0) senken den quadratischen Fehler alle um 8,0 bis 11,5 %. Die Werte sind nicht
 nach diesem Maß gewählt.
 
-Fehler gegen das veröffentlichte Durchschnittsalter je Zelle, v8 gegen den neuen Schritt. Gemessen vor dem bundesweiten Lauf, die
-fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/cleancensus_2022/evidence.txt)):
+Fehler gegen das veröffentlichte Durchschnittsalter je Zelle, v8 gegen den neuen Schritt. Gemessen vor dem bundesweiten Lauf. Die
+fertige Datei bestätigt den mittleren Fehler ([evidence.txt](../../results/cleancensus_2022/evidence.txt), Abschnitte 3 bis 5), den
+quadratischen hält sie nicht fest:
 
 | | Zellen | Mittlerer Fehler in Jahren | Quadratischer Fehler |
 |---|---:|---:|---:|
@@ -96,7 +101,7 @@ fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/cleancens
 | 31 bis 100 | 679.127 | 0,997 → 0,960 | −7,2 % |
 | über 100 | 113.240 | 0,409 → 0,370 | −18,9 % |
 
-Besser in allen 16 Ländern (−8,9 bis −11,5 %). Je Quadrat bleiben die Personen je Altersjahr gleich, je Zelle die Einwohner. Männer
+Besser in allen 16 Ländern (quadratischer Fehler −8,9 bis −11,5 %). Je Quadrat bleiben die Personen je Altersjahr gleich, je Zelle die Einwohner. Männer
 und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 
 **Altersgrenzen der Haushalte:** Jede Fassung an ihren eigenen Altersjahren gemessen, fehlen den Haushalten mit Senioren in der

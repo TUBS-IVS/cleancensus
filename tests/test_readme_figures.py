@@ -227,6 +227,7 @@ def test_the_recorded_results_of_the_finished_grids_agree():
     curve = {row[0]: row[1:] for row in evidence["strength"]["curve"]}
     before, after = (evidence["explained"]["files"][name] for name in ("base", "release"))
     assert curve[0] == [before["share"], 1] and curve[RULE_2022.strength] == [after["share"], after["missing_beyond_noise"]]
+    assert evidence["strength"]["release"] == RULE_2022.strength
     missing = [results[key][1] / results[key][0] for key in ("shortfall_private", "shortfall_beyond_noise")]
     np.testing.assert_allclose([after["missing"], after["missing_beyond_noise"]], missing, atol=.001)  # with and without the region
     # METHOD.md: in every state, the fit has one peak between 30 and 60 % of the way.
