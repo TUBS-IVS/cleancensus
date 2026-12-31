@@ -51,6 +51,13 @@ other thresholds are in [`comparison.txt`](results/v12/comparison.txt).
 | Published counts with an estimate of at most one household | 145,318 | 383,608 | 109,884 |
 | Estimates below half the published count | 594,843 | 833,532 | 638,199 |
 
+Whether the sizes move closer to the published table depends on the reading of its dashes. Against the published numbers alone,
+the distance grows by 1.5% over v8, from 1.00 to 1.02 households per number. With 0 for every dash, it falls by 0.7%. Neither
+reading proves a better or a worse fit. The [noise model](METHOD.md#noise-model) alone shifts a number by 1.08 households on
+average, and a dash can also stand for a small number: in the cells with a published number of households, the size table leaves
+out about 1.9 of 39.4 million households. The gain of this version is the agreement of the sizes with the residents and the mean
+age of a cell.
+
 The [paired comparison](../README.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
 published totals for both households and residents. The published side compares the published size counts with the
 published population, since the census publishes no number of residents outside private households per cell. The
@@ -66,8 +73,10 @@ conflicts where the breakdown is incomplete. The thresholds are strict and each 
 The first row does not fall, and this is intended. The census noise of a single published number has a standard deviation of 1.41,
 so that the step leaves smaller gaps alone. Closing them had cost v10 the fit of the household sizes and ages.
 
-Across the **entire grid**, 39,033 cells have a fitted shortfall above five people. Summing all positive shortfalls gives 2,484,320
-person equivalents, 873,004 of them beyond 1.41 per cell. Before the step, these were 3,644,049 and 2,032,410.
+Across the **entire grid**, 39,033 cells have a fitted shortfall above five people. Summing all positive shortfalls gives
+2,484,320 person equivalents, 873,004 of them beyond 1.41 per cell. Before the step, these were 3,644,049 and 2,032,410. This
+leaves 68.2% of the whole shortfall and 43.0% of the part beyond 1.41. The acceptance limit of 45% applies to the second figure
+since this version. Under the former rule, which counted every missing person, this version would have failed.
 
 The optimization covered 229,547 intersections of municipalities and 1 km squares and used all 5,537,627 published size counts. It
 left the 258 cells without a municipality key unchanged. The largest drift in a household class total within an intersection was
@@ -92,8 +101,12 @@ The new ages are closer in all 16 states, with a squared error that is 8.9 to 11
 in 15 states. The exception is Hamburg with 28.2 instead of 28.7%. All values by state are in
 [`evidence.txt`](results/v12/evidence.txt).
 
-Measured against the new ages, households of seniors only lack 3.7% more residents aged 65 and over than in v8, and households without
-seniors 19.5% fewer younger residents. No acceptance condition covers these two figures.
+Measured against the ages of its own version, households of seniors only lack 908,502 residents aged 65 and over, 3.0% more than
+in v8. Households without seniors lack 715,795 younger residents, 18.7% fewer. The increase comes from the new ages, not from
+the household step: against the new ages, the households of v8 lack 946,800 residents aged 65 and over, and the step lowers this
+by 4.0%. No acceptance condition covers these figures. The [consistency reports](DATA.md#consistency-report) of two versions
+cannot be compared in this point, because the rule checks only cells whose tables agree
+([`comparison.txt`](results/v12/comparison.txt)).
 
 ### Evidence from cities and rural areas
 

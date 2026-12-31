@@ -99,9 +99,11 @@ fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/v12/evide
 Besser in allen 16 Ländern (−8,9 bis −11,5 %). Je Quadrat bleiben die Personen je Altersjahr gleich, je Zelle die Einwohner. Männer
 und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 
-**Altersgrenzen der Haushalte:** Gegen die neuen Altersjahre gemessen fehlen den reinen Seniorenhaushalten in der Region 12.716
-Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten ohne Senioren 10.161 Personen unter 65 (v8: 12.631, −19,6 %). Zusammen sind es
-7,7 % weniger. Keine Bedingung der Abnahme misst das.
+**Altersgrenzen der Haushalte:** Jede Fassung an ihren eigenen Altersjahren gemessen, fehlen den reinen Seniorenhaushalten in der
+Region 12.716 Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten ohne Senioren 10.161 Personen unter 65 (v8: 12.631, −19,6 %).
+Zusammen sind es 7,7 % weniger. Der Anstieg bei den Senioren kommt von den neuen Altersjahren: Gemessen an diesen fehlen den
+Haushalten von v8 13.155 Personen ab 65, und der Haushaltsabgleich senkt das um 3,3 %. Keine Bedingung der Abnahme misst das.
+Bundesweite Zahlen: [comparison.txt](../../results/v12/comparison.txt), Abschnitt 6.
 
 **Geprüft und nicht übernommen:**
 
@@ -134,6 +136,11 @@ Dazu: erklärter Anteil bundesweit ohne die Region nicht unter v8, und die Zelle
 
 - **Datei:** Alle acht Bedingungen erfüllt, bundesweit ([Zahlen](../../results/v12/summary.json)). Der erklärte Anteil steigt außerhalb der Region
   von 31,4 auf 32,9 %, in 15 von 16 Ländern. Hamburg fällt von 28,7 auf 28,2 % ([nach Ländern](../../results/v12/evidence.txt)).
+- **Alte Regel zu Bedingung 6:** Bis v10 zählte jede fehlende Person. So gerechnet bleiben 68,2 % statt höchstens 45 %, v12 hätte die
+  Grenze also verfehlt. Mit der Toleranz von 1,41 je Zelle (Entscheidung 2) sind es 43,0 %.
+- **Haushaltsgrößen:** Ob v12 näher an der veröffentlichten Tabelle liegt, hängt von der Lesart der Striche ab. Nur an den Zahlen
+  gemessen ist der Abstand 1,5 % größer als in v8, mit 0 für jeden Strich 0,7 % kleiner. Bedingung 7 (höchstens 3,5 % darüber) hält
+  in beiden Lesarten. Der Gewinn liegt in der Stimmigkeit mit Einwohnern und Durchschnittsalter, nicht in den Größen selbst.
 - **Modell:** Alle zehn Bedingungen des Kontrolllaufs erfüllt ([Laufbericht](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/runs/popsim-cell-file-2022-100pct-2026-12-31.yml)).
   Damit gilt Entscheidung 3: CleanCensus 2022 ist die Produktionsfassung.
 - **Datei des Kontrolllaufs:** Sie hatte noch neun Alterssummen von v8, die PopulationSim nicht liest. Die Ziele aus der bundesweiten Datei
