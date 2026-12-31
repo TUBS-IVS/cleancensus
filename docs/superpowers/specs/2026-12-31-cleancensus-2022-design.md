@@ -99,8 +99,8 @@ fertige Datei bestätigt die Gesamtwerte ([evidence.txt](../../results/v12/evide
 Besser in allen 16 Ländern (−8,9 bis −11,5 %). Je Quadrat bleiben die Personen je Altersjahr gleich, je Zelle die Einwohner. Männer
 und Frauen folgen dem Altersjahr, weil ihr Anteil zur Gemeinde gehört.
 
-**Altersgrenzen der Haushalte:** Jede Fassung an ihren eigenen Altersjahren gemessen, fehlen den reinen Seniorenhaushalten in der
-Region 12.716 Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten ohne Senioren 10.161 Personen unter 65 (v8: 12.631, −19,6 %).
+**Altersgrenzen der Haushalte:** Jede Fassung an ihren eigenen Altersjahren gemessen, fehlen den Haushalten mit Senioren in der
+Region 12.716 Personen ab 65 (v8: 12.149, +4,7 %), den Haushalten mit Jüngeren 10.161 Personen unter 65 (v8: 12.631, −19,6 %).
 Zusammen sind es 7,7 % weniger. Der Anstieg bei den Senioren kommt von den neuen Altersjahren: Gemessen an diesen fehlen den
 Haushalten von v8 13.155 Personen ab 65, und der Haushaltsabgleich senkt das um 3,3 %. Keine Bedingung der Abnahme misst das.
 Bundesweite Zahlen: [comparison.txt](../../results/v12/comparison.txt), Abschnitt 6.

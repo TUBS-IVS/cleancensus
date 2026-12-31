@@ -101,11 +101,11 @@ The new ages are closer in all 16 states, with a squared error that is 8.9 to 11
 in 15 states. The exception is Hamburg with 28.2 instead of 28.7%. All values by state are in
 [`evidence.txt`](results/v12/evidence.txt).
 
-Measured against the ages of its own version, households of seniors only lack 908,502 residents aged 65 and over, 3.0% more than
-in v8. Households without seniors lack 715,795 younger residents, 18.7% fewer. The increase comes from the new ages, not from
-the household step: against the new ages, the households of v8 lack 946,800 residents aged 65 and over, and the step lowers this
-by 4.0%. No acceptance condition covers these figures. The [consistency reports](DATA.md#consistency-report) of two versions
-cannot be compared in this point, because the rule checks only cells whose tables agree
+Measured against the ages of its own version, the households with seniors lack 908,502 residents aged 65 and over, 3.0% more
+than in v8. The households with younger people lack 715,795 residents under 65, 18.7% fewer. The increase comes from the new
+ages, not from the household step: against the new ages, the households of v8 lack 946,800 residents aged 65 and over, and the
+step lowers this by 4.0%. No acceptance condition covers these figures. The [consistency reports](DATA.md#consistency-report) of
+two versions cannot be compared in this point, because the rule checks only cells whose tables agree
 ([`comparison.txt`](results/v12/comparison.txt)).
 
 ### Evidence from cities and rural areas
