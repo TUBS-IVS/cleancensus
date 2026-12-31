@@ -37,7 +37,7 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
 | `small-cells` | Share of published household totals represented by size categories in each group | `tables/small_cells.json` |
 | `estimate` | Example of a cell with 3 published households whose other tables point to 4 | `combine` in `cleancensus/denoise.py` |
-| `household-gain` | Minimum person shortfall above one and five on the same cells | [National household estimates](../../docs/RELEASES.md#household-estimates), `tables/releases.json` |
+| `household-gain` | Minimum person shortfall above two and five on the same cells | [National household estimates](../../docs/RELEASES.md#household-estimates), `tables/releases.json` |
 | `fuel-transfer` | Coverage of the Bochum square and the national check of heating fuel counts | [Heating fuels](../../docs/RELEASES.md#heating-fuels), `tables/releases.json` and [category checks](../../docs/results/v10/residuals.csv) |
 | `household-mix` | Synthetic two-cell example with fixed totals | Verified against the [solver](../../cleancensus/ab90.py) in [the figure tests](../../tests/test_readme_figures.py) |
 | `household-bound` | Illustrative lower bound from only two known size classes in one cell | Invented counts in `households.household_bound` |
@@ -88,7 +88,7 @@ of the **finished** 100 m file. These columns contain estimates after fitting.
 
 - For each topic in `corrections.json`, sum its fitted categories over the national 100 m grid. The published side sums the categories in `topics.json`.
 - For `small_cells.json`, group by positive published household total. Store the number of cells, the mean published total and the mean of the six size classes summed per cell on each side. Both bars divide by the same published mean. Figures use ratios of group totals.
-- For `above_one` and `above_five`, also require a positive published population. Weight the six size counts by 1 through 6, subtract the residents and count strict exceedances. With visible categories, subtract the published population. With fitted categories, subtract the residents in private households, which are `POP_TOTAL_100m_adj` minus `Pers_ausserhalb_HH_100m-Gitter`, at least zero and with a missing estimate counted as zero. Each pair is ordered published, then harmonized.
+- For `above_two` and `above_five`, also require a positive published population. Weight the six size counts by 1 through 6, subtract the residents and count strict exceedances. With visible categories, subtract the published population. With fitted categories, subtract the residents in private households, which are `POP_TOTAL_100m_adj` minus `Pers_ausserhalb_HH_100m-Gitter`, at least zero and with a missing estimate counted as zero. Each pair is ordered published, then harmonized.
 - In `releases.json`, the 10 lines of `coverage` run north to south, with cells west to east. An asterisk marks a row in the output square. Fuel pairs give the fitted sum just before and after the last balancing step. The national figures come from the `national` row for `Energietraeger`.
 
 ## Licenses

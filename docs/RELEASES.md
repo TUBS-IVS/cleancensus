@@ -1,6 +1,6 @@
-# Germany at the 2022 census date
+# CleanCensus 2022: Germany at the census date
 
-The national grids describe **15 May 2022**. They contain **3,148,482 cells of 100 m** and **212,758 squares of 1 km**.
+**CleanCensus 2022** is the finished version of the national grids, built as `v12_midctrl_dn`. They describe **15 May 2022**. They contain **3,148,482 cells of 100 m** and **212,758 squares of 1 km**.
 The [national profile](../config_denoise.toml) fits twelve topics. The other ten are available separately.
 The [configuration guide](CONFIG.md#configuration) lists the required inputs, commands and output tags.
 Use both Parquet files from the same completed run.
@@ -36,40 +36,63 @@ a good fit of this mean in these cells is partly circular and no independent che
 
 No published household count that was at least half a household before the reconciliation lies below one half after it.
 This applies to all four household tables. Counts that were already lower can stay there. Of the 5,537,627 published size
-counts, 18,860 were below one half before the reconciliation and 15,508 are afterwards. Of the 15,173,707 published counts
-in the other three tables, the numbers are 52,413 and 47,535.
+counts, 18,860 were below one half before the reconciliation and 15,821 are afterwards. Of the 15,173,707 published counts
+in the other three tables, the numbers are 52,413 and 49,609.
 
-This follows from the rule by construction and is no evidence of a better fit. A published class can still shrink to one
-household, although the smallest published count is 3. The number of published size counts with an estimate of at most one
-household grew from 145,318 before the reconciliation to 383,608 after it. The number with an estimate below half the
-published count grew from 594,843 to 833,532.
+This follows from the rule by construction and is no evidence of a better fit. The estimates also stay close to the published
+size classes, which v10 had left. The table compares the finished grids with the state before the step (v8) and with v10. The full
+list of measures is in [`summary.json`](results/v12/summary.json).
 
-The reconciliation moves the estimates further from the published size classes. Summed over all published size counts,
-the absolute difference between estimate and published number grows from 5,558,254 to 6,335,293, i.e. by 14.0 %. This is
-the price of the adjustment.
+| Published size classes | v8 | v10 | CleanCensus 2022 |
+|---|---:|---:|---:|
+| Absolute difference to all published size counts | 5,558,254 | 6,335,293 | 5,638,923 |
+| The same with 0 for every dash of a published row | 10,615,257 | 11,365,963 | 10,536,409 |
+| Published counts with an estimate of at most one household | 145,318 | 383,608 | 109,884 |
+| Estimates below half the published count | 594,843 | 833,532 | 638,199 |
 
 The [paired comparison](../README.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
 published totals for both households and residents. The published side compares the published size counts with the
 published population, since the census publishes no number of residents outside private households per cell. The
 harmonized side compares the fitted counts with the fitted residents in private households. The published side can miss
-conflicts where the breakdown is incomplete. Both thresholds are strict and the second group is a subset of the first.
+conflicts where the breakdown is incomplete. The thresholds are strict and each group is a subset of the one above.
 
 | Cells with a shortfall | Published | Harmonized |
 |---|---:|---:|
-| Above one person | 871,793 (34.42%) | 342,679 (13.53%) |
-| Above five people | 502,543 (19.84%) | 33,151 (1.31%) |
+| Above one person | 871,793 (34.42%) | 933,368 (36.85%) |
+| Above two people | 761,491 (30.06%) | 364,077 (14.37%) |
+| Above five people | 502,543 (19.84%) | 31,258 (1.23%) |
 
-Across the **entire grid**, 386,926 cells have a fitted shortfall above one and 39,321 above five. Summing all positive
-shortfalls, including fractions below one, gives 1,251,934 person equivalents after rounding.
+The first row does not fall, and this is intended. The census noise of a single published number has a standard deviation of 1.41,
+so that the step leaves smaller gaps alone. Closing them had cost v10 the fit of the household sizes and ages.
 
-The optimization covered 229,547 intersections of municipalities and 1 km squares and used 397,129 eligible published
-size counts. It left the 258 cells without a municipality key unchanged. The largest drift in a household class total
-within an intersection was below `2.8e-9`. The 1 km totals stayed fixed.
+Across the **entire grid**, 39,033 cells have a fitted shortfall above five people. Summing all positive shortfalls gives 2,484,320
+person equivalents, 873,003 of them beyond 1.41 per cell. Before the step, these were 3,644,049 and 2,032,410.
 
-For each area the optimizer requires at least 90% of the attainable reduction. It can change the mix of households
-substantially. Half the sum of absolute changes in the six size classes was 4.66% of their total. Within the open class
-of six or more, it was 28.84%. These changes describe a fitting step, not observed moves. Results for large households
+The optimization covered 229,547 intersections of municipalities and 1 km squares and used all 5,537,627 published size counts. It
+left the 258 cells without a municipality key unchanged. The largest drift in a household class total within an intersection was
+below `1.4e-9`. The 1 km totals stayed fixed.
+
+For each area the optimizer requires at least 90% of the attainable reduction of the shortfall beyond 1.41, and the grid holds three
+quarters of the way to this solution. Half the sum of absolute changes in the six size classes was 2.23% of their total. Within the
+open class of six or more, it was 15.29%. These changes describe a fitting step, not observed moves. Results for large households
 deserve particular caution. Several distributions can achieve the same objective.
+
+### Do the sizes and ages of a cell agree with its mean age?
+
+The published mean age is no input of any step. It can therefore judge both changes of this version. The comparison covers 2,444,349
+cells in Germany outside the Braunschweig region, whose figures had been seen when the strength of the household step was chosen.
+
+| Measured against the published mean age | v8 | v10 | CleanCensus 2022 |
+|---|---:|---:|---:|
+| Differences between the cells of a square that the household sizes explain | 31.4% | 28.9% | 32.9% |
+| Mean error of the ages of a cell, years | 1.448 | 1.448 | 1.373 |
+
+The new ages are closer in all 16 states, with a squared error that is 8.9 to 11.5% lower. The household sizes explain more than in v8
+in 15 states. The exception is Hamburg with 28.2 instead of 28.7%. All values by state are in
+[`evidence.txt`](results/v12/evidence.txt).
+
+Measured against the new ages, households of seniors only lack 3.7% more residents aged 65 and over than in v8, and households without
+seniors 19.5% fewer younger residents. No acceptance condition covers these two figures.
 
 ### Evidence from cities and rural areas
 
@@ -79,7 +102,7 @@ household share in percentage points, using area overlap.
 
 | Register and date in 2022 | Areas | Mean absolute error, percentage points |
 |---|---:|---:|
-| Braunschweig, 31 December | 74 | 3.895 |
+| Braunschweig, 31 December | 74 | 3.903 |
 | Wolfsburg, 31 March | 41 | 2.480 |
 
 Register dates and definitions differ from the census. The area comparisons cannot establish true household locations.
@@ -150,32 +173,37 @@ its nested totals.
 
 ## Identifying the release
 
-The national run took place on 30 December 2026. The SHA-256 digests
-identify the two validated Parquet files. Rewriting the same data with a different library version
-can change the digest.
+The national run took place on 31 December 2026 from commit `6372e55`. The SHA-256 digests identify the two validated Parquet files.
+Rewriting the same data with a different library version can change the digest.
 
 In the household adjustment, several solutions can be equally good
-([method, step 3](METHOD.md#household-reconciliation)). Another platform can therefore give different household values in
-single cells with the same shortfall and total change. In a regional rerun of the former rule on a second platform, 3 of
-43,660 cells differed.
+([method, step 3](METHOD.md#household-reconciliation)). Tiny differences in the input, another platform or another order can therefore
+give different household values in single cells with the same shortfall and total change. In a regional rerun with ages that
+differed by at most 0.000003 persons, this concerned 13 of 43,660 cells.
 
 | Grid | Bytes | SHA-256 |
 |---|---:|---|
-| 100 m | 10,940,329,803 | `5ede0f3a80d434f4b4913b6941bc31fd73e66c57350e9aa64a4653574ead6536` |
+| 100 m | 12,771,307,735 | `00ee7b9cdf7fc4423ee058755be0c12bef6b3878ced6b8d045a31cc130129194` |
 | 1 km | 418,407,990 | `7797abef6a2e4f8e6c0d3c0264240b340ed413955ac88d0c9db2a1ddc10aff05` |
 
-This release replaces the one of 28 December 2026 for two reasons. First, that release counted residents of homes as room
-for households. This raised the households of six or more persons in cells with homes from 19,881 before the
-reconciliation to 38,730, compared with 10,174 now. Second, its optimization emptied published size classes, so that
-194,065 of them lay below one half ([current counts](#household-estimates)). Its 100 m file has 10,942,235,619 bytes and
-the SHA-256 digest `cf5a11cb41b12b1da974ad3b31c665ec6eb10d7c4a941c45002bea9b5f62cbe0`, and its 1 km file is the one above.
-It can still be computed with [`config_v81.toml`](../config_v81.toml) and then [`config_v9.toml`](../config_v9.toml).
+The 1 km file has been the same since v8. In the 100 m file, only the ages and the 21 household categories differ from v10.
 
-Not every figure is better than before. Measured against the residents in private households, 342,679 of the 2,533,099
-comparable cells are now short by more than one person, compared with 315,621 then, which is less favourable. The number
-of cells short by more than five fell from 47,086 to 33,151. On the two measures of
-[shrunken size classes](#household-estimates), this release is also no better than the superseded one, which had 382,514
-estimates of at most one household and 810,930 below half the published count.
+### Why this version replaces v10
+
+v10 moved households until almost every cell had enough residents. This went too far. In every federal state, the household sizes of
+v10 agree no better with the published mean age than those of v8, and in a test with a synthetic population the sizes and ages moved
+away from the census. A weaker step keeps most of the gain without this price. The
+[design note](superpowers/specs/2026-12-31-cleancensus-2022-design.md) documents the choice, the second measurement of the ages and
+what was tried without success.
+
+Not every figure is better than in v10. 933,368 of the comparable cells are short by more than one person, compared with 342,679 then
+([reason](#household-estimates)). Beyond five people, the numbers are 31,258 and 33,151.
+
+The 100 m file of v10 has 10,940,329,803 bytes and the SHA-256 digest
+`5ede0f3a80d434f4b4913b6941bc31fd73e66c57350e9aa64a4653574ead6536`. It can still be computed with
+[`config_v82.toml`](../config_v82.toml) and then [`config_v10.toml`](../config_v10.toml). The release of 28 December 2026 (v9) counted
+residents of homes as room for households and emptied published size classes. It can be computed with
+[`config_v81.toml`](../config_v81.toml) and then [`config_v9.toml`](../config_v9.toml).
 
 ## Annual estimates
 

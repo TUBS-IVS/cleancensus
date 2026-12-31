@@ -154,9 +154,9 @@ def household_gain(data, width):
     w = (width - 100) / 2 if wide else width - 72
     style = ""
     desc = []
-    for i, (threshold, before, after) in enumerate([(1, *data["above_one"]), (5, *data["above_five"])]):
+    for i, (threshold, before, after) in enumerate([(2, *data["above_two"]), (5, *data["above_five"])]):
         x, y = (36 + i * (w + 28), 132) if wide else (36, 178 + 278 * i)
-        title2 = "Short by more than " + ("one person" if i == 0 else "five people")
+        title2 = "Short by more than " + ("two people" if i == 0 else "five people")
         desc.append(f"{title2} in {before:,} cells as published and {after:,} after harmonization.")
         body.extend([box(x, y, w, 254, kit.PANEL, 18), text(title2, x + 26, y + 43, 29, kit.TEXT, 500)])
         run = w - 52
@@ -191,7 +191,7 @@ def household_gain(data, width):
         ]
     )
     return document(width, bottom + 30, title, " ".join(desc), style, body), {
-        k: data[k] for k in ("comparable_cells", "above_one", "above_five")
+        k: data[k] for k in ("comparable_cells", "above_two", "above_five")
     }
 
 

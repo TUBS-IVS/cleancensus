@@ -1,0 +1,84 @@
+{
+  "cells": 3148482,
+  "households": 40233498.280377686,
+  "home_cells": 34545,
+  "outside_residents": 1436613.1752090454,
+  "comparable_cells": 2533099,
+  "above_one": 933368,
+  "above_five": 31258,
+  "above_one_all": 913705,
+  "above_five_all": 30017,
+  "shortfall_private": [
+    3644048.7000092673,
+    2484320.3809583145
+  ],
+  "shortfall_beyond_noise": [
+    2032410.0776945069,
+    873003.929218071
+  ],
+  "shortfall_all": [
+    3537067.48894368,
+    2429386.488295381
+  ],
+  "short_cells_gt1": [
+    1005690,
+    1005479
+  ],
+  "short_cells_gt5": [
+    181703,
+    39033
+  ],
+  "short_cells_gt1_all": [
+    986244,
+    985719
+  ],
+  "short_cells_gt5_all": [
+    172115,
+    37782
+  ],
+  "six_plus_in_home_cells": [
+    19881.33895677427,
+    13296.300757087036
+  ],
+  "size_error_home": [
+    0.11688324586950398,
+    0.06455987286723779
+  ],
+  "size_error_other": [
+    0.09520096758448676,
+    0.06701548379123144
+  ],
+  "published_sizes": 5537627,
+  "emptied_sizes": [
+    18860,
+    15821
+  ],
+  "distance_sizes": [
+    5558253.926175483,
+    5638923.234399873
+  ],
+  "distance_rows": [
+    10615257.285723887,
+    10536408.561165739
+  ],
+  "mean_age_cells": 2506946,
+  "mean_age_error": [
+    1.453433040681584,
+    1.3781101556738942
+  ],
+  "at_most_one_sizes": [
+    145318,
+    109884
+  ],
+  "below_half_sizes": [
+    594843,
+    638199
+  ],
+  "published_other": 15173707,
+  "emptied_other": [
+    52413,
+    49609
+  ],
+  "moved_share": 0.02230514669776577,
+  "moved_share_six": 0.15289239531328233
+}

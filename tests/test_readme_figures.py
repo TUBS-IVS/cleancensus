@@ -175,7 +175,7 @@ def test_published_and_harmonized_counts_use_matching_cells():
     )
     assert rows[0]["published_mean"] == 3 and rows[0]["cells"] == 459_011
     assert data["comparable_cells"] == 2_533_099
-    for five, one in zip(data["above_five"], data["above_one"], strict=True):
+    for five, one in zip(data["above_five"], data["above_two"], strict=True):
         assert 0 < five < one < data["comparable_cells"] < data["cells"]
 
 

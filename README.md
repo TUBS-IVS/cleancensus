@@ -46,6 +46,9 @@ transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs).
 
 ## National results
 
+**CleanCensus 2022** is the finished version of the national grids for the census date. Its
+[release notes](docs/RELEASES.md) name the files, their digests and the limits.
+
 The published 100 m tables give three different answers to the same question. How many households are there in Germany?
 The visible categories add up to **37.55 million** by household size, **37.95 million** by family type and **38.79 million** by senior status.
 After harmonization, all three tables add up to **40.23 million households**.
@@ -480,9 +483,9 @@ Keep the completed grids, their reports and the original Destatis archives for s
 
 ### Run time and memory
 
-The final balancing and validation step took 25 min 30 s on a 64-core Linux server with the household fit already complete.
-It spent 11 min 54 s reading, balancing and writing the grids and 13 min 36 s on the checks.
-The optional tables and the independent file comparison ran separately.
+The second national run took 47 minutes with 12 processes on a 64-core Linux server that was also used by other jobs: 40 minutes for
+the ages, households and residuals and 6 minutes for the checks. The first run, which builds the base grids, took about two hours
+under the same conditions.
 
 About 1.5 GB of raw data are downloaded once, and the intermediate files of a national run take up about 35 GB.
 
@@ -569,13 +572,14 @@ We count the minimum number of residents required by the six household size clas
 We compare the published classes with the published population. The fitted classes are compared with the fitted residents
 in private households, since residents of homes belong to no household.
 
-<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.31% after harmonization."></picture>
+<picture><source media="(max-width: 600px)" srcset="docs/assets/readme/household-gain-phone.svg"><img src="docs/assets/readme/household-gain.svg" width="100%" alt="In 2,533,099 comparable cells, the share short by more than five people is 19.84% in the published data and 1.23% after harmonization."></picture>
 
 The published breakdown can omit households, so the blue bars show only conflicts visible in the published data.
-Cells short by more than five people also count towards the threshold of more than one person. The percentages describe contradictions between tables.
+Cells short by more than five people also count towards the threshold of more than two. Smaller gaps are left out, since the census
+noise of a single number can cause them, and the harmonization leaves them alone. The percentages describe contradictions between tables.
 They do not measure how many residents were missed or how accurately individual households were located.
 
-Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **39,321 cells**.
+Across **all 3,148,482 cells**, including those without a positive published total, the fitted figures imply a shortfall above five people in **39,033 cells**.
 
 The optional [household audit](tools/check_household_feasibility.py) compares published counts,
 harmonized estimates and integer controls at 100 m and 1 km. Missing observations stay blank.
@@ -588,7 +592,7 @@ It writes two separate Parquet reports and leaves all targets unchanged. Run
 
 ### Comparison with local registers
 
-In Braunschweig, the estimated share of one-person households differs from the local register by **3.89 percentage points** on average across 74 areas.
+In Braunschweig, the estimated share of one-person households differs from the local register by **3.90 percentage points** on average across 74 areas.
 In Wolfsburg the corresponding figure is **2.48 percentage points** across 41 areas.
 Both figures are mean absolute errors weighted by household counts.
 The registers refer to 31 December and 31 March 2022 respectively. Their dates and definitions differ from the census.
