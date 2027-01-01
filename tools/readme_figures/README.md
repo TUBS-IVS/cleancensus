@@ -113,17 +113,11 @@ partly obtained from [z22data](https://github.com/JsLth/z22data), summed up and 
 
 ## Annual estimates
 
-The six annual panels use two tables. In `annual.json`, take the original resident count
-and the final estimate for the same cells in the example square. Verify reference coverage
-before aggregating and preserve coordinates at both dates. Recompute the map from the
-regional part of each kilometre square, its totals, the example position and the input type
-for each town. Record the SHA-256 of the all-resident grid. The colour breaks in residents
-per regional square are 25, 100, 500, 1,500 and 3,000.
-
-`annual-study.json` keeps the historical model timings separate from the current regional
-coverage and the illustrative mix. Rebuild the age and district key sets independently.
-The method picture is schematic. The weights picture computes each result from the two
-illustrative inputs. Only the regional example uses measured grid values.
+The annual panels read `annual-homes.json`: totals of the grid with its SHA-256, two quarters with their
+outlines on both maps, the errors of the five test rounds by kind of place, the change per square kilometre,
+the change of 170 districts and the ages at both dates. The values are rounded before they enter the table,
+and squares with fewer than four residents of change stay grey. The cell of the houses picture is invented,
+and the method picture is schematic.
 
 Run `python -m tools.readme_figures draw` from the repository root, then run
 `python -m pytest -q tests/test_readme_figures.py tests/test_readme_regression.py`.

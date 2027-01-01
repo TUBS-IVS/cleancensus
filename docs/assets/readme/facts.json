@@ -817,174 +817,140 @@
   "estimate": "2025-12-31",
   "municipalities": 113
  },
- "annual-weights": {
-  "age": [
-   66,
-   33,
-   11
-  ],
-  "housing": [
-   58,
-   35,
-   17
-  ],
-  "weight": 0.5,
-  "municipality": 110,
-  "combined": [
-   62.0,
-   34.0,
-   14.0
-  ]
+ "annual-houses": {
+  "example_residents": 35.0,
+  "example_census": 36
  },
- "annual-square": {
-  "parent": "CRS3035RES1000mN3238000E4355000",
-  "grid_sha256": "ced38111554885035c3ee437b313f9b32c565d76220d7eaf722f2ae91b1c51b3",
-  "cells": 72,
-  "census": 7239,
-  "estimate": 7308
+ "annual-tested": {
+  "types": [
+   [
+    "Metropolis",
+    4636,
+    14.5,
+    13.2,
+    10.8
+   ],
+   [
+    "Regional city",
+    7237,
+    11.9,
+    15.4,
+    11.5
+   ],
+   [
+    "Town near a city",
+    33317,
+    21.0,
+    17.2,
+    12.3
+   ],
+   [
+    "Small town near a city",
+    25990,
+    5.1,
+    22.1,
+    14.5
+   ],
+   [
+    "Central city, rural region",
+    6488,
+    4.9,
+    18.3,
+    13.0
+   ],
+   [
+    "Town, rural region",
+    35886,
+    11.8,
+    20.4,
+    13.1
+   ],
+   [
+    "Village, rural region",
+    94074,
+    12.8,
+    25.4,
+    15.5
+   ],
+   [
+    "Germany",
+    206353,
+    82.0,
+    18.9,
+    12.9
+   ]
+  ],
+  "cells": 4802192
  },
- "annual-region": {
-  "squares": 2542,
-  "districts": 189,
+ "annual-late": {
+  "late": {
+   "census": 316,
+   "map2022": 102,
+   "map2025": 471
+  },
+  "quarter": {
+   "census": 550,
+   "map2022": 562,
+   "map2025": 1128
+  }
+ },
+ "annual-change": {
+  "residents": [
+   1130909,
+   1133421
+  ],
+  "gain": 355,
+  "lose": 611,
   "towns": [
    [
-    "Braunschweig",
-    35.13,
-    61.65,
-    74,
-    "trend"
-   ],
-   [
     "Wolfsburg",
-    52.49,
-    44.84,
-    41,
-    "trend"
+    2668
    ],
    [
-    "Salzgitter",
-    23.96,
-    77.21,
-    31,
-    "trend"
-   ],
-   [
-    "Peine",
-    15.15,
-    55.43,
-    14,
-    "trend"
-   ],
-   [
-    "Cremlingen",
-    44.84,
-    62.35,
-    10,
-    "trend"
+    "Gifhorn",
+    810
    ],
    [
     "Wolfenbüttel",
-    36.47,
-    73.13,
-    11,
-    "level"
+    761
+   ],
+   [
+    "Peine",
+    729
+   ],
+   [
+    "Braunlage",
+    -349
    ],
    [
     "Langelsheim",
-    21.08,
-    98.4,
-    8,
-    "level"
+    -318
+   ],
+   [
+    "Bad Harzburg",
+    -314
+   ],
+   [
+    "Clausthal-Zellerfeld",
+    -265
    ]
-  ],
-  "grid_sha256": "ced38111554885035c3ee437b313f9b32c565d76220d7eaf722f2ae91b1c51b3",
-  "example": [
-   34,
-   63
   ]
  },
- "annual-coverage": {
-  "municipalities": 113,
-  "local": 7,
-  "districts": 189,
-  "stock": 1,
-  "stock_districts": 41,
-  "national": 10753,
-  "single": 7,
-  "both": 5,
-  "age_keys": [
-   "031010000000",
-   "031020000000",
-   "031030000000",
-   "031510009009",
-   "031530017017",
-   "031570006006",
-   "031580037037"
+ "annual-districts": {
+  "errors": [
+   60.6,
+   34.2
   ],
-  "district_keys": [
-   "031010000000",
-   "031020000000",
-   "031030000000",
-   "031530019019",
-   "031570006006",
-   "031580006006",
-   "031580037037"
-  ],
-  "names": [
-   "Braunschweig",
-   "Salzgitter",
-   "Peine",
-   "Cremlingen",
-   "Wolfenbüttel",
-   "Langelsheim",
-   "Wolfsburg"
-  ]
+  "districts": 170
  },
- "annual-training": {
-  "train": 2609040,
-  "test": 406322,
-  "districts": 39,
-  "models": [
-   {
-    "id": "C3",
-    "features": 9,
-    "seconds": 43.43,
-    "cell_mae": 12.03385,
-    "change_mae": 46.00413,
-    "last_year_mae": 31.04755
-   },
-   {
-    "id": "C4",
-    "features": 50,
-    "seconds": 94.71,
-    "cell_mae": 11.08761,
-    "change_mae": 44.96222,
-    "last_year_mae": 32.16592
-   },
-   {
-    "id": "C4NN",
-    "features": 50,
-    "seconds": 100.93,
-    "cell_mae": 11.1164,
-    "change_mae": 41.79491,
-    "last_year_mae": 32.74062
-   }
+ "annual-ages": {
+  "total": [
+   1111428,
+   1114412
   ],
-  "training_seconds": 243.55,
-  "aggregation_seconds": 64.42,
-  "validation_seconds": 9.1,
-  "four_years_seconds": 21.01,
-  "network": [
-   64,
-   32
-  ],
-  "epochs": 12,
-  "buildings": 35115853,
-  "excluded_km10": [
-   28.9,
-   24.6,
-   7.7,
-   13.4
+  "from65": [
+   249462,
+   258874
   ]
  },
  "fuel-transfer": {

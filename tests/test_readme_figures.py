@@ -12,6 +12,8 @@ import pytest
 
 from cleancensus import hidden_cells, z22
 from cleancensus.ab90_grid import RULE_2022
+from cleancensus.estimation.bs2025 import TOTALS
+from cleancensus.estimation.buildings import DOUBT
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
@@ -26,22 +28,24 @@ FIGURES = Path(__file__).parents[1] / "docs" / "assets" / "readme"
 
 
 def test_annual_figures_share_facts():
-    panels = figures()
-    facts = {}
-    for key in ("method", "weights", "square", "region", "coverage", "training"):
+    """All annual figures show one grid, and the wide and the narrow layout show the same numbers."""
+    panels, facts = figures(), {}
+    for key in ("method", "houses", "tested", "late", "change", "districts", "ages"):
         draw = panels["annual-" + key]
         facts[key] = draw(kit.WIDE)[1]
         assert facts[key] == draw(kit.PHONE)[1]
-    assert facts["weights"]["combined"] == [62, 34, 14]
-    assert facts["weights"]["municipality"] == 110
-    assert facts["square"]["cells"] == 72
-    assert facts["square"]["estimate"] == 7308
-    assert facts["square"]["grid_sha256"] == facts["region"]["grid_sha256"]
-    assert facts["region"]["grid_sha256"] == "ced38111554885035c3ee437b313f9b32c565d76220d7eaf722f2ae91b1c51b3"
-    assert facts["region"]["districts"] == facts["coverage"]["districts"] == 189
-    assert sum(n for *_, n, use in facts["region"]["towns"] if use == "trend") == 170
-    assert set(facts["coverage"]["names"]) == {town[0] for town in facts["region"]["towns"]}
-    assert len(set(facts["coverage"]["district_keys"]) & set(facts["coverage"]["age_keys"])) == 5
+    homes = load("annual-homes.json")
+    assert facts["change"]["residents"][1] == homes["totals"]["residents"] == TOTALS[2]
+    assert homes["totals"]["cells"] == TOTALS[0] and homes["totals"]["dwellings"] == TOTALS[3]
+    assert abs(facts["ages"]["total"][1] - homes["totals"]["private"]) <= 1
+    assert homes["totals"]["municipalities"] == facts["method"]["municipalities"] == TOTALS[1]
+    assert facts["districts"]["districts"] == 170
+    germany = facts["tested"]["types"][-1]
+    assert germany[0] == "Germany" and all(now < before for *_, before, now in facts["tested"]["types"])
+    assert homes["tested"]["parts"] == [0, 1, 2, 3, 4]
+    # The two quarters show what the text says: a census above the older map, and a census that agrees with it.
+    late, quarter = facts["late"]["late"], facts["late"]["quarter"]
+    assert late["census"] > DOUBT * late["map2022"] and quarter["census"] < DOUBT * quarter["map2022"]
 
 
 def test_the_committed_numbers_belong_to_the_current_tables_and_code():

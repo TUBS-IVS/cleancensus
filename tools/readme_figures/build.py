@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from tools.readme_figures import annual, annual_study, charts, fit, germany, household_step, households, releases, svgkit as kit
+from tools.readme_figures import annual, annual_homes, charts, fit, germany, household_step, households, releases, svgkit as kit
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
@@ -35,7 +35,7 @@ def figures() -> dict[str, Figure]:
     cell, errors = load("regression.json"), load("mean_age.json")
     release = load("releases.json")
     lights, evidence = load("contradictions.csv", RESULTS), load("evidence.json", RESULTS)
-    study = load("annual-study.json")
+    homes = load("annual-homes.json")
     with (RESULTS / "residuals.csv").open(encoding="utf-8", newline="") as stream:
         fuel = next(r for r in csv.DictReader(stream) if r["profile"] == "national" and r["topic"] == "Energietraeger")
     return {
@@ -62,12 +62,13 @@ def figures() -> dict[str, Figure]:
         "states": lambda width: germany.states(lights, evidence, width),
         "population": lambda width: population(load("population.json"), width),
         "household-gain": lambda width: releases.household_gain(release, width),
-        "annual-method": lambda width: annual.method(load("annual.json"), width),
-        "annual-weights": lambda width: annual_study.weights(study, width),
-        "annual-square": lambda width: annual.square(load("annual.json"), width),
-        "annual-region": lambda width: annual.region(load("annual.json"), width),
-        "annual-coverage": lambda width: annual_study.coverage(study["regional"], width),
-        "annual-training": lambda width: annual_study.training(study, width),
+        "annual-method": lambda width: annual.method(homes["totals"], width),
+        "annual-houses": annual_homes.houses,
+        "annual-tested": lambda width: annual_homes.tested(homes["tested"], width),
+        "annual-late": lambda width: annual_homes.late(homes["quarters"], width),
+        "annual-change": lambda width: annual_homes.change(homes["change"], width),
+        "annual-districts": lambda width: annual_homes.districts(homes["districts"], width),
+        "annual-ages": lambda width: annual_homes.ages(homes["ages"], width),
         "fuel-transfer": lambda width: releases.fuel_transfer(release, fuel, width),
     }
 

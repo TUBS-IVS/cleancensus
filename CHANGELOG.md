@@ -11,6 +11,20 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
+## Annual estimate 2025 — 2027-01-01
+
+The census grids do not change. The [estimate for Greater Braunschweig at the end of 2025](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)
+was computed again.
+
+- **Residents per building:** `cleancensus/estimation/buildings.py` gives every building on a map its residents. The networks learned on
+  almost all of Germany, Greater Braunschweig included. On parts of the country they had not seen, the error per square kilometre falls from
+  18.9 to 12.9 percent of the residents. The [trained networks](docs/regional-estimates.md#building-model) ship with the package.
+- **New housing:** follows the official completions, and lost housing the official losses. Houses that were only drawn anew, or added to the map
+  long after they were built, no longer count as new. 576 cells join those of the census, before it were 1,761.
+- **Result:** the change of 170 districts is off by 34.21 residents on average, before 34.51. Unchanged census shares are off by 60.60.
+- **Tools:** `tools/read_osm_buildings.py` reads the buildings of a map extract, `tools/train_building_model.py` trains and tests the networks.
+- **README:** six new animated figures on the method, the test, new housing, the change, the ages and the check against registers.
+
 ## Repository — 2027-01-01
 
 The grids do not change. The repository now holds the production version only.
