@@ -1,6 +1,7 @@
-# Figures of the README
+# Figures of the README and the documentation
 
-This folder draws the animated figures in [`docs/assets/readme`](../../docs/assets/readme). GitHub shows SVG files with inline
+This folder draws the animated figures in [`docs/assets/readme`](../../docs/assets/readme). The [README](../../README.md) shows a selection,
+[How it works](../../docs/HOW_IT_WORKS.md), [Results and checks](../../docs/RESULTS.md) and [Annual estimates](../../docs/regional-estimates.md) show the rest. GitHub shows SVG files with inline
 styles only. Therefore, all texts are stored as outlines of the typeface [Barlow](fonts/OFL-Barlow.txt), and the motion consists
 of CSS keyframes. Each figure exists for a wide column and for a phone, and it is complete without motion if the reader has
 switched off animations.
@@ -15,7 +16,7 @@ uv run python -m tools.readme_figures extract-regression --raw data/raw   # tabl
 
 The first command uses [`tables`](tables) and the [recorded results](../../docs/results/cleancensus_2022) of the finished grids.
 Run it again if these tables, the stages or the weights of the pipeline change, which `tests/test_readme_figures.py` checks. The second command needs the
-[raw data](../../README.md#getting-the-data) no. 1, 2 and 4. The third one also needs no. 5 and about 6 GB of memory, and it has to be
+[raw data](../../docs/USAGE.md#getting-the-data) no. 1, 2 and 4. The third one also needs no. 5 and about 6 GB of memory, and it has to be
 run again if the estimate of the stage `denoise` or the fit of the ages changes.
 
 ## Origin of the numbers
@@ -31,6 +32,7 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `regression` | One cell of 100 m that is not used for learning: census numbers, coefficients and estimates of the regression | `tables/regression.json` |
 | `mean-age` | Residents by the error of the calculated mean age of their cell, in classes of half a year | `tables/mean_age.json` |
 | `corrections` | Published and fitted sums across six 100 m breakdowns | `tables/topics.json` and `tables/corrections.json` |
+| `journey` | The same invented square kilometer on its way through all steps up to 2025. The houses, their residents and the moves are invented, too. The large numbers are real | `journey.py`, cells from `stack.py`; `tables/releases.json`, `topics.json` and `annual-homes.json`, [category checks](../../docs/results/cleancensus_2022/residuals.csv), `cleancensus/denoise.py`, `cleancensus/estimation/ages.py` and the record in the trained networks |
 | `method` | Invented cells of a square kilometer after each part of the method, and its rules | `stack.py`, `method.py`; counts of numbers, regressions and age groups from `cleancensus/denoise.py` and `cleancensus/fine_ages.py`; circle of numbers as in `regression` |
 | `pipeline` | Dependencies of the first run and the three final steps of the second one | `REGISTRY` and the national branch of `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell: standard, and the weight of dwellings, buildings by type, owners and renters | `TrustBlend` in `cleancensus/harmonization.py`, `SPEC_EXPECTED` in `cleancensus/tenure.py` |

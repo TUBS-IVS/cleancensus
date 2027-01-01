@@ -20,9 +20,9 @@ from tools.readme_figures.svgkit import box, lock, loop, num, path, point, text
 
 TITLE = ("From the census to CleanCensus,", "and on to 2025")
 NEW = ((5, 4), (6, 4), (5, 5), (6, 5), (4, 6), (5, 6))  # cells without homes in 2022, a new quarter in 2025
-SHEDS = ((0, 3), (8, 2), (9, 4), (3, 6), (2, 7), (8, 8))  # cells with a garage and nobody in it
+SHEDS = ((8, 2), (3, 6), (2, 7), (8, 8))  # cells with a garage and nobody in it
 TREES = ((0, 0), (6, 0), (7, 1), (9, 1), (9, 2), (0, 8), (1, 8), (9, 7), (9, 9), (1, 9), (4, 8), (7, 9))
-TOLD = ((2, 1, 24), (5, 2, 9), (1, 4, 17), (4, 4, 4), (8, 4, 2), (7, 6, 8), (3, 8, 3), (3, 6, 0), (8, 8, 0))  # cells and residents of a house there
+TOLD = ((2, 1, 24), (5, 2, 9), (1, 4, 17), (4, 4, 4), (8, 4, 2), (7, 6, 8), (2, 8, 3), (3, 6, 0), (8, 8, 0))  # cells and residents of a house there
 NETWORK = (5, 7, 5, 1)  # nodes of each layer in the drawing
 KNOWN = ("size", "floors", "kind", "address", "surroundings")  # what the network gets to know about a house
 HIDDEN = ("households", "buildings", "owners", "vacant homes")
@@ -70,13 +70,13 @@ def stops(release: dict, topics: dict, tables: list[dict], homes: dict) -> list[
         Stop("4", "Fit", "Fit from coarse to fine", "First 10 km, then 1 km, then 100 m. Cells and sums are scaled in turn until both agree.",
              f"{squares.pop():,}", f"squares agree with their cells in all {len(tables)} independent tables", kit.PINK, 5.6),
         Stop("5", "Fine-tune", "Fine-tune and check", "Cells trade household sizes until the households fit the people who live there.",
-             f"{left:,}", f"contradictory cells are left. Before, it were {short:,}", kit.GREEN, 5.2),
+             f"{left:,}", f"contradictory cells are left of {short:,}", kit.GREEN, 5.2),
         Stop("", "CleanCensus 2022", "CleanCensus 2022", "One grid for all of Germany whose tables fit together.",
              f"{release['cells']:,}", "cells of 100 m on census day", kit.GREEN, 4.2),
         Stop("6", "AI model", "An AI model reads the map", "A neural network has learned from the census how many people live in which house.",
              f"{teachers:.1f} million", "buildings in almost all of Germany were its teacher", kit.VIOLET, 7.2),
         Stop("7", "Time passes", "Time passes", "People grow older, move, and others take their place. New homes follow the official completions.",
-             f"{100 * float(staying(3)[60]):.0f} %", "have stayed. Between 18 and 28, others have taken every place", kit.RESTORED, 7),
+             f"{100 * float(staying(3)[60]):.0f} %", "have stayed. From 19 to 27, others have taken every place", kit.RESTORED, 7),
         Stop("8", "Official totals", "Meet the official totals", "Residents, ages and homes add up to the official count of every municipality.",
              f"{homes['municipalities']}", "municipalities of Greater Braunschweig, our example", kit.PINK, 5.2),
         Stop("", "End of 2025", "31 December 2025", "The same grid, three and a half years later.",

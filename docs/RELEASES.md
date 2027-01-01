@@ -11,7 +11,8 @@ the other ten are available separately. No further version for the census date i
 | Residents per cell in a [synthetic population](#test-in-a-synthetic-population), summed difference to the census, base grids | 86,477 | 75,781 |
 | Independent tables that miss their square, [seven checked](#category-totals) | – | 0 |
 
-The [README](../README.md) explains the method with animated figures. This page holds the files, the results, the tests and the limits.
+[How it works](HOW_IT_WORKS.md) explains the method with animated figures, [Results and checks](RESULTS.md) shows the comparisons and maps. This page holds the files, the full
+list of measures, the tests and the limits.
 
 ## Identifying the release
 
@@ -44,7 +45,7 @@ A missing entry does not establish that the count was zero. The visible sum may 
 | Households by family type | 37.95 | 40.23 |
 | Households by senior status | 38.79 | 40.23 |
 
-See [Figures 13 and 14](../README.md#corrected-values) for a breakdown by cell size and the
+See [Figures 2 and 3](RESULTS.md#corrected-values) for a breakdown by cell size and the
 [figure sources](../tools/readme_figures/README.md#origin-of-the-numbers) for the calculation.
 
 ## Household estimates
@@ -84,7 +85,7 @@ more by 1.08 households on average, and a dash can also stand for a small number
 households, the size table leaves out about 1.9 of 39.4 million households. The gain of this version is the agreement of the sizes
 with the residents and the mean age of a cell.
 
-The [paired comparison](../README.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
+The [paired comparison](RESULTS.md#can-the-listed-households-fit-in-the-cell) uses the same **2,533,099 cells** with positive
 published totals for both households and residents. The published side compares the published size counts with the
 published population, since the census publishes no number of residents outside private households per cell. The
 harmonized side compares the fitted counts with the fitted residents in private households. The published side can miss

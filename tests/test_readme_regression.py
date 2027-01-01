@@ -102,8 +102,8 @@ def test_every_light_has_a_place_of_its_own():
             assert taken == list(range(stay[number], stay[number] + len(taken)))
 
 
-def test_the_readme_names_the_numbers_of_the_figures():
-    text = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+def test_the_text_names_the_numbers_of_the_figures():
+    text = " ".join((ROOT / "docs/HOW_IT_WORKS.md").read_text(encoding="utf-8").split())
     cell, germany = load("regression.json"), load("mean_age.json")
     without, with_regression = germany["mean_error"]
     children = cell["targets"][0]
@@ -112,4 +112,9 @@ def test_the_readme_names_the_numbers_of_the_figures():
                  f"amounts to {without:.2f} years", f"decreases to {with_regression:.2f} years, i.e. by {1 - with_regression / without:.0%}".replace("%", " %"),
                  f"each of the {germany['districts_improved']} districts", f"For {100 * germany['residents_closer']:.0f} % of the residents"):
         assert part in text, part
+    short = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    for part in (f"This cell has {cell['residents']} residents.", f"publishes {children['published']} of them under 10 years",
+                 f"the estimate is {children['estimate']:.1f}", f"from {without:.2f} to {with_regression:.2f} years",
+                 f"each of the {germany['districts_improved']} districts"):
+        assert part in short, part
     assert germany["districts_improved"] == germany["districts"]

@@ -17,14 +17,16 @@ from cleancensus.estimation.buildings import DOUBT
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
-from tools.readme_figures import charts, extract, fit, method, stack, svgkit as kit
+from tools.readme_figures import charts, extract, fit, journey, method, stack, svgkit as kit
 from tools.readme_figures.build import RESULTS, figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
 from tools.readme_figures.germany import NORTH_TO_SOUTH
 from tools.release_evidence import report
 
-FIGURES = Path(__file__).parents[1] / "docs" / "assets" / "readme"
+ROOT = Path(__file__).parents[1]
+FIGURES = ROOT / "docs" / "assets" / "readme"
+SHOWN_IN = ("README.md", "docs/HOW_IT_WORKS.md", "docs/RESULTS.md", "docs/regional-estimates.md")
 
 
 def test_annual_figures_share_facts():
@@ -289,14 +291,18 @@ def test_the_national_diagram_covers_the_configured_topics():
     cfg = load_config(FIGURES.parents[2] / "config_cleancensus_2022.toml")
     assert len(independent_specs(cfg)) == 7
     assert len(households._TOPICS) == 4 and households._COUNT == 21
-    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
-    assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", readme, re.I)
-    for name in ("method", "pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer", "contradictions",
-                 "second-count", "strength", "states", "population"):
-        for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
-            file = FIGURES / f"{name}{suffix}.svg"
-            assert file.name in readme
-            assert file.read_text(encoding="utf-8") == figures()[name](width)[0]
+    for page in SHOWN_IN[:3]:
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", text, re.I), page
+
+
+@pytest.mark.parametrize("name", sorted(set(figures()) - {"noise", "estimate"}))  # these two are drawn for METHOD.md
+def test_every_figure_is_current_and_shown_somewhere(name):
+    pages = "".join((ROOT / page).read_text(encoding="utf-8") for page in SHOWN_IN)
+    for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
+        file = FIGURES / f"{name}{suffix}.svg"
+        assert f"assets/readme/{file.name}" in pages
+        assert file.read_text(encoding="utf-8") == figures()[name](width)[0]
 
 
 def test_the_method_figure_names_what_the_code_does():
@@ -308,19 +314,39 @@ def test_the_method_figure_names_what_the_code_does():
     assert len(method.PARTS) == len(stack.COLORS) == len(stack.ARRIVAL)
 
 
-SECTIONS = {"noise": "#regression-against-the-census-noise", "missing": "docs/METHOD.md#inhabited-cells-without-published-households",
-            "buildings": "docs/METHOD.md#buildings-by-type", "owners": "docs/METHOD.md#expected-owners",
-            "vacancy": "docs/DATA.md#vacancy-columns-when-derived_vacancy--true", "homes": "docs/METHOD.md#residents-outside-private-households",
-            "fit": "#fit-of-a-table", "weight": "docs/METHOD.md#weight-of-the-published-numbers", "ages": "docs/METHOD.md#single-ages-ages-stage",
-            "sexes": "docs/METHOD.md#age-by-sex-gender-stage", "origin": "docs/METHOD.md#two-level-topics",
-            "linked": "docs/METHOD.md#shared-household-groups", "second": "#a-second-count-of-the-ages",
-            "local": "#fitting-household-sizes-to-the-population", "totals": "#balancing-categories-within-a-cell", "checks": "#checks"}
+def test_the_journey_follows_the_method_and_shows_recorded_numbers():
+    """The first five steps are the parts of the method figure, and both layouts tell the same."""
+    draw = figures()["journey"]
+    (wide, facts), (phone, same) = draw(kit.WIDE), draw(kit.PHONE)
+    assert facts == same and len(facts["steps"]) == 8
+    for step, part in zip(facts["steps"], method.PARTS):
+        assert set(step.lower().split()) <= set(part.title.lower().split())
+    release, homes, numbers = load("releases.json"), load("annual-homes.json")["totals"], facts["numbers"]
+    assert [numbers[name].replace(",", "") for name in ("Published tables", "Fine-tune and check", "CleanCensus 2022", "31 December 2025")] == [
+        str(n) for n in (*release["above_five"], release["cells"], homes["residents"])]
+    assert numbers["Fit from coarse to fine"] == "211,444" and numbers["Meet the official totals"] == str(TOTALS[1])
+    # The houses follow the cells: nobody lives in 2022 where the new quarter, a garage or a tree stands.
+    assert all(stack.HEIGHTS[j][i] == "0" for i, j in (*journey.NEW, *journey.SHEDS, *journey.TREES))
+    assert all((stack.HEIGHTS[j][i] == "0") == (residents == 0) for i, j, residents in journey.TOLD)
+    for svg in (wide, phone):
+        still = re.sub(r'class="[^"]*motion"', "", svg)  # without motion, one finish is left
+        assert all(f'class="{name}{k}"' not in still for name in "pe" for k in range(10) if k != journey.CENSUS)
+        assert f'class="p{journey.CENSUS}"' in still
+
+
+SECTIONS = {"noise": "#regression-against-the-census-noise", "missing": "METHOD.md#inhabited-cells-without-published-households",
+            "buildings": "METHOD.md#buildings-by-type", "owners": "METHOD.md#expected-owners",
+            "vacancy": "DATA.md#vacancy-columns-when-derived_vacancy--true", "homes": "METHOD.md#residents-outside-private-households",
+            "fit": "#fit-of-a-table", "weight": "METHOD.md#weight-of-the-published-numbers", "ages": "METHOD.md#single-ages-ages-stage",
+            "sexes": "METHOD.md#age-by-sex-gender-stage", "origin": "METHOD.md#two-level-topics",
+            "linked": "METHOD.md#shared-household-groups", "second": "#a-second-count-of-the-ages",
+            "local": "#fitting-household-sizes-to-the-population", "totals": "#balancing-categories-within-a-cell", "checks": "RESULTS.md#checks"}
 
 
 def test_every_card_is_current_and_leads_to_its_section():
-    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
-    found = re.findall(r'<a href="([^"]+)"><picture><source [^>]*srcset="docs/assets/readme/card-(\w+)-phone\.svg">'
-                       r'<img src="docs/assets/readme/card-(\w+)\.svg"', readme)
+    page = (ROOT / "docs/HOW_IT_WORKS.md").read_text(encoding="utf-8")
+    found = re.findall(r'<a href="([^"]+)"><picture><source [^>]*srcset="assets/readme/card-(\w+)-phone\.svg">'
+                       r'<img src="assets/readme/card-(\w+)\.svg"', page)
     assert all(phone == wide for _, phone, wide in found)
     assert {name: link for link, name, _ in found} == SECTIONS and len(found) == len(CARDS)
     for name in CARDS:
