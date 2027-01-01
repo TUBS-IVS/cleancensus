@@ -217,16 +217,61 @@ def test_new_homes_follow_the_official_completions():
     assert d.w22[3] == 0 and share[3] == pytest.approx(3 * 2.12, rel=0.05)      # three dwellings, 2.12 residents each
 
 
-def test_the_comparison_takes_out_a_lasting_gap(tmp_path):
+def finished_run(folder):
+    """A grid of four districts, two of them with a register of 2022, and the registers of 2025."""
     cells, links = goal_cells()
     cells[h.POP] = [66.0, 44.0, 5.0, 5.0]
-    (tmp_path / "clean").mkdir()
-    cells.to_parquet(tmp_path / "clean/cells_100m.parquet")
-    links.to_parquet(tmp_path / "district_weights.parquet")
+    cells = pd.concat([cells, pd.DataFrame(0.0, index=cells.index, columns=["dwellings", "private_estimate", *h.AGES])], axis=1)
+    for stage in ("annual", "clean"):
+        (folder / stage).mkdir(parents=True)
+        cells.to_parquet(folder / stage / "cells_100m.parquet")
+    links.to_parquet(folder / "district_weights.parquet")
     registers = pd.DataFrame({"ars": cells[h.ARS], "city": list("xxyy"), "district": list("abcd"), "p22": [70.0, 30.0, np.nan, np.nan], "p25": [70.0, 30.0, 6.0, 4.0]})
-    scores = compare.compare(tmp_path, registers).set_index(["scope", "metric"])
+    registers[["ars", "district"]].assign(goal_type=["change", "change", "E", "E"]).to_csv(folder / "goals.csv", index=False)
+    return registers
+
+
+def test_the_comparison_takes_out_a_lasting_gap(tmp_path):
+    scores = compare.compare(tmp_path, finished_run(tmp_path)).set_index(["scope", "metric"])
     assert scores.mae["x", "change"] == pytest.approx(0) and scores.mae["x", "level"] == pytest.approx(11)
     assert scores.n["all", "change"] == 2 and scores.mae["y", "level"] == pytest.approx(1)
+
+
+@pytest.mark.parametrize("damage", ["lost", "double", "unknown", "no 2025", "no 2022", "2022 where none belongs"])
+def test_incomplete_registers_are_refused(tmp_path, damage):
+    registers = finished_run(tmp_path)
+    if damage == "lost":
+        registers = registers.drop(index=0)
+    elif damage == "double":
+        registers = pd.concat([registers, registers[:1]], ignore_index=True)
+    elif damage == "unknown":
+        registers.loc[3, "district"] = "z"
+    else:
+        row, column, value = {"no 2025": (2, "p25", np.nan), "no 2022": (1, "p22", np.nan), "2022 where none belongs": (3, "p22", 4.0)}[damage]
+        registers.loc[row, column] = value
+    with pytest.raises(ValueError, match="registers"):
+        compare.compare(tmp_path, registers)
+
+
+def test_a_grid_without_a_cell_of_a_district_is_refused(tmp_path):
+    registers, path = finished_run(tmp_path), tmp_path / "clean/cells_100m.parquet"
+    pd.read_parquet(path)[1:].to_parquet(path)
+    with pytest.raises(ValueError, match="not in the grid"):
+        compare.compare(tmp_path, registers)
+
+
+def test_the_control_needs_the_same_cells_in_any_order(tmp_path):
+    registers = finished_run(tmp_path / "run")
+    finished_run(tmp_path / "control")
+    path = tmp_path / "control/annual/cells_100m.parquet"
+    cells = pd.read_parquet(path)
+    cells[::-1].to_parquet(path)
+    compare.compare(tmp_path / "run", registers, tmp_path / "control")
+    assert pd.read_csv(tmp_path / "run/k7.csv").people.eq(0).all()
+    for damaged in (cells[1:], cells.assign(dwellings=[np.nan, 0.0, 0.0, 0.0])):
+        damaged.to_parquet(path)
+        with pytest.raises(ValueError, match="control"):
+            compare.compare(tmp_path / "run", registers, tmp_path / "control")
 
 
 WEST, EAST = "031010000000", "031020000000"                                # towns with a register, the first without one for 2022
@@ -349,8 +394,72 @@ def test_goals_are_computed_again_from_the_census():
     assert checks._goal_gap(inputs, table, links, census, totals) == pytest.approx(1)
 
 
+def rows():
+    """Cells of two towns in three squares, the two cells of the third joined to one control group."""
+    cells = pd.DataFrame({h.ARS: ["w", "w", "e", "e"], h.PARENT: ["s1", "s2", "s3", "s3"]}, index=["c1", "c2", "c3", "c4"])
+    keys = pd.DataFrame({"cell_id": cells.index, "control_id": ["c1", "c2", "e_s3", "e_s3"]})
+    groups, towns = ["c1", "c2", "e_s3"], pd.DataFrame({"ars": ["w", "w", "e"], "district": ["a", "b", "a"]})
+    return dict(cells=cells, squares=["s1", "s2", "s3"], keys=keys, controls=groups, pools=groups[2:], minors=groups, goals=towns,
+                towns=["w", "e"], districts=towns)
+
+
+def test_complete_tables_pass():
+    checks.check_rows(**rows())
+
+
+@pytest.mark.parametrize("table, name", [("squares", "cells_1km"), ("keys", "control_keys"), ("controls", "household_controls"),
+                                         ("pools", "pooled_controls"), ("minors", "with_minors_soft"), ("goals", "goals.csv")])
+@pytest.mark.parametrize("damage", ["lost", "double"])
+def test_a_lost_or_double_row_is_refused(table, name, damage):
+    given = rows()
+    frame = given[table]
+    if isinstance(frame, list):
+        given[table] = frame[:-1] if damage == "lost" else frame + frame[-1:]
+    else:
+        given[table] = frame[:-1] if damage == "lost" else pd.concat([frame, frame[-1:]])
+    with pytest.raises(ValueError, match=f"rows in {name}"):
+        checks.check_rows(**given)
+
+
+def test_a_lost_town_is_refused():
+    given = rows()
+    for table, field in (("goals", "ars"), ("cells", h.ARS)):
+        with pytest.raises(ValueError, match="rows in"):
+            checks.check_rows(**given | {table: given[table][given[table][field].ne("e")]})
+
+
+def test_the_solver_of_every_town_is_recorded(monkeypatch):
+    cells = pd.DataFrame({h.CELL: ["c1", "c2"], h.ARS: ["w", "w"], "has_reference_2022": True, h.POP: [4.0, 2.0], h.HH_ADJ_100: [2.0, 1.0],
+                          "dwellings": [2.0, 1.0]})
+    prior = pd.DataFrame({"ars": ["w"], "district": ["a"], "stock": [np.nan]})
+    fits = [dict(ars="w", path="constrained", max_abs_margin_residual=1e-9)]
+    monkeypatch.setattr(districts.regional, "fit", lambda *_: fits)
+    solver, *_ = districts.calibrate(cells, prior, None, None, None)
+    assert solver == dict(municipalities=fits, paths={"constrained": 1})
+    fits[0]["path"] = "skipped"
+    with pytest.raises(ValueError, match="No district fit"):
+        districts.calibrate(cells, prior, None, None, None)
+
+
+def test_new_homes_in_an_empty_census_cell_are_counted_as_left_out():
+    cells = pd.DataFrame({h.CELL: ["CRS3035RES100mN3200000E4300000", "CRS3035RES100mN3200000E4300100"], h.ARS: "w", "target_ars": "w", h.PARENT: "s",
+                          residents.TEN_KM: "t", "geo_method": "census", **{c: [0, 100] for c in residents.XY}, **dict.fromkeys(residents.REGION_TYPES, 1),
+                          h.POP: [202.0, 0.0], h.HH_ADJ_100: [90.0, 0.0], h.DWELLINGS_BY_TYPE: [95.0, 0.0], **dict.fromkeys(h.AGES, 1.0)})
+    table = pd.DataFrame(np.array([[1.0], [0.5]]) * np.ones(202), columns=h.AGES, index=cells[h.CELL]).assign(ars="w", original=True, km_id="s", x=0, y=0)
+    everyone, values, left_out = residents.add_cells(cells, np.ones((2, 2, 101)), table)
+    assert values[1].sum() == 0 and values[0].sum() == pytest.approx(404)   # the town keeps its residents
+    assert left_out == dict(cells=1, residents=pytest.approx(101))
+
+
+def test_the_manifest_leaves_out_the_module_that_stores_the_acceptance():
+    from cleancensus.estimation.greater_braunschweig.__main__ import code
+
+    assert "bs2025.py" not in code() and {"ages.py", "greater_braunschweig/checks.py"} <= set(code())
+
+
 @pytest.mark.skipif("BS2025_RUN" not in os.environ, reason="needs the finished run and its inputs: BS2025_RUN, BS2025_INPUTS")
-@pytest.mark.parametrize("damage, complaint", [("ages", "fails its audit"), ("goal", "max_goal_error"), ("private", "More residents of an age")])
+@pytest.mark.parametrize("damage, complaint", [("ages", "fails its audit"), ("goal", "max_goal_error"), ("private", "More residents of an age"),
+                                               ("square", "rows in cells_1km"), ("control", "rows in household_controls"), ("town", "rows in goals.csv")])
 def test_the_audit_refuses_a_damaged_grid(tmp_path, damage, complaint):
     run, inputs = Path(os.environ["BS2025_RUN"]), Inputs(os.environ["BS2025_INPUTS"])
     shutil.copytree(run / "clean", tmp_path / "clean")
@@ -368,9 +477,14 @@ def test_the_audit_refuses_a_damaged_grid(tmp_path, damage, complaint):
         moved = cells.loc[row, "M_AGE_40"] - cells.loc[row, "private_M_AGE_40"] + 0.5
         cells.loc[row, "private_M_AGE_40"] += moved
         cells.loc[row, "private_M_AGE_41"] -= moved
+    elif damage in ("square", "control"):                                 # the last row is lost
+        path = tmp_path / "clean" / {"square": "cells_1km.parquet", "control": "household_controls.parquet"}[damage]
+        cells = pd.read_parquet(path)[:-1]
     else:
         goals = pd.read_csv(tmp_path / "goals.csv", dtype={"ars": str})
         goals.loc[[0, 1], "target"] += [5, -5]
+        if damage == "town":
+            goals = goals[goals.ars.ne("031010000000")]
         goals.to_csv(tmp_path / "goals.csv", index=False)
     cells.to_parquet(path)
     manifest = json.loads((tmp_path / "clean/manifest.json").read_bytes())

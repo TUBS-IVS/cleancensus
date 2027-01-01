@@ -248,7 +248,11 @@ def _bands_by_town(values, index):
 
 
 def add_cells(cells, aged, table):
-    """Append the cells with new homes and give every cell its residents, scaled to the official age bands."""
+    """Append the cells with new homes and give every cell its residents, scaled to the official age bands.
+
+    A census cell without residents, households and dwellings stays empty, also if the map shows new homes there. The
+    third result counts these cells and the residents the building weights would have placed in them.
+    """
     extra = table[~table.original]
     if extra.index.isin(cells[h.CELL]).any():
         raise ValueError("A new cell is part of the census")
@@ -274,13 +278,15 @@ def add_cells(cells, aged, table):
     estimate = table.loc[everyone.loc[chosen, h.CELL], h.AGES].to_numpy(dtype=float).reshape(-1, 2, 101)
     closed = (everyone[h.POP].eq(0) & everyone[h.HH_ADJ_100].eq(0) & everyone[h.DWELLINGS_BY_TYPE].le(0)
               & ~everyone.geo_method.eq("annual_support"))
-    estimate[closed.to_numpy()[chosen]] = 0
+    shut = closed.to_numpy()[chosen]
+    left_out = dict(cells=int((estimate[shut].sum((1, 2)) > 0).sum()), residents=float(estimate[shut].sum()))
+    estimate[shut] = 0
     have = _bands_by_town(estimate, index[chosen])
     if ((have == 0) & (goals > 1e-8)).any():
         raise ValueError("An age band of a municipality has no cell left")
     estimate *= h._ratio(goals, have)[index[chosen]][:, :, pop.GROUP]
     values[chosen] = estimate
-    return everyone, values
+    return everyone, values, left_out
 
 
 def keep_care_homes(inputs, cells, values):
@@ -362,7 +368,8 @@ def estimate(inputs):
     targets = inputs.parquet("towns/age_targets.parquet").set_index(["ars", "sex", "age_min"], verify_integrity=True).residents
     cells = census(inputs)
     table, notes = by_buildings(inputs, cells, targets)
-    cells, values = add_cells(cells, grow_older(cells, targets), table)
+    cells, values, left_out = add_cells(cells, grow_older(cells, targets), table)
+    notes["new homes in empty census cells, left out"] = left_out
     values, care = keep_care_homes(inputs, cells, values)
     prior, rounding, no_homes = household_prior(inputs, cells, values)
     edge = inputs.csv("cells/edge_squares.csv")

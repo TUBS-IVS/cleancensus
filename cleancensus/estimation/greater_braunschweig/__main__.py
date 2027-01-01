@@ -15,7 +15,7 @@ from pathlib import Path
 
 from cleancensus.config import CLEANCENSUS_2022
 
-from .. import bs2025, households as h
+from .. import households as h
 from . import checks, districts, households, residents
 from .inputs import Inputs
 
@@ -25,9 +25,10 @@ STUDY = ("Greater Braunschweig 2025. Residents per building from nets tested on 
 
 
 def code():
-    """Checksums of the modules behind the estimate."""
+    """Checksums of the modules behind the estimate, without ``bs2025.py``, which stores the accepted run afterwards."""
     folder = Path(h.__file__).parent
-    return {path.relative_to(folder).as_posix(): h.sha256(path) for path in sorted(folder.rglob("*.py"))}
+    paths = sorted(path for path in folder.rglob("*.py") if path.name != "bs2025.py")
+    return {path.relative_to(folder).as_posix(): h.sha256(path) for path in paths}
 
 
 def run(inputs, out, *, trend=True):
@@ -58,7 +59,7 @@ def run(inputs, out, *, trend=True):
     del grouped
     final = districts.finish(inputs, annual, out, keys, minors, links, zones, meta)
     shutil.copyfile(inputs.path("cells/decisions.csv"), out / "decisions.csv")
-    said(f"districts, {final['household_controls']} household controls")
+    said(f"districts, solved by {final['solver']['paths']}, {final['household_controls']} household controls")
     checks.audit(inputs, out)
     if trend:
         checks.feasible(out)

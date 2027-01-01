@@ -33,6 +33,28 @@ def _largest(actual, expected):
     return float(gap.max(initial=0))
 
 
+def exactly(found, wanted, table):
+    """Every wanted row once and no other. Otherwise a lost row drops out on both sides of a comparison, and nobody sees it."""
+    found, wanted = pd.Index(found), pd.Index(wanted).unique()
+    if len(found) != len(wanted) or not found.is_unique or not found.isin(wanted).all():
+        raise ValueError(f"Lost, double or unknown rows in {table}")
+
+
+def check_rows(cells, squares, keys, controls, pools, minors, goals, towns, districts):
+    """Hold the rows of every table against the cells and the inputs.
+
+    cells by their id, squares, controls, pools and minors as ids, goals and districts by ars and district, towns as keys.
+    """
+    pairs = lambda table: pd.MultiIndex.from_frame(table[["ars", "district"]])
+    exactly(cells[h.ARS].unique(), towns, "cells_100m, by municipality")
+    exactly(squares, cells[h.PARENT], "cells_1km")
+    exactly(keys.cell_id, cells.index, "control_keys")
+    exactly(controls, keys.control_id, "household_controls")
+    exactly(pools, keys.control_id[~keys.control_id.isin(keys.cell_id)], "pooled_controls")
+    exactly(minors, keys.control_id, "with_minors_soft")
+    exactly(pairs(goals), pairs(districts), "goals.csv")
+
+
 def _age_range(name):
     """First and last age and the sexes of a column of age totals, None for any other column."""
     sexes = [0, 1] if name[:2] not in ("M_", "F_") else ["MF".index(name[0])]
@@ -97,6 +119,10 @@ def audit(inputs, out):
             raise ValueError(f"Changed after the export: {name}")
     load = lambda name: pd.read_parquet(clean / f"{name}.parquet")
     cells, squares = load("cells_100m").set_index(h.CELL, verify_integrity=True), load("cells_1km")
+    keys, controls, pools, soft = (load(name) for name in ("control_keys", "household_controls", "pooled_controls", "with_minors_soft"))
+    goals = pd.read_csv(out / "goals.csv", dtype={"ars": str}, float_precision="round_trip")
+    check_rows(cells, squares[h.PARENT], keys, controls.index, pools.index, soft.index, goals, inputs.csv("towns/ages.csv").ars,
+               inputs.csv("districts/prior_2024.csv"))
     h.check_private(cells.reset_index())
     result = dict(manifest_sha256=h.sha256(clean / "manifest.json"))
 
@@ -129,13 +155,11 @@ def audit(inputs, out):
         raise ValueError("A cell belongs to another km square")
     if (cells[PRIVATE].to_numpy() > cells[h.AGES].to_numpy() + 1e-7).any() or (cells[PRIVATE].to_numpy() < -1e-9).any():
         raise ValueError("More residents of an age in private households than in the cell")
-    goals = pd.read_csv(out / "goals.csv", dtype={"ars": str}, float_precision="round_trip")
     result["max_goal_error"] = _goal_gap(inputs, goals, pd.read_parquet(out / "district_weights.parquet"), cells[h.REF + h.POP],
                                          towns.residents_2025_12_31)
 
     # Control groups of the synthesis against their cells.
-    keys = load("control_keys").set_index("cell_id").loc[cells.index]
-    controls, pools = load("household_controls"), load("pooled_controls")
+    keys = keys.set_index("cell_id").loc[cells.index]
     private = cells[PRIVATE].to_numpy().reshape(-1, 2, 101)
     adults = pd.Series(private[:, :, ADULT:].sum((1, 2)), index=cells.index)
     seniors = pd.Series(private[:, :, SENIOR:].sum((1, 2)), index=cells.index)
@@ -153,7 +177,7 @@ def audit(inputs, out):
     columns = [name for sex in SEX for first in starts for name in controls.filter(regex=rf"^private_{sex}_{first}_")]
     result["max_control_age_error"] = _largest(controls[columns], group(grouped))
     result["max_pool_age_error"] = _largest(pools[h.AGES + PRIVATE], group(cells[h.AGES + PRIVATE]).loc[pools.index]) if len(pools) else 0.0
-    minors = load("with_minors_soft").with_minors_by_size.loc[controls.index]
+    minors = soft.with_minors_by_size.loc[controls.index]
     young = controls.private_estimate - controls.adults
     if (minors > np.minimum(young, controls[SIZES[1:]].sum(axis=1)) + 1e-6).any() or (minors < -1e-9).any():
         raise ValueError("More households with minors than minors or than households of two and more")

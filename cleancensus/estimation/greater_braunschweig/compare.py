@@ -7,22 +7,40 @@ Writes districts.csv and scores.csv into OUT, with CONTROL also k7.csv.
 import argparse
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .. import households as h
+from .checks import exactly
+
+KEY = ["ars", "district"]
+
+
+def _complete(registers, goals):
+    """The registers by district: one row for each district of the estimate, and p22 exactly where its goal follows the change."""
+    table, goals = registers.set_index(KEY), goals.set_index(KEY)
+    exactly(table.index, goals.index, "the registers")
+    if not np.isfinite(table.p25).all() or not np.isfinite(table.p22).eq(goals.goal_type.eq("change").reindex(table.index)).all():
+        raise ValueError("Missing or unexpected residents in the registers")
+    return table
 
 
 def compare(out, registers, control=None):
     """Districts at the end of 2025 by the grid and the registers, and the cells against the control without trend.
 
-    registers: ars, city, district, p22 and p25. Every town is set to its official total first. ``change`` compares
-    the change since the census with the change in the register, so a lasting gap between both does not count.
+    registers: ars, city, district, p22 and p25, complete for the districts of OUT/goals.csv. Every town is set to its
+    official total first. ``change`` compares the change since the census with the change in the register, so a lasting
+    gap between both does not count.
     """
+    registers = _complete(registers, pd.read_csv(out / "goals.csv", dtype={"ars": str}))
     cells = pd.read_parquet(out / "clean/cells_100m.parquet", columns=[h.CELL, h.ARS, h.POP, h.REF + h.POP])
     links = pd.read_parquet(out / "district_weights.parquet")
     joined = links.merge(cells, left_on=["cell_id", "ars"], right_on=[h.CELL, h.ARS], validate="m:1")
+    if len(joined) != len(links):
+        raise ValueError("A cell of a district is not in the grid")
     found = joined[[h.POP, h.REF + h.POP]].mul(joined.weight, axis=0).groupby([joined.ars, joined.district]).sum()
-    table = registers.set_index(["ars", "district"]).join(found.set_axis(["grid", "census"], axis=1), how="inner")
+    exactly(found.index, registers.index, "district_weights.parquet")
+    table = registers.join(found.set_axis(["grid", "census"], axis=1))
     towns = cells.groupby(h.ARS)[h.POP].sum()
     scaled = lambda v: v * v.index.get_level_values("ars").map(towns) / v.groupby(level="ars").transform("sum")
     table["level"] = scaled(table.grid) - scaled(table.p25)
@@ -43,7 +61,11 @@ def compare(out, registers, control=None):
         rows = []
         for stage in ("annual", "clean"):
             a, b = read(control, stage), read(out, stage)
+            if not a.index.is_unique or not a.index.equals(b.index):
+                raise ValueError(f"The control does not hold the same cells: {stage}")
             gap = (b - a).abs()
+            if not np.isfinite(gap.to_numpy()).all():
+                raise ValueError(f"Missing values in the grid or its control: {stage}")
             rows.append(dict(stage=stage, people=gap[h.POP].sum() / 2, max_people=gap[h.POP].max(),
                              max_age_sex=gap[h.AGES].max().max(), max_dwellings=gap.dwellings.max(),
                              max_private=gap.private_estimate.max(), cells_over_one=int(gap[h.POP].gt(1).sum())))

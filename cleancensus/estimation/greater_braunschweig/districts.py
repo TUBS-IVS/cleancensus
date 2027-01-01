@@ -5,6 +5,7 @@ change of the register, and homes finished in 2025 add their expected residents.
 The fit changes residents, households and dwellings of a census cell by at most 5 percent.
 """
 import json
+from collections import Counter
 
 import numpy as np
 import pandas as pd
@@ -50,7 +51,10 @@ def goals(inputs, cells, links):
 
 
 def calibrate(cells, prior, ages, links, zones):
-    """Solve for the districts with at most 5 percent more households per cell, then spread the spare dwellings."""
+    """Solve for the districts with at most 5 percent more households per cell, then spread the spare dwellings.
+
+    Returns how each town was solved, which cells are new, and the residents and households before.
+    """
     known, new = cells[h.ARS].isin(prior.ars), ~cells.has_reference_2022
     people, homes = cells[h.POP].to_numpy(copy=True), cells[h.HH_ADJ_100].to_numpy(copy=True)
     occupied = cells.loc[known, h.HH_ADJ_100]
@@ -60,7 +64,10 @@ def calibrate(cells, prior, ages, links, zones):
     cap = (1 + calibration.CAP) * np.minimum(
         homes[rows], people[rows] * cells.loc[rows, h.HH_ADJ_100] / cells.loc[rows, h.POP])
     cells.loc[rows, "dwellings"] = np.minimum(cap, actual[rows])
-    regional.fit(cells, prior.assign(stock=np.nan), ages, links, zones)
+    fits = regional.fit(cells, prior.assign(stock=np.nan), ages, links, zones)
+    solver = dict(municipalities=fits, paths=dict(Counter(fit["path"] for fit in fits)))
+    if "skipped" in solver["paths"]:
+        raise ValueError(f"No district fit for a town: {fits}")
     cells["dwellings"] = actual
     for ars, g in prior.loc[prior.stock.notna()].groupby("ars"):
         g = g.set_index("district")
@@ -74,7 +81,7 @@ def calibrate(cells, prior, ages, links, zones):
     cells["uncovered_households"] = (cells[h.HH_ADJ_100] - cells.dwellings).clip(lower=0.0)
     if cells.uncovered_households.sum() >= EPS:
         raise ValueError("Households without a dwelling")
-    return new, people, homes
+    return solver, new, people, homes
 
 
 def check_limits(cells, new, people, homes):
@@ -130,7 +137,7 @@ def finish(inputs, annual, out, keys, minors, links, zones, meta):
     keys = regional.attach(cells, keys, children)
     previous = cells[h.HH_ADJ_100].groupby(keys.control_id).sum()
     zone = zones[WOLFSBURG].rename_axis("cell_id").to_frame()
-    limits = calibrate(cells, prior, official_ages(inputs), links, zone)
+    solver, *limits = calibrate(cells, prior, official_ages(inputs), links, zone)
     controls, pooled = regional.aggregate(cells, keys)
     soft = regional.minor_controls(controls, children, previous)
     evidence = site_evidence(inputs, cells, grid_sha256)
@@ -149,7 +156,7 @@ def finish(inputs, annual, out, keys, minors, links, zones, meta):
         height_correction=False, anchored_2022=False, district_municipalities=int(table.ars.nunique()),
         districts=len(table), site_corrections=int(plan.source.nunique()), base_method=receipt["method"],
         annual_sha256=h.sha256(annual / "manifest.json"), cell_change_limit=calibration.CAP,
-        senior_conflicts_resolved=issues, family_warnings=int(soft.core_conflict.sum()),
+        solver=solver, senior_conflicts_resolved=issues, family_warnings=int(soft.core_conflict.sum()),
         household_controls=len(controls), pooled_controls=len(pooled))
     clean = out / "clean"
     h.export_year(cells, clean, YEAR, controls=regional.read_csv(annual / "controls.csv"), metadata=meta)
