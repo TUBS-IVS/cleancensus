@@ -229,7 +229,7 @@ CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
     "vacancy": (vacancy, "Vacant dwellings", "Vacancy rates compared with the households"),
     "homes": (homes, "Residents of homes", "People in homes and dormitories of each cell"),
     "fit": (fitting, "Iterative fitting", "Rows and columns scaled until all sums agree"),
-    "weight": (weight, "Weight by size", "Own numbers count more in larger cells"),
+    "weight": (weight, "Weight by size", "In most tables, larger cells count more"),
     "ages": (ages, "Single ages", "Two age tables give the ages 0 to 100"),
     "sexes": (sexes, "Men and women", "Male share of each age in the municipality"),
     "origin": (origin, "Country of birth", "Germany and abroad first, then the groups abroad"),

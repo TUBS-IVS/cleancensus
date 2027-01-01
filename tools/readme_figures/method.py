@@ -1,4 +1,4 @@
-"""The whole method on one page: a square kilometer on its way through five parts, with every rule next to it."""
+"""The whole method on one page: a square kilometer on its way through five parts, with the main rules next to it."""
 from __future__ import annotations
 
 from dataclasses import dataclass

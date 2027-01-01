@@ -151,7 +151,7 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 </p>
 
 Iterative proportional fitting makes the tables add up, but it cannot tell which published numbers are wrong or missing. The other
-parts of the method take care of that. Figure 5 shows all of them for one square kilometer, whose cells are invented:
+parts of the method take care of that. Figure 5 shows the main ones for one square kilometer, whose cells are invented:
 
 1. **Published tables:** The census leaves out small numbers and shifts many of the others, so that the cells have gaps and noise.
 2. **Correct the census noise:** A [regression](#regression-against-the-census-noise) uses the other numbers of a cell to correct its
@@ -173,7 +173,7 @@ Select a card to explore the corresponding method.
   <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
   <a href="docs/METHOD.md#residents-outside-private-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-homes-phone.svg"><img src="docs/assets/readme/card-homes.svg" alt="Residents of homes: people in homes and dormitories of each cell."></picture></a>
   <a href="#fit-of-a-table"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-fit-phone.svg"><img src="docs/assets/readme/card-fit.svg" alt="Iterative fitting: rows and columns scaled until all sums agree."></picture></a>
-  <a href="docs/METHOD.md#weight-of-the-published-numbers"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-weight-phone.svg"><img src="docs/assets/readme/card-weight.svg" alt="Weight by size: own numbers count more in larger cells."></picture></a>
+  <a href="docs/METHOD.md#weight-of-the-published-numbers"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-weight-phone.svg"><img src="docs/assets/readme/card-weight.svg" alt="Weight by size: in most tables, larger cells count more."></picture></a>
   <a href="docs/METHOD.md#single-ages-ages-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-ages-phone.svg"><img src="docs/assets/readme/card-ages.svg" alt="Single ages: two age tables give the ages 0 to 100."></picture></a>
   <a href="docs/METHOD.md#age-by-sex-gender-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-sexes-phone.svg"><img src="docs/assets/readme/card-sexes.svg" alt="Men and women: male share of each age in the municipality."></picture></a>
   <a href="docs/METHOD.md#two-level-topics"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-origin-phone.svg"><img src="docs/assets/readme/card-origin.svg" alt="Country of birth: Germany and abroad first, then the groups abroad."></picture></a>
