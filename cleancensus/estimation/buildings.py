@@ -149,7 +149,7 @@ class Model:
 def compare_maps(old, new):
     """Same building or a new one? Residents of the later map, booked where they live.
 
-    ``old`` and ``new`` need geometry ``geom`` and ``residents``, ``new`` also ``use``. An older building stands while half of its footprint is still built on.
+    ``old`` and ``new`` need geometry ``geom``, ``residents`` and ``use``. An older building stands while half of its footprint is still built on.
     It keeps all its residents in its old cell, however the map draws it today. A later building is new if standing older ones
     cover less than half of it, and adds the residents of the uncovered part. Returns x, y and residents of both kinds.
     """
@@ -164,8 +164,9 @@ def compare_maps(old, new):
     overlap[open_] = sh.area(sh.intersection(later[left[open_]], first[right[open_]]))
     stands = np.bincount(right, overlap, minlength=len(old)) >= HALF * sh.area(first)
     # A known home on the ground of a hall or a shed is new housing. Any other outline there may be the old building, drawn again.
-    lived_in = old.residents.to_numpy(dtype=float) >= LIVED_IN
-    hides = stands[right] & (lived_in[right] | (new.use.to_numpy()[left] != 1))
+    # The same outline is never new, and neither is a home that was one before, however few residents the nets expect in it.
+    home_before = (old.residents.to_numpy(dtype=float) >= LIVED_IN) | (old.use.to_numpy() == 1)
+    hides = stands[right] & (same | home_before[right] | (new.use.to_numpy()[left] != 1))
     share = np.bincount(left, overlap * hides, minlength=len(new)) / sh.area(later)
     added = np.where(share < HALF, new.residents.to_numpy(dtype=float) * (1 - share.clip(0, 1)), 0.)
     return pd.concat([old[["x", "y"]].assign(residents=old.residents.to_numpy(dtype=float) * stands, new=False),
@@ -191,13 +192,16 @@ def housing_change(cells, official, *, per_new_dwelling=2.12, least=.5, most=1.5
     - new housing for ``per_new_dwelling`` residents per completed dwelling, at most ``most`` times what the map says. New homes are fuller
       than the nets expect, in nine of ten places up to 1.5 times. What is still missing then is not on the map and stays without a place,
     - lost housing at most as large as the official losses,
-    - no residents in cells the census found empty, unless their own buildings add at least ``least`` residents.
+    - no residents in cells the census found empty, unless their own buildings add at least ``least`` residents. If the completions are too few
+      for all of them, the smallest cell gives way first and its share goes to the others.
     """
-    missing = set(cells.ars) - set(official.index)
-    if missing:
-        raise ValueError(f"No official dwellings for {sorted(missing)[:3]}")
+    columns = ["residents", "built", "lost", "per_dwelling"]
+    towns = pd.Index(cells.ars.unique())
+    known = np.isfinite(official.reindex(towns)[columns].astype(float)).all(axis=1)
+    if not known.all():
+        raise ValueError(f"No official dwellings for {sorted(towns[~known])[:3]}")
     town = cells.ars.to_numpy()
-    residents, built, lost, per_dwelling = (official[c].loc[town].to_numpy(dtype=float) for c in ("residents", "built", "lost", "per_dwelling"))
+    residents, built, lost, per_dwelling = (official[c].loc[town].to_numpy(dtype=float) for c in columns)
     counted, before = (cells[c].to_numpy(dtype=float) for c in ("counted", "before"))
     empty = counted == 0
     change = cells.after.to_numpy(dtype=float) - before
@@ -207,8 +211,8 @@ def housing_change(cells, official, *, per_new_dwelling=2.12, least=.5, most=1.5
     missing = (counted > 0) & (here > DOUBT * before)
     gain = np.where(missing, np.minimum(gain, np.maximum(0, before + gain - DOUBT * here)), gain)
     gain[empty & (gain < least)] = 0.
-    highest_gain, highest_loss = gain * most, loss
-    for _ in range(rounds):
+    highest_gain, highest_loss, left = gain * most, loss, rounds
+    while left:
         start = np.where(~empty | (gain > 0), before, 0.)  # cells that stay empty take no part
         gone = np.where(start > 0, loss, 0.)
         scale = residents / total(start + gain - gone)
@@ -216,7 +220,12 @@ def housing_change(cells, official, *, per_new_dwelling=2.12, least=.5, most=1.5
         gain = np.minimum(highest_gain, gain * np.divide(built * per_new_dwelling, have, out=np.ones(len(cells)), where=have > 0))
         have = total(gone * scale)
         loss = np.minimum(highest_loss, gone * np.divide(lost * per_dwelling, have, out=np.ones(len(cells)), where=have > 0))
-        gain[empty & (gain < least)] = 0.
+        small = pd.Series(gain)[empty & (gain > 0) & (gain < least)]
+        if len(small):  # one cell of each municipality per round
+            gain[small.groupby(town[small.index]).idxmin()] = 0.
+            left = rounds
+        else:
+            left -= 1
     start = np.where(~empty | (gain > 0), before, 0.)
     return pd.DataFrame({"before": start, "after": start + gain - np.where(start > 0, loss, 0.)}, index=cells.index)
 

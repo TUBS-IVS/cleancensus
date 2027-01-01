@@ -27,14 +27,14 @@ def test_cells_are_described_by_their_homes_and_by_the_cells_around():
     assert table.shape == (3, 31) and np.isfinite(table).all()
 
 
-def maps(old, new, use=1):
+def maps(old, new, use=1, before=None):
     """Each building is a rectangle (x0, y0, x1, y1) with residents. Its cell follows from the middle, as on the map."""
-    def frame(rows):
+    def frame(rows, use):
         geom = sh.box(*np.array([r[:4] for r in rows], dtype=float).T)
         middle = sh.centroid(geom)
         cell = lambda v: (v // 100 * 100 + 50).astype(int)
         return pd.DataFrame(dict(geom=geom, use=use, residents=[r[4] for r in rows], x=cell(sh.get_x(middle)), y=cell(sh.get_y(middle))))
-    booked = b.compare_maps(frame(old), frame(new))
+    booked = b.compare_maps(frame(old, use if before is None else before), frame(new, use))
     return booked[booked.residents > 0].groupby(["x", "new"]).residents.sum().to_dict()
 
 
@@ -50,9 +50,17 @@ def test_one_outline_split_into_a_row_of_houses_is_not_new_housing():
 def test_homes_on_the_ground_of_a_hall_are_new_housing():
     """Blocks of flats in Wolfsburg stood on the outline of an older hall and were taken for it."""
     hall, flats = [(0, 0, 60, 40, .2)], [(0, 0, 60, 18, 40.), (0, 22, 60, 40, 30.)]
-    assert maps(hall, flats) == {(50, False): .2, (50, True): 70.}
+    assert maps(hall, flats, before=0) == {(50, False): .2, (50, True): 70.}
     # Without a known use the later outline may be the hall itself, drawn more exactly.
     assert maps(hall, flats, use=-1) == {(50, False): .2}
+
+
+def test_a_small_home_on_both_maps_is_not_new_housing():
+    """The nets expect less than half a resident in hundreds of small homes. Each stands on both maps and must count once."""
+    small = [(0, 0, 10, 8, .4)]
+    assert maps(small, small) == {(50, False): .4}
+    assert maps(small, [(0, 0, 11, 8, .45)]) == {(50, False): .4}  # drawn a little larger
+    assert maps(small, small, before=-1) == {(50, False): .4}  # only its use became known
 
 
 def test_new_lost_and_replaced_buildings():
@@ -77,6 +85,24 @@ def test_housing_follows_the_official_dwellings():
     assert change[0] == pytest.approx(change[2])
     assert -change[4] * scale == pytest.approx(4., abs=1e-2)  # two lost dwellings, not the whole cell
     assert result.loc[3].tolist() == [0., 0.]  # the census found nobody here and nothing was built
+
+
+def test_few_completions_fill_some_cells_instead_of_none():
+    """Ten houses in ten empty cells, but two completed dwellings. Shared by all, every cell would fall below the least size."""
+    cells = pd.DataFrame(dict(ars="a", counted=[100.] + [0.] * 10, before=[100.] + [0.] * 10, after=[100.] + [2.5] * 9 + [3.]))
+    official = pd.DataFrame(dict(residents=[104.24], built=[2.], lost=[0.], per_dwelling=[2.]), index=["a"])
+    change = b.housing_change(cells, official).eval("after - before")
+    assert change.sum() == pytest.approx(2 * 2.12, abs=1e-6)
+    filled = change[change > 0]
+    assert len(filled) == 8 and filled.min() >= .5 and change.iloc[10] == filled.max()  # the largest stays
+
+
+def test_unknown_official_numbers_are_refused():
+    cells = pd.DataFrame(dict(ars="a", counted=[100.], before=[100.], after=[110.]))
+    for column in ("residents", "built", "lost", "per_dwelling"):
+        official = pd.DataFrame(dict(residents=[100.], built=[1.], lost=[0.], per_dwelling=[2.]), index=["a"]).assign(**{column: np.nan})
+        with pytest.raises(ValueError, match="No official dwellings"):
+            b.housing_change(cells, official)
 
 
 def test_residents_counted_by_the_census_are_not_counted_again_as_new_housing():
