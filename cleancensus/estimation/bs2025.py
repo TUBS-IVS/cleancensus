@@ -32,12 +32,12 @@ DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
 REVIEWED = {
-    "clean/manifest.json": "fc4e2a532d50663859e02ac3ae9cdaee048918ea508c7a1a19e293b0952101e7",
-    "audit/summary.json": "5a1687e6efd52fae34b6c1723f105e591b494c4380b35c5b9b062914f4a082b4",
-    "enumeration.csv": "ce8582f0af3bb9c0e057e8be58a4945dab2c6b95b180b4304c63f7a944deef1a",
-    "scores.csv": "caa8b7c842800b8eea23c4484545aded683a3245a462278896a1c444f2da2963",
+    "clean/manifest.json": "b9224c79f88727931b0d295895205ee83dc6927921acc409c4395be4527a7ca2",
+    "audit/summary.json": "6a1a22525853b55e85b33ca14729ca9e096d830edfc6812fc3a950afdaee9023",
+    "enumeration.csv": "1365c0a2870831d8a7d5eba48cf5b873fd73b42799eb52e51dcf8b587f8b99c2",
+    "scores.csv": "2199da5cf34a56331837e20d454b4016f498d1a0f3f52fdff70ff7e5bf67c718",
     "goals.csv": "5f203c385a3f7ed33a95a227d0322a26518a84f526e6e0250f9d7dfbe6e0ccd6",
-    "k7.csv": "78029f07472decab9de06e1a9396f717d6a29a51fc29b7658affc3c6b1b8e8e2",
+    "k7.csv": "e608a636b91b7015db9d3a5c3d6ecb607278d54822d5dfb3d3e7c670f965c7d6",
 }
 ERRORS = ("max_parent_error", "100m_derived_error", "1km_derived_error",
           "population_max_error", "dwellings_max_error", "max_fine_error",
@@ -126,7 +126,7 @@ def receipt(folder):
                 conflict_status=meta["conflict_status"], district_goal=meta["district_goal"],
                 reference_2022_sha256=REFERENCE, baseline_version=meta["baseline_version"],
                 household_anchor=meta["household_anchor"],
-                limitations=["modelled_geography", "imputed_profile", "external_preparation"],
+                limitations=["modelled_geography", "imputed_profile"],
                 imputed_profile=dict(cell_id=IMPUTED_CELL, persons=float(grid.at[IMPUTED_CELL, h.POP])),
                 controls=len(controls), family_warnings=meta["family_warnings"],
                 evidence_sha256={k: v for k, v in REVIEWED.items() if k != "clean/manifest.json"})

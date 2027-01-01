@@ -1,0 +1,162 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleancensus.estimation import ages
+
+
+def town(cells):
+    """cells: one list of (first age, last age, residents per single age and sex) per cell"""
+    x = np.zeros((len(cells), 2, 101))
+    for i, bands in enumerate(cells):
+        for first, last, count in bands:
+            x[i, :, first:last + 1] += count
+    return x
+
+
+def test_people_grow_older_and_children_are_born_where_small_children_live():
+    x = town([[(0, 2, 10.0)], [(40, 49, 5.0)]])
+    later = ages.grown(x, 3)
+    np.testing.assert_allclose(later.sum(0)[:, 20:].sum(), x.sum(0)[:, 20:].sum())
+    assert later[0, :, :3].sum() > 0 and later[1, :, :3].sum() == 0      # the births
+    assert later[0].sum() == pytest.approx(x[0].sum() + 20 * (3 + ages.FRACTION))
+    assert later[1, :, 40:43].sum() == 0
+
+
+def test_moving_rate_peaks_for_young_adults():
+    rate = ages.moving_rate()
+    assert rate.shape == (101,) and 18 <= rate.argmax() <= 26
+    assert (rate > 0).all() and rate[60] < 0.1 < rate[22]
+
+
+def test_students_are_replaced_by_students():
+    students, suburb = [(20, 24, 50.0)], [(14, 18, 20.0), (45, 50, 20.0), (20, 24, 2.0)]
+    x = town([students, suburb])
+    groups = np.zeros(2, int)
+    aged = ages.grown(x, 3)
+    aged *= np.divide(x.sum(0) + 1, aged.sum(0), out=np.zeros((2, 101)), where=aged.sum(0) > 0)
+    new = ages.renewed(x, aged, groups, years=3)
+    share = lambda v: v[0, :, 20:22].sum() / v[:, :, 20:22].sum()
+    assert share(aged) < 0.05 and share(new) > 0.9
+    np.testing.assert_allclose(new.sum(0), aged.sum(0))
+
+
+def test_an_age_nobody_had_in_the_census_follows_the_grown_up_residents():
+    x = town([[(30, 30, 4.0)], [(50, 50, 4.0)]])
+    aged = ages.grown(x, 3)
+    new = ages.renewed(x, aged, np.zeros(2, int), years=3)
+    np.testing.assert_allclose(new, aged)
+
+
+def test_municipalities_do_not_mix():
+    x = town([[(20, 24, 50.0)], [(60, 64, 50.0)], [(20, 24, 10.0)], [(60, 64, 10.0)]])
+    aged = ages.grown(x, 2)
+    groups = np.array([0, 0, 1, 1])
+    new = ages.renewed(x, aged, groups, years=2)
+    for g in (0, 1):
+        np.testing.assert_allclose(new[groups == g].sum(0), aged[groups == g].sum(0))
+
+
+def rearranged(seed=3, cells=40):
+    rng = np.random.default_rng(seed)
+    x = rng.gamma(0.5, 4.0, (cells, 2, 101)) * (rng.random((cells, 2, 101)) < 0.5)
+    x[5] = 0                                                              # a cell the census counted as empty
+    groups = np.r_[np.zeros(cells // 2, int), np.ones(cells - cells // 2, int)]
+    aged = ages.grown(x, 3)
+    values = aged * rng.uniform(0.7, 1.3, cells)[:, None, None]
+    values[5] = aged[0] * 0.2                                             # new housing
+    return x, aged, values, groups
+
+
+def test_rearranging_keeps_the_residents_of_every_cell_and_all_ages():
+    x, aged, values, groups = rearranged()
+    new = ages.rearrange(x, aged, values, groups, years=3)
+    assert (new >= 0).all() and np.abs(new - values).sum() > 1
+    np.testing.assert_allclose(new.sum((1, 2)), values.sum((1, 2)), atol=1e-6)
+    for g in (0, 1):
+        np.testing.assert_allclose(new[groups == g].sum(0), values[groups == g].sum(0), atol=1e-6)
+
+
+def test_cells_whose_census_ages_are_no_guide_keep_the_ages_they_have():
+    x, aged, values, groups = rearranged()
+    unclear = np.zeros(len(x), bool)
+    unclear[[3, 30]] = True
+    share = lambda v: v[unclear] / v[unclear].sum((1, 2), keepdims=True)
+    free = ages.rearrange(x, aged, values, groups, years=3)
+    kept = ages.rearrange(x, aged, values, groups, years=3, unclear=unclear)
+    assert np.abs(share(kept) - share(values)).sum() < np.abs(share(free) - share(values)).sum() / 5
+    np.testing.assert_allclose(kept.sum((1, 2)), values.sum((1, 2)), atol=1e-6)
+    np.testing.assert_allclose(kept[groups == 1].sum(0), values[groups == 1].sum(0), atol=1e-6)
+
+
+STARTS = [0, 18, 65]
+
+
+def districts(x, links):
+    return np.add.reduceat((links.T @ x.reshape(len(x), -1)).reshape(-1, 2, 101).sum(1), STARTS, axis=1)
+
+
+def register(table):
+    return pd.DataFrame(table, index=["a", "b", "c"], columns=STARTS)
+
+
+def setting():
+    x, aged, values, groups = rearranged(7, 60)
+    values, x = values[groups == 0], x[groups == 0]
+    links = np.zeros((len(x), 3))
+    links[np.arange(len(x)), np.arange(len(x)) % 3] = 1.0
+    links[0] = [0.5, 0.5, 0.0]                                            # a cell on a border
+    return x, values, links
+
+
+def test_a_register_that_agrees_with_the_model_changes_nothing():
+    x, values, links = setting()
+    model = ages.renewed(x, ages.grown(x, 2), np.zeros(len(x), int), years=2)
+    goal = ages.register_goal(x, values, links, ["a", "b", "c"], register(districts(model, links)), years=2)
+    np.testing.assert_allclose(goal, districts(values, links), rtol=1e-6)
+
+
+def test_the_goal_follows_what_the_register_showed_and_keeps_the_margins():
+    x, values, links = setting()
+    model = districts(ages.renewed(x, ages.grown(x, 2), np.zeros(len(x), int), years=2), links)
+    seen = model + np.array([[20.0, -20.0, 0], [-20.0, 20.0, 0], [0, 0, 0]])
+    now = districts(values, links)
+    goal = ages.register_goal(x, values, links, ["a", "b", "c"], register(seen), years=2)
+    np.testing.assert_allclose(goal.sum(0), now.sum(0))
+    np.testing.assert_allclose(goal.sum(1), now.sum(1), rtol=1e-6)
+    assert goal[0, 0] - now[0, 0] > 10 and goal[1, 0] - now[1, 0] < -10
+    # The same gap at the end of 2022 is a difference between census and register, not a change.
+    start = districts(ages.renewed(x, ages.grown(x, 0), np.zeros(len(x), int), years=0), links) + np.array([[20.0, -20.0, 0], [-20.0, 20.0, 0], [0, 0, 0]])
+    same = ages.register_goal(x, values, links, ["a", "b", "c"], register(seen), years=2, before=register(start))
+    assert np.abs(same - now).max() < np.abs(goal - now).max() / 2
+
+
+def test_cells_reach_the_goal_of_their_districts():
+    x, values, links = setting()
+    now = districts(values, links)
+    goal = now.copy()
+    goal[0, 0] += 15; goal[0, 1] -= 15; goal[1, 0] -= 15; goal[1, 1] += 15
+    new = ages.to_districts(values, links, goal, STARTS)
+    np.testing.assert_allclose(districts(new, links), goal, atol=0.05)
+    np.testing.assert_allclose(new.sum((1, 2)), values.sum((1, 2)), atol=1e-6)
+    np.testing.assert_allclose(new.sum(0), values.sum(0), atol=1e-6)
+
+
+def test_cells_outside_the_known_districts_keep_their_residents():
+    x, values, links = setting()
+    links[links[:, 2] == 1] = 0                                           # district c is not published
+    part = links[:, :2]
+    goal = districts(values, part)
+    goal[0, 0] += 5; goal[0, 1] -= 5; goal[1, 0] -= 5; goal[1, 1] += 5
+    new = ages.to_districts(values, part, goal, STARTS)
+    np.testing.assert_allclose(districts(new, part), goal, atol=0.05)
+    np.testing.assert_allclose(new.sum((1, 2)), values.sum((1, 2)), atol=1e-6)
+
+
+@pytest.mark.parametrize("bad", [np.nan, -1.0])
+def test_invalid_register_values_are_refused(bad):
+    x, values, links = setting()
+    table = districts(values, links)
+    table[1, 1] = bad
+    with pytest.raises(ValueError, match="register"):
+        ages.register_goal(x, values, links, ["a", "b", "c"], register(table), years=2)
