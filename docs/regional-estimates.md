@@ -16,6 +16,8 @@ blocker. Its conflict status is clear for assignments and unresolved population.
 unresolved cells are separate checks. The receipt also identifies the
 regional cut of CleanCensus 2022 and one borrowed household profile
 (`N3280500E4346800`, 3.14 estimated residents).
+The population that eqasim-bs builds from this grid passed the eight rules of its control run up to the home on 1 January 2027
+([ADR-0314](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/decisions/ADR-0314-the-population-of-2025-is-production-for-the-model-year-2025.md)).
 
 **What can be reproduced.** Everything after the input tables. [`inputs.json`](../cleancensus/estimation/greater_braunschweig/inputs.json) lists
 the 29 tables with their checksums (190 MB, on request). One command makes the grid in four minutes and checks it, a second one
