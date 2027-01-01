@@ -144,35 +144,43 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
-    <img src="docs/assets/readme/pipeline.svg" width="100%" alt="The two grids are fitted together. Three final steps follow: a second census table corrects the ages, the household mix adjusts to the residents within local boundaries, and independent categories are balanced within each cell. A check ends the run.">
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/method-phone.svg">
+    <img src="docs/assets/readme/method.svg" width="100%" alt="Animated stack of five grids. A plane of light takes one square kilometer from a square of 10 km and carries it through five parts. 1: the published cells have gaps and shifted numbers. 2: a circle of 132 census numbers surrounds the cells, and light from it corrects the shifted ones by regression. 3: hidden households, buildings, owners and vacancies are estimated, and homes are told apart. 4: the sums of the square fall onto the cells until both agree. 5: two cells with locked totals trade households. The main rules of the method stand next to the grids.">
   </picture>
-  <br><b>Figure 5.</b> From the published tables to the final grids. Green locks mark the totals that stay fixed in each step.
+  <br><b>Figure 5.</b> One square kilometer on its way through the method. Green locks mark what a step leaves unchanged.
 </p>
 
-Follow the lines in Figure 5 to see which calculations depend on one another. One lane contains the calculations for the 1 km
-squares and the other one those for the 100 m cells. Stages that do not depend on each other run at the same time. The violet
-rings mark the stages that use the numbers corrected by the [regression](#regression-against-the-census-noise).
+Iterative proportional fitting makes the tables add up, but it cannot tell which published numbers are wrong or missing. The other
+parts of the method take care of that. Figure 5 shows the main ones for one square kilometer, whose cells are invented:
 
-The upper part is the first run, which builds the base grids. The lower part is the second run with its three final steps. A
-[second count](#a-second-count-of-the-ages) corrects the ages of the cells. The [household mix](#fitting-household-sizes-to-the-population)
-adjusts to the residents across the cells of a municipality in one square. The [category balance](#balancing-categories-within-a-cell)
-moves counts inside each cell only. A check ends the run.
+1. **Published tables:** The census leaves out small numbers and shifts many of the others, so that the cells have gaps and noise.
+2. **Correct the census noise:** A [regression](#regression-against-the-census-noise) uses the other numbers of a cell to correct its
+   ages and households. The circle consists of the 132 numbers from Figure 6.
+3. **Estimate what is hidden:** What one table leaves out can often be derived from another table of the same cell.
+4. **Fit from coarse to fine:** The [fit](#fit-of-a-table) brings every table into agreement with the sums of the square.
+5. **Fine-tune and check:** A [second count](#a-second-count-of-the-ages) corrects the ages, cells
+   [trade household sizes](#fitting-household-sizes-to-the-population), and the categories of a cell are
+   [balanced](#balancing-categories-within-a-cell). A check ends the run.
 
+Special cases, such as the 45 cells without a square, are in the [method description](docs/METHOD.md).
 Select a card to explore the corresponding method.
 
 <p align="center">
+  <a href="#regression-against-the-census-noise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: ages and households corrected by regression."></picture></a>
+  <a href="docs/METHOD.md#inhabited-cells-without-published-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-missing-phone.svg"><img src="docs/assets/readme/card-missing.svg" alt="Small cells with residents and no published household count."></picture></a>
+  <a href="docs/METHOD.md#buildings-by-type"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-buildings-phone.svg"><img src="docs/assets/readme/card-buildings.svg" alt="Buildings by type: hidden buildings estimated from their dwellings."></picture></a>
+  <a href="docs/METHOD.md#expected-owners"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
+  <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
+  <a href="docs/METHOD.md#residents-outside-private-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-homes-phone.svg"><img src="docs/assets/readme/card-homes.svg" alt="Residents of homes: people in homes and dormitories of each cell."></picture></a>
+  <a href="#fit-of-a-table"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-fit-phone.svg"><img src="docs/assets/readme/card-fit.svg" alt="Iterative fitting: rows and columns scaled until all sums agree."></picture></a>
+  <a href="docs/METHOD.md#weight-of-the-published-numbers"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-weight-phone.svg"><img src="docs/assets/readme/card-weight.svg" alt="Weight by size: in most tables, larger cells count more."></picture></a>
   <a href="docs/METHOD.md#single-ages-ages-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-ages-phone.svg"><img src="docs/assets/readme/card-ages.svg" alt="Single ages: two age tables give the ages 0 to 100."></picture></a>
   <a href="docs/METHOD.md#age-by-sex-gender-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-sexes-phone.svg"><img src="docs/assets/readme/card-sexes.svg" alt="Men and women: male share of each age in the municipality."></picture></a>
   <a href="docs/METHOD.md#two-level-topics"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-origin-phone.svg"><img src="docs/assets/readme/card-origin.svg" alt="Country of birth: Germany and abroad first, then the groups abroad."></picture></a>
-  <a href="docs/METHOD.md#3-trust-blended-downscaling-downscale_topic"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-buildings-phone.svg"><img src="docs/assets/readme/card-buildings.svg" alt="Buildings by type: hidden buildings estimated from their dwellings."></picture></a>
-  <a href="docs/METHOD.md#5-tenure-derivation"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
-  <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
-  <a href="#regression-against-the-census-noise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: ages and households corrected by regression."></picture></a>
-  <a href="docs/METHOD.md#inhabited-cells-without-published-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-missing-phone.svg"><img src="docs/assets/readme/card-missing.svg" alt="Small cells with residents and no published household count."></picture></a>
   <a href="docs/METHOD.md#shared-household-groups"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-linked-phone.svg"><img src="docs/assets/readme/card-linked.svg" alt="Shared household groups have consistent counts across tables."></picture></a>
+  <a href="#a-second-count-of-the-ages"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-second-phone.svg"><img src="docs/assets/readme/card-second.svg" alt="Second count: ages corrected with a second age table."></picture></a>
   <a href="#fitting-household-sizes-to-the-population"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-local-phone.svg"><img src="docs/assets/readme/card-local.svg" alt="Fit household sizes while keeping population and household totals fixed."></picture></a>
-  <a href="#balancing-categories-within-a-cell"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-totals-phone.svg"><img src="docs/assets/readme/card-totals.svg" alt="Balance independent categories within a cell."></picture></a>
+  <a href="#balancing-categories-within-a-cell"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-totals-phone.svg"><img src="docs/assets/readme/card-totals.svg" alt="Category balance: balance categories within each cell."></picture></a>
   <a href="#checks"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-checks-phone.svg"><img src="docs/assets/readme/card-checks.svg" alt="Checks: sums, shares and gaps of the finished tables."></picture></a>
 </p>
 
@@ -394,6 +402,16 @@ households, the municipality and the RegioStaR classes of each cell.
 <summary><b>Stages in detail</b></summary>
 <br>
 
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
+  <img src="docs/assets/readme/pipeline.svg" width="100%" alt="The stages of both runs as dots, connected by their dependencies. The first run has one lane for the 1 km squares and one for the 100 m cells. The second run has three final steps: second count, household mix and category balance. A check ends each run.">
+</picture>
+
+The upper part is the first run, which builds the base grids. One lane contains the stages for the 1 km squares and the other one
+those for the 100 m cells. The lines show which stages depend on one another. Stages that do not depend on each other run at the
+same time. The violet rings mark the stages that use the numbers corrected by the regression. The lower part is the second run with
+its three final steps.
+
 | Stage | Task |
 |---|---|
 | `merge` | Downloads the grid tables and joins them to one table each for 10 km, 1 km and 100 m |
@@ -410,7 +428,7 @@ households, the municipality and the RegioStaR classes of each cell.
 | `sanity` | Checks the finished files and writes the reports |
 | `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell |
 
-The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in the 16 stages of the first run in Figure 5. The second run makes the three final steps in one pass over the 100 m file and ends with a check of both grids.
+The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in the 16 stages of the first run. The second run makes the three final steps in one pass over the 100 m file and ends with a check of both grids.
 
 </details>
 
