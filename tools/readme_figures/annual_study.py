@@ -26,11 +26,87 @@ def network(x, y, width, height):
     return body
 
 
+def weights(data, width):
+    """Distinguish a cell-level prediction from the residential score of one footprint."""
+    demo = data["illustration"]
+    age, housing, w = demo["age"], demo["housing"], demo["weight"]
+    mixed = [(1-w)*a + w*b for a, b in zip(age, housing, strict=True)]
+    if not 0 <= w <= 1 or len(age) != 3 or any(sum(row) != demo["municipality"] for row in (age, housing, mixed)):
+        raise ValueError("Both inputs and the blend must cover the same municipality")
+    wide = width == kit.WIDE
+    h = 770 if wide else 1190
+    body = [label("How buildings guide the estimate", 34, 54, 34, TEXT, 500),
+            kit.end("Example", width-34, 54, 24, MUTED)]
+    css = ""
+    for name, a, b in (("cell", 20, 43), ("tree", 43, 64), ("mix", 64, 86), ("total", 86, 100)):
+        css += kit.loop(name, f"0%,{a}%{{opacity:.4}}{a+5}%,{b}%{{opacity:1}}100%{{opacity:.72}}", "14s ease")
+    css += kit.loop("signal", "0%,21%,48%,100%{opacity:0}32%,40%{opacity:1}", "14s ease")
+    css += kit.loop("outline", "0%{stroke-dashoffset:100}20%,100%{stroke-dashoffset:0}",
+                    "14s ease", "stroke-dasharray:100;")
+    x0 = (width-600)//2
+    for j, (name, shade) in enumerate(zip(("A · Existing", "B · Unclassified", "C · New"), (BLUE, kit.VIOLET, GOLD))):
+        x = x0+200*j
+        body += [kit.mid(name, x+100, 110, 24, TEXT, 500), kit.box(x+3, 137, 194, 146, PANEL, 10),
+                 kit.path(f"M{x+12} 210h176", LINE, 18), kit.path(f"M{x+132} 148v122", LINE, 12),
+                 kit.path(f"M{x+12} 210h176", MUTED, 1.4, 'stroke-dasharray="8 8"')]
+        for dx, dy, size in [(20, 155, 44), (75, 162, 34), (149, 151, 28), (143, 228, 34), (23, 229, 83)]:
+            active = dy==229
+            fill = shade if active or j==0 else "#425783"
+            body += [kit.box(x+dx, dy, size, 32, fill, 3, 'opacity=".28"' if active and j==1 else ''),
+                     kit.path(f"M{x+dx} {dy}h{size}v32h-{size}Z", fill, 2,
+                              'class="outline" pathLength="100"' if active else '')]
+        if j==0:
+            body.append(kit.box(x+3,137,194,146,"none",10,'stroke="#3fb2ff" stroke-width="4" class="cell"'))
+        if j==1:
+            body += [kit.box(x+23,229,83*.7,32,kit.VIOLET,2,'class="tree"'),
+                     kit.mid("0.70",x+52,253,23,TEXT,500)]
+    for j, color in enumerate([BLUE, kit.VIOLET]):
+        x, y = ((32+j*618, 325) if wide else (32, 325+j*223))
+        body += [kit.box(x, y, 596 if wide else 656, 194, PANEL, 16)]
+        if not j:
+            body += [label("Cell model · C4NN", x+24, y+43, 29, color, 500),
+                     label("Area, height, context", x+24, y+89, 24),
+                     label("50 inputs · 64 + 32 hidden units", x+24, y+128, 23, MUTED),
+                     label("Population weight", x+24, y+168, 25, TEXT, 500)]
+            body += network(x+376, y+25, 174, 145)
+        else:
+            body += [label("Building model · XGBoost", x+24, y+43, 29, "#bdb5ff", 500),
+                     label("Shape, floors, context", x+24, y+89, 24),
+                     label("Unknown use · score from 0 to 1", x+24, y+128, 23, MUTED),
+                     label("Weighted residential area", x+24, y+168, 25, TEXT, 500),
+                     kit.path(f"M{x+479} {y+42}v26h-43v36m43 -36h45v36m-88 0v22h-26v30m26 -30h28v30", LINE, 4),
+                     kit.path(f"M{x+479} {y+42}v26h-43v58h28v30", kit.VIOLET, 4, 'class="tree"')]
+            for dx, dy in [(479,42),(436,104),(524,104),(410,156),(464,156)]:
+                body.append(kit.point(x+dx, y+dy, 8, color if dx!=524 else MUTED))
+    x0, step, y = (510, 193, 565) if wide else (335, 92, 795)
+    body += [label("Illustrative mix · 50% each", 34, y, 24, MUTED, 500)]
+    for j, name in enumerate(("A", "B", "C", "Total")):
+        body.append(kit.mid(name, x0+j*step, y, 25, MUTED))
+    for j, (row, title, shade) in enumerate([(age,"Population by age",BLUE),(housing,"Housing signal",GOLD),(mixed,"Combined",GREEN)]):
+        yy=y+49+j*57
+        if j==2:
+            body += [kit.box(18, yy-36, width-36, 54, "#11322f", 10, 'class="mix"')]
+        body += [label(title, 34, yy, 25, TEXT, 500)]
+        for col, value in enumerate([*row, sum(row)]):
+            x=x0+col*step
+            if col<3:
+                body.append(kit.box(x-35, yy+9, 70*value/max(age+housing), 4, shade, 2, 'class="mix"' if j==2 else ''))
+            body += [kit.mid(f"{value:g}", x, yy, 28, shade, 500)]
+    body += ['<g class="total">', kit.lock(x0+3*step+48, y+156, GREEN), "</g>"]
+    if not wide:
+        body += [label("C gets (11 + 17) / 2 = 14. The total stays at 110.", 34, 1064, 27, TEXT, 500),
+                 label("In the model, the housing weight varies", 34, 1114, 25, MUTED),
+                 label("with the local housing market.", 34, 1150, 25, MUTED)]
+    return kit.document(width,h,"Two models, one municipal total",
+                        "The network weights whole cells. A building classifier helps with unknown footprints. "
+                        "A half-and-half illustration preserves 110 residents.",css,body), dict(demo,combined=mixed)
+
+
 def training(data, width):
     """A 10 km bin contains at least one label. The actual holdout blocks are 50 km wide."""
     wide = width == kit.WIDE
-    height = 758 if wide else 1160
-    body = [label("Learning from buildings", 34, 55, 36, TEXT, 500),
+    height = 840 if wide else 1250
+    body = [label("Training experiment", 34, 55, 36, TEXT, 500),
             label("Germany · 2022", width - 34, 54, 26, MUTED, 400, "end")]
     style = kit.loop("signal", "0%,34%,100%{opacity:0}11%,18%{opacity:1}", "3.8s ease")
     style += kit.loop("test", "0%,35%,100%{opacity:0}50%,76%{opacity:.9}", "8s ease")
@@ -50,7 +126,7 @@ def training(data, width):
     # The green window is the actual rectangle excluded from both national samples.
     if wide:
         body += network(497, 101, 240, 117)
-        body += [label("Building features in each cell", 784, 116, 28, TEXT, 500),
+        body += [label("Floor area and use per cell", 784, 116, 28, TEXT, 500),
                  label("Two hidden layers", 784, 166, 25, MUTED),
                  label(f'{data["network"][0]} and {data["network"][1]} units · {data["epochs"]} epochs',
                        784, 211, 27, kit.PINK, 500)]
@@ -97,7 +173,9 @@ def training(data, width):
         else:
             body += [label(name, x, 1044 + j * 68, 28),
                      label(f"{value:.2f} s", x + span, 1044 + j * 68, 33, BLUE, 500, "end")]
-    facts = {k: v for k, v in data.items() if k not in ("mask", "regional")}
+    body += [label("Building aggregation", 460 if wide else 32, height-36, 24, MUTED),
+             kit.end(f'{data["aggregation_seconds"]:.2f} s', 785 if wide else 671, height-36, 28, BLUE, 500)]
+    facts = {k: v for k, v in data.items() if k not in ("mask", "regional", "illustration")}
     return kit.document(width, height, "Learning from buildings",
                         "The national test uses separate 50 km blocks. The green window is outside both samples. "
                         "A separate city check compares changes in 39 districts.", style, body), facts
@@ -106,7 +184,7 @@ def training(data, width):
 def coverage(data, width):
     """Count each municipality once. The stock example is nested in the district group."""
     wide = width == kit.WIDE
-    height = 764 if wide else 1056
+    height = 784 if wide else 973
     m, n = data["municipalities"], data["local"]
     body = [label("Local data in Greater Braunschweig", 34, 55, 35, TEXT, 500)]
     if wide:
@@ -163,25 +241,17 @@ def coverage(data, width):
         body += [label("One dot per municipality", 28, 357, 23, MUTED),
                  label("Previous December", x, y + 156 + 76, 22, MUTED),
                  label("Previous December", x, y + 312 + 76, 22, MUTED)]
-    top = 540 if wide else 579
-    body += [f'<rect x="0" y="{top}" width="{width}" height="{height-top}" fill="{PANEL}"/>',
-             label("Mean absolute error", 34, top + 55, 31, TEXT, 500),
-             label("Residents per district", 34, top + 96, 25, MUTED)]
-    rows = [("Annual grid", "before", BLUE), ("Calibrated", "after", GOLD),
-            ("2024 shares", "previous_shares", GREEN)]
-    for j, (name, key, color) in enumerate(rows):
-        value = data[key]
-        xx = 433 if wide else 34
-        yy = top + (55 + j * 60 if wide else 174 + j * 82)
-        span = 408 if wide else 316
-        body += [label(name, xx, yy, 27), label(f"{value:.2f}", width - 53, yy, 32, color, 500, "end"),
-                 f'<rect x="{xx+178}" y="{yy-21}" rx="8" width="{span*value/data["before"]:.2f}" '
-                 f'height="18" fill="{color}"/>']
-    if wide:
-        body.append(label("Equal municipal totals", 34, top + 155, 25, MUTED))
-    else:
-        body.append(label("Equal municipal totals for all three", 34, top + 425, 26, MUTED))
+    y = 566 if wide else 629
+    body += [kit.box(24, y-44, width-48, height-y+19, PANEL, 15),
+             label("District records", 52, y+5, 28, TEXT, 500)]
+    for j, name in enumerate(data["names"]):
+        xx, yy = 52 + (j % (4 if wide else 2)) * (291 if wide else 323), y+55 + 51*(j//(4 if wide else 2))
+        shade = GREEN if name == "Wolfsburg" else GOLD
+        body += [kit.point(xx+10, yy-8, 7, shade),
+                 f'<circle class="wave motion" cx="{xx+10}" cy="{yy-8}" r="13" fill="none" stroke="{shade}" '
+                 f'stroke-width="3" style="animation-delay:{3+j*.12:.2f}s"/>',
+                 label(name, xx+36, yy, 26)]
+    body.append(label(f"{m-n} use municipal controls without district counts.", 52, height-52, 24, MUTED))
     return kit.document(width, height, "Local data in Greater Braunschweig",
                         "All municipalities receive finer age controls. Seven have previous-year district counts. "
-                        "Wolfsburg also has district dwelling counts. The errors use equal municipal totals.",
-                        style, body), data
+                        "Wolfsburg also has district dwelling counts.", style, body), data

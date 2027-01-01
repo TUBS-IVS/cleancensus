@@ -110,3 +110,21 @@ over at least a square of 10 km or a size class, no values of single cells. The 
 Census data: © Statistische Ämter des Bundes und der Länder, Zensus 2022, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0),
 partly obtained from [z22data](https://github.com/JsLth/z22data), summed up and harmonized. Typeface: Barlow,
 © 2017 The Barlow Project Authors, [SIL Open Font License 1.1](fonts/OFL-Barlow.txt).
+
+## Annual estimates
+
+The six annual panels use two tables. In `annual.json`, take the original resident count
+and the final estimate for the same cells in the example square. Verify reference coverage
+before aggregating and preserve coordinates at both dates. Recompute the map from the
+regional part of each kilometre square, its totals, the example position and the input type
+for each town. Record the SHA-256 of the all-resident grid. The colour breaks in residents
+per regional square are 25, 100, 500, 1,500 and 3,000.
+
+`annual-study.json` keeps the historical model timings separate from the current regional
+coverage and the illustrative mix. Rebuild the age and district key sets independently.
+The method picture is schematic. The weights picture computes each result from the two
+illustrative inputs. Only the regional example uses measured grid values.
+
+Run `python -m tools.readme_figures draw` from the repository root, then run
+`python -m pytest -q tests/test_readme_figures.py tests/test_readme_regression.py`.
+Inspect both layouts and the static state of each picture before updating the README.

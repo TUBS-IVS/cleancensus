@@ -62,6 +62,8 @@ def figures() -> dict[str, Figure]:
         "states": lambda width: germany.states(lights, evidence, width),
         "population": lambda width: population(load("population.json"), width),
         "household-gain": lambda width: releases.household_gain(release, width),
+        "annual-method": lambda width: annual.method(load("annual.json"), width),
+        "annual-weights": lambda width: annual_study.weights(study, width),
         "annual-square": lambda width: annual.square(load("annual.json"), width),
         "annual-region": lambda width: annual.region(load("annual.json"), width),
         "annual-coverage": lambda width: annual_study.coverage(study["regional"], width),

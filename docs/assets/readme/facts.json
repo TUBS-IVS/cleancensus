@@ -812,11 +812,36 @@
    31258
   ]
  },
+ "annual-method": {
+  "census": "2022-05-15",
+  "estimate": "2025-12-31",
+  "municipalities": 113
+ },
+ "annual-weights": {
+  "age": [
+   66,
+   33,
+   11
+  ],
+  "housing": [
+   58,
+   35,
+   17
+  ],
+  "weight": 0.5,
+  "municipality": 110,
+  "combined": [
+   62.0,
+   34.0,
+   14.0
+  ]
+ },
  "annual-square": {
   "parent": "CRS3035RES1000mN3238000E4355000",
+  "grid_sha256": "ced38111554885035c3ee437b313f9b32c565d76220d7eaf722f2ae91b1c51b3",
   "cells": 72,
   "census": 7239,
-  "estimate": 7439
+  "estimate": 7308
  },
  "annual-region": {
   "squares": 2542,
@@ -824,53 +849,58 @@
   "towns": [
    [
     "Braunschweig",
-    34,
-    61,
+    35.13,
+    61.65,
     74,
-    37.32
-   ],
-   [
-    "Salzgitter",
-    22,
-    73,
-    31,
-    26.02
+    "trend"
    ],
    [
     "Wolfsburg",
-    50,
-    47,
+    52.49,
+    44.84,
     41,
-    40.77
+    "trend"
    ],
    [
-    "Langelsheim",
-    23,
-    99,
-    8,
-    14.72
+    "Salzgitter",
+    23.96,
+    77.21,
+    31,
+    "trend"
    ],
    [
     "Peine",
-    15,
-    56,
+    15.15,
+    55.43,
     14,
-    33.84
+    "trend"
    ],
    [
     "Cremlingen",
-    42,
-    61,
+    44.84,
+    62.35,
     10,
-    12.31
+    "trend"
    ],
    [
     "Wolfenbüttel",
-    38,
-    72,
+    36.47,
+    73.13,
     11,
-    36.37
+    "level"
+   ],
+   [
+    "Langelsheim",
+    21.08,
+    98.4,
+    8,
+    "level"
    ]
+  ],
+  "grid_sha256": "ced38111554885035c3ee437b313f9b32c565d76220d7eaf722f2ae91b1c51b3",
+  "example": [
+   34,
+   63
   ]
  },
  "annual-coverage": {
@@ -882,9 +912,33 @@
   "national": 10753,
   "single": 7,
   "both": 5,
-  "before": 51.6446,
-  "after": 33.6212,
-  "previous_shares": 29.64
+  "age_keys": [
+   "031010000000",
+   "031020000000",
+   "031030000000",
+   "031510009009",
+   "031530017017",
+   "031570006006",
+   "031580037037"
+  ],
+  "district_keys": [
+   "031010000000",
+   "031020000000",
+   "031030000000",
+   "031530019019",
+   "031570006006",
+   "031580006006",
+   "031580037037"
+  ],
+  "names": [
+   "Braunschweig",
+   "Salzgitter",
+   "Peine",
+   "Cremlingen",
+   "Wolfenbüttel",
+   "Langelsheim",
+   "Wolfsburg"
+  ]
  },
  "annual-training": {
   "train": 2609040,

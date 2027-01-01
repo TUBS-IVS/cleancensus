@@ -271,6 +271,12 @@ The release of 28 December 2026 (v9) counted residents of homes as room for hous
 
 ## Annual estimates
 
+The [optional 2025 input for Greater Braunschweig](regional-estimates.md#greater-braunschweig-2025-for-eqasim)
+uses CleanCensus 2022 and dated municipal controls. The receipt is scoped to the regional input.
+The national release stays at the census date. The earlier experiments below document the
+development of the method.
+
+
 A separate 2025 experiment in the Braunschweig region started from the initial denoised census grids. Fixed age and sex shares and
 ageing cohorts both reproduced the 3,842 municipal controls across 113 municipalities after accounting
 for territorial changes. A merger permits aggregation of the previous territories. A split needs

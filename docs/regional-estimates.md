@@ -12,7 +12,7 @@ The regional receipt applies to one private-household input for 31 December 2025
 With `--conservative` the annual command writes a draft that is blocked for
 national publication. The standard regional calibration rejects that draft
 because it contains modelled geography. The archived export lists only that
-blocker. Its conflict status was not recorded. Zero unassigned keys and zero
+blocker. Its conflict status is clear for assignments and unresolved population. Zero unassigned keys and zero
 unresolved cells are separate checks. The receipt also identifies the external
 preparation, a regional cut of CleanCensus 2022 and one borrowed household profile
 (`N3280500E4346800`, 3.14 estimated residents).
@@ -40,21 +40,50 @@ This assumes national changes within age groups apply locally. The default `anch
 retains the earlier survey-level method for reproduction. This regional calibration
 uses the dated 2025 survey, so it is retrospective.
 
-**District goals.** For seven municipalities the external preparation scaled
-December 2024 district shares to each 2025 municipal total (D). It then set
-aside a share for new housing. New dwellings times census residents per dwelling
-were weighted by the ratio of supported buildings to reported new residential
-buildings, capped at one and zero without a positive denominator. The allocation
-by supported floor area replaced the same amount of D proportionally (E).
-This changed 150 of 189 district targets. In the other 106 municipalities
-the annual surface remained the starting point without a district goal.
+**Local evidence and building weights.** The regional input is a retrospective estimate. The OpenStreetMap
+inventory for Lower Saxony was observed on 1 January 2023 at 21:21:53 UTC, 231 calendar days after the
+census date, and on 1 January 2026 at 21:21:30 UTC, one day after the year-end date. A new outline may
+represent an old building mapped late. For persistent footprints we carry forward weight per square metre.
+We check cadastral housing, additional floor area, addresses and earlier geometry separately. A parcel
+without a housing classification can still contain a home.
 
-The fit used E as a soft goal. On existing populated sites the temporary
-dwelling ceiling restricted the combined change in households and residents
-to the space remaining under the 5% cap. The actual dwelling stock was restored
-before balancing Wolfsburg's stock zones. Running the standard regional command
-with the original dated prior omits both changes. The external calculation used the
-regional solver directly. See the register comparison below for its final grid.
+The German training experiment predicts the square root of the census count in a cell. It standardises
+50 inputs, fits two hidden layers of 64 and 32 units with rectified linear activations for 12 epochs,
+then reverses the target scaling, clips at zero and squares the prediction. A cell without eligible
+housing has zero weight on this path. The estimate uses the existing model, including its height
+features. The additional regional height corrections are off.
+
+A separate XGBoost classifier learned from 830,166 footprints with known use. The additional path
+considers footprints of at least 40 m² with unknown use and no address on the building. In a cell
+without a regular housing signal, the residential score multiplies the potential weight from floor
+area, provided that weight reaches 0.5. We never add the same area again to a cell already carrying
+a residential signal. A score measures the likelihood of residential use. It cannot establish occupancy.
+
+**Market adjustment.** Change the age-based distribution within a municipality by mixing it with the
+housing-adjusted distribution. For each age group the blend is `(1 − m) × age + m × housing`.
+Population growth is `g = N2025 / N2022 − 1`. Divide completed dwellings in new residential buildings
+in 2023–25 by occupied census dwellings to obtain `b`. The reusable vacancy share `v` divides
+potentially available dwellings by the sum of those and occupied dwellings. The potential is limited by
+the recorded empty stock, vacancy rate and market-active share. The assumed weight is
+`m = min(1, (max(g, 0) + b) / (v + max(−g, 0)))`. A zero denominator gives 1.
+For the city of Braunschweig, growth of −0.151%, 1,704 completions per 134,901 occupied dwellings
+and 1.380% reusable vacancy give about 82.5% for the housing-adjusted distribution before local fitting.
+This is a model assumption. It does not measure the percentage of people who moved.
+
+**District goals.** The municipal population is fixed by the official count. Within Braunschweig,
+Wolfsburg, Salzgitter, Peine and Cremlingen we first allocate census counts to districts by
+fractional cell area. Multiply these counts by each district's 2024-to-2022 register ratio, then
+normalise to the municipality. This preserves the local census baseline and carries forward relative
+growth. Wolfenbüttel and Langelsheim use December 2024 shares directly. Across the other 106
+municipalities there are no district goals.
+
+In the five towns the calculation reserves an estimated 550.83 people for supported additional housing
+in 16 districts. New dwellings times census residents per dwelling are weighted by the ratio of
+supported buildings to reported new residential buildings, capped at one and zero without a positive
+denominator. Subtract the reserved amount proportionally from the starting distribution and
+redistribute it by supported floor area. The fit treats these goals as soft. The temporary 5% limit
+applies to the district adjustment of existing populated sites. Subsequent corrections can change
+a cell again. Wolfsburg has additional dwelling counts in 41 districts.
 
 The regional calculation retained the statistical source keys and changed the
 spatial municipality of 35 split squares before fitting the municipal controls.
@@ -65,10 +94,10 @@ municipality assigned by the spatial model. Three squares near Helmstedt remain 
 the national ledger. Adding them locally would duplicate the reference.
 Ten assignments from unincorporated areas remain uncertain. Four rely on later
 parcel versions, five on buildings without a cadastral housing classification
-and one on mixed coverage. Together they carry 48.14 estimated residents.
+and one on mixed coverage. Together they carry 48.14 estimated residents. Including the sliver gives 48.48 in eleven cases.
 A further 54 squares from unincorporated areas (450.83 residents) were assigned to the one
 municipality supported by dated parcels and buildings. They are not in the decision table. The
-key table of the archived run (`boundary-inputs/keys.csv`, method `dated`) lists them.
+key table of the archived run (`inputs/keys.csv`, method `dated`) lists them.
 
 Seven earlier geometric moves are already present in addition to the 35 housing
 decisions. Grid IDs omit the prefix `CRS3035RES100m`.
@@ -84,43 +113,42 @@ decisions. Grid IDs omit the prefix `CRS3035RES100m`.
 | N3246500E4328600 | 031570002002 |
 | N3221300E4333300 | Outside the regional grid |
 
-The refit covers 113 municipalities and 45,359 cells. The 1,133,421 residents
-include 19,030.27 estimated outside private households. All 44,977 household
-controls passed independent composition checks at an absolute tolerance of
-0.000001. There are 2,953 warnings about soft family targets. Thirteen controls
-pool 395 cells within municipality and kilometre square. The grid contains
-560,152.38 weighted households before integerisation.
+There are 45,358 cells in 113 municipalities and 2,542 kilometre squares, 15 of which are partial.
+The grid accounts for 1,133,421 residents, 1,114,381.34 in private households and 19,039.66 outside
+them, with 560,146.59 weighted households and 617,926 dwellings. The independent enumeration passed
+all 44,976 household controls. Thirteen controls pool 395 cells within a municipality and a kilometre
+square. The 2,954 soft family warnings remain visible. Twenty local age conflicts use pooled controls.
+The largest municipal population discrepancy was below 0.000001 residents.
 
-| District mean absolute error | Districts | Earlier input | Census anchor, fixed rates | Census anchor and trend |
-|---|---:|---:|---:|---:|
-| Residents | 189 | 32.97 | 33.69 | 33.73 |
-| Households | 146 | 115.45 | 109.04 | 105.07 |
-| One-person share (percentage points) | 146 | 6.365 | 4.000 | 3.776 |
-| Two-person share (percentage points) | 112 | 3.568 | 1.812 | 1.814 |
+| Check on the final grid | Coverage | Mean absolute difference |
+| --- | --- | ---: |
+| Population change from 2022 to 2025 | 170 districts in five municipalities | 34.51 residents |
+| Population change without Cremlingen | 160 districts | 35.53 residents |
+| Population at the end of 2025 | 189 districts in seven municipalities | 73.55 residents |
+| One-person share of private households | 115 districts in Braunschweig and Wolfsburg | 3.70 percentage points |
 
-Compared with the earlier input, the one-person share was closer to the register
-in 134 of 146 districts. Household counts improved in 84. Salzgitter's mean absolute
-count error rose from 41.72 to 71.37 households per district. With the census
-anchor and fixed rates it was 74.42. Household definitions differ across sources.
+Each district series is scaled separately to the official 2025 municipal population before comparing
+shifts in shares. Keeping the 2022 distribution gives 60.60 residents of change error. The improvement
+does not extend to Cremlingen, where the 2022 observation is from 31 October. The census itself refers
+to 15 May. The 2025 observations were held out of the fit. These districts have been used for earlier
+experiments and do not form a new blind test.
 
-Simply retaining the CleanCensus 2022 grid without updating the population or
-households gives a one-person share error of 4.622 points across the same
-146 districts. The new estimate was closer in 104. Salzgitter is an exception.
-There the unchanged shares scored 3.060 points and the new estimate scored 3.933.
+The selection prioritised change. For absolute 2025 levels, the previous-year district shares alone
+produce smaller discrepancies. Household definitions also differ across sources. In 71 Braunschweig
+districts the share of residents in households of four or more has a mean absolute difference of
+4.09 points. In 41 Wolfsburg districts the *share of households* of four or more differs by 1.72 points.
+The denominators differ. Neither series validates individual addresses.
 
-The earlier input also used a different census release. Only the last two columns
-isolate the trend. Before district calibration both runs used identical populations by
-age and sex. After calibration and site corrections the sum of absolute population
-changes divided by two was 118.56 people. The cell-level invariance check therefore
-failed, although municipal age, population and dwelling controls still hold.
-The district goals alone scored 29.03
-for E and 29.64 for D. Neither supplies a consistent household or age grid.
-The district sample has been used in earlier experiments. There is no independent
-observation of the population of each 100 m cell in 2025.
+A separate fixed-rate calculation isolates the household trend. The earlier age projection is identical.
+After the final fit, half the sum of absolute population differences across cells is 103.48 residents,
+with a maximum of 0.923 per cell. Dwelling differences reach 1.412 per cell. The strict cell-level
+invariance check fails. The municipal controls remain satisfied. An improved fit to changes in the
+one-person share is also unproven. The trend reduces the level error from 4.06 to 3.70 points, while
+the change error is 1.39 points against 1.37 at constant rates.
 
 To check the archived run, use `python -m cleancensus.estimation.bs2025 RUN`.
 The folder must contain the original `clean/` export, `decisions.csv`,
-`audit/summary.json`, `enumeration.csv` and `scores.csv`. The command verifies
+`audit/summary.json`, `enumeration.csv`, `scores.csv`, `k7.csv` and `goals.csv`. The command verifies
 the reviewed files and prints a receipt. It never rewrites the manifest. Each
 new fit requires a new review. The eqasim release record also pins the five
 prepared input tables. The calculation uses Zensus data, LSN controls, municipal
@@ -162,7 +190,7 @@ python -m cleancensus.estimation --study study --year 2025 --region de --control
 
 For the optional last fit the annual grid already contains building weights, local housing market
 information and evidence on communal accommodation. It also contains older district shares for five
-municipalities and a dwelling adjustment in Salzgitter. The comparison in Figure 16 isolates the
+municipalities and a dwelling adjustment in Salzgitter. The [earlier regional comparison](#optional-regional-calibration) isolates the
 additional regional step on that grid. It does not measure the effect of the neural network.
 
 ## Building model experiment

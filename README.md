@@ -12,7 +12,7 @@
   <a href="#checks"><kbd>&nbsp;Checks&nbsp;</kbd></a>&nbsp;
   <a href="#maps-of-the-output"><kbd>&nbsp;Maps&nbsp;</kbd></a>&nbsp;
   <a href="#data"><kbd>&nbsp;Data&nbsp;</kbd></a>&nbsp;
-  <a href="#annual-estimates"><kbd>&nbsp;Annual estimates&nbsp;</kbd></a>&nbsp;
+  <a href="#annual-estimates"><kbd>&nbsp;Annual estimates · optional&nbsp;</kbd></a>&nbsp;
   <a href="#citation"><kbd>&nbsp;Citation&nbsp;</kbd></a>
 </p>
 
@@ -411,6 +411,8 @@ The upper part is the first run, which builds the base grids. One lane contains 
 those for the 100 m cells. The lines show which stages depend on one another. Stages that do not depend on each other run at the
 same time. The violet rings mark the stages that use the numbers corrected by the regression. The lower part is the second run with
 its three final steps.
+
+**Need a later year?** [Estimate a year-end grid](#annual-estimates) from the finished census. This optional step writes separate files.
 
 | Stage | Task |
 |---|---|
@@ -832,114 +834,135 @@ history.
 
 ## Annual estimates
 
-The main run describes the census date, 15 May 2022. The optional [Estimation module](docs/regional-estimates.md)
-takes that grid forward to 31 December of a later year. It writes a separate set of files. The example below
-covers a Greater Braunschweig study for 2025. It used additional local processing and data.
-The repository alone cannot rebuild the illustrated run. Its household inputs are under review.
-The regional step also cannot run on the output of the packaged annual command alone. It rejects a draft
-export and needs further household inputs from a prepared study.
+**How does a census grid become a year-end estimate?** Start with the people and homes in each 100 m cell on
+15 May 2022. Official statistics tell us how many people live in each municipality at the end of the target
+year and how the population breaks down by age and sex. We estimate where people live within the municipality
+and how they form households.
+
+Greater Braunschweig is our example for 31 December 2025. The census files stay unchanged. Local records
+help us check the estimate in parts of the region. The model cannot identify who lives in a particular house.
+
+### How the grid moves forward
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-method-phone.svg">
+    <img src="docs/assets/readme/annual-method.svg" width="100%" alt="A separate year-end estimate combines the original census grid, municipal totals, building records and optional district counts.">
+  </picture>
+</p>
+
+1. **Start with the census.** Match residents, ages, households and dwellings to the municipal boundaries
+   of the target year. Account for mergers and check cells that straddle a boundary.
+2. **Update the totals.** Move age groups forward together. Match the official counts by municipality,
+   age and sex and update the dwelling stock.
+3. **Estimate where people live.** Existing homes, new construction and changes in residential space
+   help distribute the totals across cells. A newly mapped building may have been there for years.
+4. **Update households.** Keep the local census pattern. Apply the *change* in national household
+   membership by age since 2022. Separate residents of communal accommodation and check that private
+   households fit the available dwellings.
+5. **Use local evidence where available.** Earlier district counts can refine the distribution within a
+   municipality. Its official total stays fixed.
+6. **Check the result.** Add the cells back up and test whether the household sizes fit the population.
+   Compare districts with records for the target year that were kept out of the calculation.
+
+### How buildings guide the estimate
+
+Two models answer different questions. A neural network learns how buildings in a **100 m cell** relate to
+its census population. A classifier estimates how likely an **individual building** with unknown use is to
+be residential. That score weights the contribution of its floor area. A score of 0.70 gives it 70% of
+the eligible weight.
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-weights-phone.svg">
+    <img src="docs/assets/readme/annual-weights.svg" width="100%" alt="Three illustrative cells combine age estimates of 66, 33 and 11 with housing weights scaled to 58, 35 and 17. A half-and-half mix gives 62, 34 and 14. Both totals are 110.">
+  </picture>
+</p>
+
+In this illustration, cell C gets **(11 + 17) / 2 = 14** residents. Both starting distributions already
+add up to 110. In the actual calculation the mix varies by municipality. New housing can shift the
+distribution towards a cell. In places with little construction and vacant homes, the age-based distribution
+can carry more weight. Unchanged footprints retain their weight per square metre.
+
+<details>
+<summary>What the two models learned and when the buildings were mapped</summary>
+
+The cell model (C4NN) uses 50 features, including footprint area, building height and neighbouring
+development. Its target is the census population. To estimate change we compare two building inventories.
+The residential classifier (XGBoost) learned from 830,166 buildings with known use. We use its score
+only for eligible buildings in cells without an existing residential signal.
+
+The Lower Saxony OpenStreetMap extracts are dated **1 January 2023** (21:21:53 UTC, 231 calendar days
+after the census date) and **1 January 2026** (21:21:30 UTC, one calendar day after the target date).
+An edited outline can put a building in a neighbouring cell. The [site check](docs/regional-estimates.md#checking-changes-of-building-location)
+uses earlier footprints and cadastral evidence to distinguish these edits from new housing.
+
+</details>
+
+### Greater Braunschweig in 2025
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-square-phone.svg">
-    <img src="docs/assets/readme/annual-square.svg" width="100%" alt="In one square of Braunschweig, the estimated number of residents rises from 7,238.6 in May 2022 to 7,439.2 in December 2025. Columns show the same 72 cells at both dates.">
+    <img src="docs/assets/readme/annual-square.svg" width="100%" alt="The same 72 cells in Braunschweig contain 7,238.6 residents in May 2022 and an estimated 7,307.6 at the end of 2025.">
   </picture>
 </p>
-<p align="center"><b>Figure 20.</b> One square kilometre in Braunschweig. Blue shows the harmonized census and orange the year-end estimate.</p>
+<p align="center"><b>Figure 20.</b> One square kilometre in Braunschweig. Both dates use the same height scale.</p>
 
-The annual model moves age groups forward without a life table. Municipal age and sex counts constrain
-the totals, but mortality within the open oldest group is missing. Finer local age controls in the regional
-step correct the municipal totals by age group only. The age refinement keeps each cell's total of residents
-aged 75 and older, so it leaves the oldest residents where a population without deaths puts them.
-The study also accounts for boundary changes and uses buildings and dwelling stocks to locate growth.
-Where district counts for the previous December exist, a final adjustment moves residents and households
-together. It changes the private population of an eligible cell by at most 5%. This limit applies to the last
-step alone. New sites and cells with residents outside private households retain their annual allocation.
+In five municipalities we apply the change in district shares between 2022 and 2024 to the census
+distribution. In two others we use the 2024 shares directly. We reserve part of the same municipal
+total for additional housing where local evidence supports it. The white square marks the example above.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-region-phone.svg">
-    <img src="docs/assets/readme/annual-region.svg" width="100%" alt="Population in the 2,542 squares of Greater Braunschweig. Seven municipalities have district data for calibration. The bars give the mean absolute error in residents per district in each municipality.">
+    <img src="docs/assets/readme/annual-region.svg" width="100%" alt="Greater Braunschweig has 45,358 cells in 113 municipalities. Five municipalities use changes in district shares and two use earlier district levels.">
   </picture>
 </p>
-<p align="center"><b>Figure 21.</b> The 113 municipalities of the region and the seven with district comparisons. For the 15 squares that cross the boundary, the map counts only the part inside the region.</p>
+<p align="center"><b>Figure 21.</b> Year-end residents in 2,542 kilometre squares. Boundary squares show only the part inside the region.</p>
 
-The regional estimate covers **1,133,421 residents**. The seven municipalities with local priors account for
-54.5% of them. Across 189 districts, the mean absolute difference from the December 2025 registers is
-**33.62 residents** at equal municipal totals. Carrying forward December 2024 district shares gives
-**29.64** on the same basis. The calibrated estimate has the smaller error in 78 of 189 districts.
-Its error against unscaled register counts is **66.54**. We used the 2025 registers to select the
-method, but kept their district counts out of the fit. District totals cannot verify individual buildings.
-The annual grid in these comparisons already contains older district shares for five municipalities.
-
-On 96 recurring districts at later dates the same grid gives **38.08** residents of error.
-Keeping December 2025 shares gives **23.35**. A separate refit using those shares gives **28.45**.
-All three comparisons hold the 2025 municipal totals fixed.
-
-The [household sensitivity check](docs/regional-estimates.md#sensitivity-to-the-census-household-fit)
-retained more published size categories. A category with a positive census count counts as lost when its
-2025 estimate is below 0.5 households, and the result depends on this threshold.
-Its district error was similar at **33.69 residents**.
-
-For households, only `household_change` in `balance.csv` measures the change since the census date. The
-household fit does not return the census total even for an unchanged population. This method effect is
-part of the raw difference to the census.
+**1,133,421 residents · 560,147 estimated private households · 617,926 dwellings.**
+[Results, coverage and limitations](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)
 
 ### What another region needs
 
-The national command checks population and housing totals for **10,753 municipalities** in 2025.
-The 100 m workflow currently covers Greater Braunschweig. A new area needs a matching grid, dated
-municipal boundaries, building changes and household data. The main local task is matching each
-year's district tables to the same boundaries and linking those districts to the cells.
+| To estimate | Bring |
+| --- | --- |
+| Municipal totals | Dated boundaries and key changes, year-end residents by age and sex, dwelling stock and completions |
+| Household sizes | Harmonized census households, residents outside private households and comparable membership rates for both years |
+| Changes within a municipality | Two dated building inventories, residential use, floor area and local vacancy indicators |
+| Finer local patterns, if available | Earlier district counts and matching boundaries, more detailed ages or local dwelling records |
+| An external check | Separate target-year records with compatible dates, boundaries and definitions |
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-coverage-phone.svg">
-    <img src="docs/assets/readme/annual-coverage.svg" width="100%" alt="All 113 municipalities received finer ages. Seven supplied district counts. Mean absolute errors at equal municipal totals were 51.64 for the annual grid, 33.62 after calibration and 29.64 with unchanged December 2024 shares.">
+    <img src="docs/assets/readme/annual-coverage.svg" width="100%" alt="All 113 municipalities have detailed age controls. Seven contribute district counts. Wolfsburg also contributes dwelling counts for 41 districts.">
   </picture>
 </p>
-<p align="center"><b>Figure 22.</b> One dot per municipality. The seven orange dots mark places with district counts. The green ring marks Wolfsburg. All three comparisons use the same municipal totals.</p>
+<p align="center"><b>Figure 22.</b> The information available for a regional estimate. Each dot stands for one municipality.</p>
 
-The other **106 municipalities** kept the spatial distribution of the annual estimate.
-District accuracy there remains unknown. Carrying shares forward supplies district totals only.
-It does not enforce the cell, age, household and housing constraints.
-See the [inputs by region and year](docs/regional-estimates.md#using-the-method-elsewhere)
-for the data needed to repeat the estimate and check it against a separate register.
+For Germany the [controls-only command](docs/regional-estimates.md#using-the-method-elsewhere) checks official
+totals. The worked example also needs regional inputs and external preparation. A new area needs its own
+geographic checks and validation. The national census run does not depend on these steps.
 
 ### How much work does the building model add?
 
-We tested how well building footprints, use, height and nearby development predict the number of
-residents in a cell. The models learned from published census counts outside Greater Braunschweig.
-The regional study uses the neural network as one input to the building weights. It learned census-date
-population levels. A separate experiment on changes between the 2011 and 2022 censuses is outside this run. Official counts
-still determine the population of each municipality.
-
-The district comparison does not show what the network contributes. Across the 189 districts of the seven
-municipalities with district counts, the mean absolute error is **51.64** residents for the annual grid,
-**33.62** after the regional step and **29.64** for unchanged December 2024 district shares. In the other
-106 municipalities the regional step keeps the cell totals of the annual grid, and no district data here
-test the building weights there. A [review](https://github.com/TUBS-IVS/cleancensus/pull/27#pullrequestreview-6561988163) splits
-the district error into unchanged shares, ageing and the building signal.
+The national training experiment used 2,609,040 cells for fitting and 406,322 cells in 30 separate
+geographic blocks for testing. Greater Braunschweig was excluded. The city comparison covered 39 districts
+in an earlier experiment. It does not isolate a contribution of the network to the final regional estimate.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-training-phone.svg">
-    <img src="docs/assets/readme/annual-training.svg" width="100%" alt="2,609,040 cells for training and 406,322 for testing. Trees with 50 inputs had the lowest error per cell in 2022. The neural network had the lowest error for population changes in 39 Braunschweig districts from 2022 to 2025.">
+    <img src="docs/assets/readme/annual-training.svg" width="100%" alt="Historical experiment with 2,609,040 training cells and 406,322 test cells. Training the neural network took 100.93 seconds.">
   </picture>
 </p>
-<p align="center"><b>Figure 23.</b> Building models in a separate experiment. Blue and orange mark training and test areas. The green window around Braunschweig was kept out of both. The network drawing is schematic.</p>
+<p align="center"><b>Figure 23.</b> Separate training and test areas in Germany. The outlined area around Braunschweig was excluded from both.</p>
 
-With the same 50 inputs, the neural network took **6.22 seconds longer** to fit than the trees.
-It estimated the three-year change more closely in this city test. For 2024 to 2025 alone, the
-trees had the smaller error. The trained models can be reused with compatible building data.
-The **21.01 seconds** cover building weights for all three models and four city snapshots together.
-See the [timings, data and limits](docs/regional-estimates.md#building-model-experiment) for what
-that measurement includes and how it differs from a full annual run.
-
-An edited building outline can move its map point into the next square. The optional
-[site check](docs/regional-estimates.md#checking-changes-of-building-location) uses earlier
-footprints, OpenStreetMap uses and municipal cadastral evidence to distinguish this effect
-from new housing. A missing residential code alone leaves the estimate unchanged.
+The neural network took **100.93 seconds** to fit in that experiment. The **21.01 seconds** for reuse
+cover four city snapshots and all three models together. A regional update also requires data preparation,
+geographic checks, household fitting and validation. See [measurements and scope](docs/regional-estimates.md#building-model-experiment).
 
 ## Repository layout
 

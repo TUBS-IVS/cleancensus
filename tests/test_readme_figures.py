@@ -25,6 +25,25 @@ from tools.release_evidence import report
 FIGURES = Path(__file__).parents[1] / "docs" / "assets" / "readme"
 
 
+def test_annual_figures_share_facts():
+    panels = figures()
+    facts = {}
+    for key in ("method", "weights", "square", "region", "coverage", "training"):
+        draw = panels["annual-" + key]
+        facts[key] = draw(kit.WIDE)[1]
+        assert facts[key] == draw(kit.PHONE)[1]
+    assert facts["weights"]["combined"] == [62, 34, 14]
+    assert facts["weights"]["municipality"] == 110
+    assert facts["square"]["cells"] == 72
+    assert facts["square"]["estimate"] == 7308
+    assert facts["square"]["grid_sha256"] == facts["region"]["grid_sha256"]
+    assert facts["region"]["grid_sha256"] == "ced38111554885035c3ee437b313f9b32c565d76220d7eaf722f2ae91b1c51b3"
+    assert facts["region"]["districts"] == facts["coverage"]["districts"] == 189
+    assert sum(n for *_, n, use in facts["region"]["towns"] if use == "trend") == 170
+    assert set(facts["coverage"]["names"]) == {town[0] for town in facts["region"]["towns"]}
+    assert len(set(facts["coverage"]["district_keys"]) & set(facts["coverage"]["age_keys"])) == 5
+
+
 def test_the_committed_numbers_belong_to_the_current_tables_and_code():
     committed = json.loads((FIGURES / "facts.json").read_text(encoding="utf-8"))
     drawn = {name: draw(kit.WIDE)[1] for name, draw in figures().items()}
