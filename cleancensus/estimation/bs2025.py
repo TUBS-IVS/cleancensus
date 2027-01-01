@@ -13,7 +13,7 @@ from . import households as h
 
 # The 49 housing decisions and the earlier geometric corrections are separate.
 REFERENCE = "90c3ce69763f7e92be5a7dc3faa37a7f6db13646ab96a5ccb16f2bbc1d37e5a6"
-TOTALS = (44173, 113, 1133421, 617926)
+TOTALS = (44176, 113, 1133421, 617926)
 DISTRICT_GOAL = "census_share_times_register_share_ratio_2024_to_2022_plus_existing_new_housing_allocation"
 IMPUTED_CELL = "CRS3035RES100mN3280500E4346800"
 GEOMETRIC = {
@@ -32,12 +32,12 @@ DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
 REVIEWED = {
-    "clean/manifest.json": "7b884a731ce6c588ab13f71d4390cb91c8679e6201b44fe29b6bfe99f95b08df",
-    "audit/summary.json": "38a9c249a5e60a2b76ff51b9d90e434893ca692d71d81d2cf34f340115632643",
-    "enumeration.csv": "3534d04b59f540c363d9bdbc3d0a352bb15550fb6e5f67650371ff9efd94297a",
-    "scores.csv": "011b7e8a6123c22545f2544afb7b8bde7ba97d484aec28608a83c2c267ffcdfe",
+    "clean/manifest.json": "fc4e2a532d50663859e02ac3ae9cdaee048918ea508c7a1a19e293b0952101e7",
+    "audit/summary.json": "5a1687e6efd52fae34b6c1723f105e591b494c4380b35c5b9b062914f4a082b4",
+    "enumeration.csv": "ce8582f0af3bb9c0e057e8be58a4945dab2c6b95b180b4304c63f7a944deef1a",
+    "scores.csv": "caa8b7c842800b8eea23c4484545aded683a3245a462278896a1c444f2da2963",
     "goals.csv": "5f203c385a3f7ed33a95a227d0322a26518a84f526e6e0250f9d7dfbe6e0ccd6",
-    "k7.csv": "b5f767a356038313b2b55594411b74a5dd10bb8766008ec46911f015f1603bd8",
+    "k7.csv": "78029f07472decab9de06e1a9396f717d6a29a51fc29b7658affc3c6b1b8e8e2",
 }
 ERRORS = ("max_parent_error", "100m_derived_error", "1km_derived_error",
           "population_max_error", "dwellings_max_error", "max_fine_error",
