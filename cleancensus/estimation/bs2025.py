@@ -13,7 +13,7 @@ from . import households as h
 
 # The 49 housing decisions and the earlier geometric corrections are separate.
 REFERENCE = "90c3ce69763f7e92be5a7dc3faa37a7f6db13646ab96a5ccb16f2bbc1d37e5a6"
-TOTALS = (45358, 113, 1133421, 617926)
+TOTALS = (44173, 113, 1133421, 617926)
 DISTRICT_GOAL = "census_share_times_register_share_ratio_2024_to_2022_plus_existing_new_housing_allocation"
 IMPUTED_CELL = "CRS3035RES100mN3280500E4346800"
 GEOMETRIC = {
@@ -27,17 +27,17 @@ GEOMETRIC = {
 }
 OUTSIDE = "CRS3035RES100mN3221300E4333300"
 # Reviewed, but without residents in the census and without new housing since.
-EMPTY = ()
+EMPTY = ("CRS3035RES100mN3251300E4386100",)
 DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
 REVIEWED = {
-    "clean/manifest.json": "4cd20546ac51bb55007e3b408b7708e9d90d9df13b760d4452e26fc749ab1c24",
-    "audit/summary.json": "793f950dc7d641094a8e45d688c572cd83865d2eb0b752f4973d1bbac04a9dfc",
-    "enumeration.csv": "80c99721e75a65042fab68208ff1f2317a4cbf967175f372fa802cb4ad396a11",
-    "scores.csv": "1bd2fd138c50ab7e9ee922184dcc1988eb12fca912aa214202e8a6ff769b7fb8",
+    "clean/manifest.json": "7b884a731ce6c588ab13f71d4390cb91c8679e6201b44fe29b6bfe99f95b08df",
+    "audit/summary.json": "38a9c249a5e60a2b76ff51b9d90e434893ca692d71d81d2cf34f340115632643",
+    "enumeration.csv": "3534d04b59f540c363d9bdbc3d0a352bb15550fb6e5f67650371ff9efd94297a",
+    "scores.csv": "011b7e8a6123c22545f2544afb7b8bde7ba97d484aec28608a83c2c267ffcdfe",
     "goals.csv": "5f203c385a3f7ed33a95a227d0322a26518a84f526e6e0250f9d7dfbe6e0ccd6",
-    "k7.csv": "3c97e267440afa563d52287339461c1d7918aec13922cdafa3bc9f7acae2511c",
+    "k7.csv": "b5f767a356038313b2b55594411b74a5dd10bb8766008ec46911f015f1603bd8",
 }
 ERRORS = ("max_parent_error", "100m_derived_error", "1km_derived_error",
           "population_max_error", "dwellings_max_error", "max_fine_error",
@@ -71,7 +71,7 @@ def check_residuals(controls, errors):
         raise ValueError("Incomplete or infeasible household enumeration")
 
 
-def check_geography(rows, grid, empty=EMPTY):
+def check_geography(rows, grid, empty=()):
     """The grid must follow the reviewed assignments. ``empty`` cells have no residents and are no part of it."""
     outside = rows.decision.eq("external")
     expected = rows.target[~outside & ~rows.index.isin(empty)]
@@ -103,7 +103,7 @@ def receipt(folder):
     rows = pd.read_csv(decisions, dtype=str).set_index("cell_id", verify_integrity=True)
     grid = pd.read_parquet(clean / "cells_100m.parquet",
                            columns=[h.CELL, h.ARS, h.POP, "dwellings", "profile_method"]).set_index(h.CELL)
-    check_geography(rows, grid)
+    check_geography(rows, grid, EMPTY)
     if OUTSIDE in grid.index or grid[h.ARS].reindex(GEOMETRIC).to_dict() != GEOMETRIC:
         raise ValueError("Unexpected geometric municipal assignment")
     borrowed = grid.index[grid.profile_method.eq("borrowed")]

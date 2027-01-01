@@ -95,6 +95,9 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
     grid.loc[len(rows) + 1] = ["plain", "031010000000", 1., 1., "reference"]
     monkeypatch.setattr(bs2025, "IMPUTED_CELL", "cell_0")
     monkeypatch.setattr(bs2025, "GEOMETRIC", {"moved": "031010000000"})
+    sliver = rows.cell_id[rows.decision.eq("sliver")].item()
+    monkeypatch.setattr(bs2025, "EMPTY", (sliver,))
+    grid = grid[grid[h.CELL].ne(sliver)]
     monkeypatch.setattr(bs2025, "TOTALS", (len(grid), 1, len(grid), len(grid)))
     grid.to_parquet(clean / "cells_100m.parquet")
     pd.DataFrame({"n": [2]}, index=["A"]).to_parquet(clean / "household_controls.parquet")
