@@ -38,7 +38,7 @@ def _national_controls(cfg):
 def _reference(cfg):
     """Refuse an incomplete reference or settings that would mislabel its values."""
     if (cfg.version_tag, cfg.ab90_reference) != (CLEANCENSUS_2022, V8):
-        raise ValueError("Expected distinct, consecutive reference and output versions")
+        raise ValueError(f"Expected version_tag {CLEANCENSUS_2022!r} with ab90_reference {V8!r}")
     base = replace(cfg, version_tag=V8, ab90_reference=None)
     path = base.outputs_dir / names.manifest(base.version_tag)
     if not path.is_file():
@@ -63,8 +63,8 @@ def _reference(cfg):
 def write_grid(source, target, values, *, ages=None, edits=(), fit=None):
     """Replace only the 21 fitted double columns. Preserve row order, types and other metadata.
 
-    The deficit counts only residents in private households. ``ages`` (cells, 101) also replace the ages and all columns that follow from them, ``edits`` the rows of
-    ``residual_grid.residual_edits``. ``fit`` adds settings to the metadata.
+    The deficit counts only residents in private households. ``ages`` (cells, 101) also replace the ages and all columns
+    that follow from them, ``edits`` the rows of ``residual_grid.residual_edits``. ``fit`` adds settings to the metadata.
     """
     from cleancensus.residual_grid import apply_edits
 

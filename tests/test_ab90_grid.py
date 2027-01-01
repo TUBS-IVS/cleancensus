@@ -7,9 +7,9 @@ import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 
-from cleancensus import ab90_release as release, households as h
+from cleancensus import ab90_release as release, households as h, names
 from cleancensus.ab90_grid import (
-    ARS, OUTSIDE, RAW_POP, RULE_2022, Rule, _block, _noise_anchors, check, private_residents, reconcile, solve_grid,
+    ARS, OUTSIDE, RAW_POP, RULE_2022, Rule, _anchors, _block, check, private_residents, reconcile, solve_grid,
 )
 from cleancensus.config import load_config
 from cleancensus.pipeline import plan
@@ -35,7 +35,7 @@ def test_reference_and_limits(tmp_path):
         plan(cfg, from_stage="tenure")
     with pytest.raises(FileNotFoundError, match="reference"):
         release.build(replace(cfg, outputs_dir=tmp_path))
-    with pytest.raises(ValueError, match="distinct"):
+    with pytest.raises(ValueError, match="version_tag"):
         release.build(replace(cfg, version_tag=cfg.ab90_reference))
     with pytest.raises(ValueError, match="v8_midctrl"):
         path = tmp_path / "unsafe.toml"
@@ -157,7 +157,7 @@ def test_solve_grid_reads_the_outside_estimate_and_the_published_tables(tmp_path
     ages = np.zeros((3, 101))
     ages[:, 30] = population
     frame[h._AGES] = ages
-    frame[h._POP] = frame[RAW_POP] = population
+    frame[h._POP] = population
     frame[h.HH_ADJ_100] = 1.
     frame[HH_RAW] = np.nan                     # no published total, so no anchors and no total to agree with
     frame[OUTSIDE] = [np.nan, 4., 0.]
@@ -213,9 +213,9 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     ages = np.zeros((3, 101))
     ages[:, 30], ages[:, 70] = population - 1, 1
     frame = frame.join(pd.DataFrame(ages, columns=h._AGES))
-    frame[h._POP] = frame[RAW_POP] = population
+    frame[h._POP] = population
     frame[h.HH_ADJ_100] = 1.
-    frame[HH_RAW] = np.nan
+    frame[HH_RAW] = [3., 3., np.nan]           # A and B are published with three households, C is not
     frame[OUTSIDE] = outside
     order = [2, 0, 1]                          # the file starts with C
     source = tmp_path / "grid.parquet"
@@ -226,7 +226,7 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     write_table(tmp_path, SENIOR, "A;3;–;–;3")
     seen = []
     monkeypatch.setattr("cleancensus.ab90_grid.reconcile",
-                        lambda cells, fixed, anchors, *, floors=None, **_: seen.append((fixed, floors)))
+                        lambda cells, fixed, anchors, *, floors=None, **_: seen.append((fixed, floors, anchors)))
     with caplog.at_level("INFO"):
         solve_grid(source, tmp_path, 1)
     assert "Haushaltsgroesse 2, Lebensform 1, HH_Familientyp 0, HH_Seniorenstatus 1" in caplog.text
@@ -234,6 +234,10 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     floors[0, 0], floors[0, 20], floors[1, 1], floors[1, 7] = 1., .3, 1., 1.
     np.testing.assert_array_equal(seen[0][0], np.array([[2., 1., 1., 1.], [2., 1., 5., 1.], [6., 1., 5., 1.]])[order])
     np.testing.assert_array_equal(seen[0][1], floors[order])
+    np.testing.assert_array_equal(seen[0][2], np.array([[3, 0, 0, 0, 0, 0], [0, 3, 0, 0, 0, 0], [np.nan] * 6])[order])
+    # Other ages for the same residents change only the two age groups.
+    solve_grid(source, tmp_path, 1, ages=ages[order][:, ::-1])
+    np.testing.assert_array_equal(seen[1][0], seen[0][0][:, [0, 1, 3, 2]])
 
 
 def test_the_shortfall_of_private_residents_gates_the_file(tmp_path):
@@ -282,6 +286,41 @@ def test_build_starts_from_the_base_grids_and_writes_beside_them(tmp_path, monke
     assert seen == [("cleancensus_2022", "v8_midctrl_dn", cfg.out_100.name, cfg.work_dir / "ab90")]
 
 
+@pytest.mark.parametrize("failing", [None, "run_sanity", "check_reports"])
+def test_build_publishes_only_after_both_checks(tmp_path, monkeypatch, failing):
+    def write_release(cfg, base, target, cache):
+        target.write_text("grid")
+
+    def sanity(staged, national_controls):
+        for path in (staged.outputs_dir / names.consistency(staged.version_tag), staged.outputs_dir / names.conflicts(staged.version_tag)):
+            path.write_text("report")
+        return failing == "run_sanity"
+
+    def reports(base, staged):
+        if failing == "check_reports":
+            raise ValueError("checks failed")
+
+    cfg = replace(candidate(), outputs_dir=tmp_path)
+    base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=None)
+    for path in (base.out_1, *release.kept_files(base)):
+        path.write_text("base")
+    before = {path.name for path in tmp_path.iterdir()}
+    for name, stub in (("_reference", lambda cfg: base), ("_national_controls", lambda base: None), ("_write", write_release),
+                       ("run_sanity", sanity), ("check_reports", reports)):
+        monkeypatch.setattr(release, name, stub)
+    if failing is None:
+        release.build(cfg)
+        new = {cfg.out_100.name, cfg.out_1.name, names.consistency(cfg.version_tag), names.conflicts(cfg.version_tag),
+               *(path.name for path in release.kept_files(cfg))}
+        assert {path.name for path in tmp_path.iterdir()} == before | new
+        with pytest.raises(FileExistsError, match="--force"):
+            release.build(cfg)
+    else:
+        with pytest.raises(ValueError, match="checks failed"):
+            release.build(cfg)
+        assert {path.name for path in tmp_path.iterdir()} == before     # nothing published, no staged file left
+
+
 # --- accepted gap, length of the step, published numbers
 
 def test_the_strength_goes_part_of_the_way_and_shares_the_stored_solution(tmp_path):
@@ -321,12 +360,12 @@ def test_a_mix_may_add_rounding_residues_but_no_conflict(monkeypatch):
 def test_every_published_size_is_an_anchor_and_a_blank_class_of_a_published_row_is_zero(tmp_path):
     from tests.test_ab90_inputs import write_archive
     write_archive(tmp_path, "A;9;4;–;3;–;–;–", "B;–;–;–;–;–;–;–", "C;3;3;–;–;–;–;–")
-    frame = pd.DataFrame({h._CELL: ["C", "A", "B", "no row"], RAW_POP: [3., 4., 5., 3.], HH_RAW: [3., 9., np.nan, np.nan]})
+    frame = pd.DataFrame({h._CELL: ["C", "A", "B", "no row"], HH_RAW: [3., 9., np.nan, np.nan]})
     expected = np.array([[3, 0, 0, 0, 0, 0], [4, 0, 3, 0, 0, 0], [np.nan] * 6, [np.nan] * 6])
-    np.testing.assert_array_equal(_noise_anchors(frame, tmp_path), expected)
+    np.testing.assert_array_equal(_anchors(frame, tmp_path), expected)
     frame[HH_RAW] = [3., 8., np.nan, np.nan]
     with pytest.raises(ValueError, match="Household totals differ"):
-        _noise_anchors(frame, tmp_path)
+        _anchors(frame, tmp_path)
 
 
 def finished_file(path):
@@ -374,9 +413,13 @@ def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path,
     class Base:
         out_100, version_tag = tmp_path / "v8.parquet", "v8_midctrl_dn"
 
+    handed, solve = [], release.solve_grid
+    monkeypatch.setattr(release, "solve_grid", lambda *args, **kwargs: handed.append(kwargs) or solve(*args, **kwargs))
     monkeypatch.setattr(release.parallel, "default_workers", lambda: 1)
     release._write(cfg, Base, tmp_path / "new.parquet", None)
     new = pd.read_parquet(tmp_path / "new.parquet")
+    assert handed[0]["rule"] == RULE_2022
+    np.testing.assert_array_equal(handed[0]["ages"], new[h._AGES])     # the household step sees the new ages
     assert list(new) == list(frame) and new[h._CELL].equals(frame[h._CELL])
     assert new["other"].tolist() == [4., 70., 2., 5., 80., 3.]
     # Ages: more persons from 25 to 39 in every cell is impossible, the squares keep their persons per age.
@@ -393,7 +436,8 @@ def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path,
     short = lambda v: np.maximum(0, v[:, :6] @ np.arange(1, 7) - private_residents(frame[h._POP].to_numpy(), frame[OUTSIDE].to_numpy()))
     a, d = (frame.index[frame[h._CELL] == c][0] for c in "AD")
     np.testing.assert_allclose(short(x)[[a, d]], 8)
-    assert (short(y)[[a, d]] < 8 - .75 * .5 * (8 - 1.41)).all() and (short(y) <= short(x) + 1e-6).all()
+    np.testing.assert_allclose(short(y)[[a, d]], 8 - .75 * .9 * (8 - 1.41), atol=1e-6)
+    assert (short(y) <= short(x) + 1e-6).all()
     for sex in ("", "M_", "F_"):
         single = new[[f"{sex}{a}" for a in h._AGES]].to_numpy()
         for label, low, high in AGE_BINS:

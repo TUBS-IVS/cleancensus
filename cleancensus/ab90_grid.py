@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from cleancensus import ab90, households as h, parallel, residents_outside
-from cleancensus.ab90_inputs import load_anchors, load_published, load_sizes
+from cleancensus.ab90_inputs import load_published, load_sizes
 from cleancensus.atomic import replacing
 from cleancensus.hidden_cells import residents_column
 from cleancensus.logsetup import get_logger
@@ -163,11 +163,11 @@ def reconcile(cells, fixed, anchors, *, workers, cache=None, floors=None, rule=R
     return out
 
 
-def _noise_anchors(cells, destatis_dir):
+def _anchors(cells, destatis_dir):
     """Every published size count, 0 for the blank classes of a published row, NaN in cells without households."""
-    load_anchors(cells[[h._CELL, RAW_POP, HH_RAW]], destatis_dir)  # its checks: the table belongs to these cells
+    sizes = load_sizes(cells[[h._CELL, HH_RAW]], destatis_dir)
     households = cells[HH_RAW].to_numpy(dtype=float, na_value=np.nan) > 0
-    return np.where(households[:, None], np.nan_to_num(load_sizes(cells[[h._CELL]], destatis_dir)), np.nan)
+    return np.where(households[:, None], np.nan_to_num(sizes), np.nan)
 
 
 def solve_grid(source, destatis_dir, workers, cache=None, *, rule=RULE_2022, ages=None):
@@ -179,7 +179,7 @@ def solve_grid(source, destatis_dir, workers, cache=None, *, rule=RULE_2022, age
     grid = pq.ParquetFile(source)
     if OUTSIDE not in grid.schema_arrow.names:
         raise ValueError(f"{source}: missing column {OUTSIDE!r}")
-    cells = grid.read(columns=[*_KEYS, RAW_POP, HH_RAW, h._POP, h.HH_ADJ_100, *h._CATEGORIES, OUTSIDE]).to_pandas()
+    cells = grid.read(columns=[*_KEYS, HH_RAW, h._POP, h.HH_ADJ_100, *h._CATEGORIES, OUTSIDE]).to_pandas()
     fixed = np.empty((len(cells), 4))
     fixed[:, :2] = cells[[h._POP, h.HH_ADJ_100]]
     pos = 0
@@ -191,7 +191,7 @@ def solve_grid(source, destatis_dir, workers, cache=None, *, rule=RULE_2022, age
         pos += len(batch)
     if pos != len(cells) or (ages is not None and len(ages) != pos):
         raise ValueError("Incomplete v8 age data")
-    anchors = _noise_anchors(cells, destatis_dir)
+    anchors = _anchors(cells, destatis_dir)
     log.info("Every published size is an anchor: %d numbers, %d blank classes", (anchors > 0).sum(), (anchors == 0).sum())
     # Only the room for persons changes. The two age limits still count every resident.
     outside = cells[OUTSIDE].to_numpy(dtype=float)

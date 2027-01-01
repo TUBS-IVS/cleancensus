@@ -1,4 +1,4 @@
-"""Published 100 m counts: the household tables (AB90 anchors and every numeric entry) and the eleven age groups."""
+"""Published 100 m counts: the household tables and the eleven age groups."""
 
 from io import BufferedReader, BytesIO
 from itertools import batched
@@ -10,7 +10,7 @@ import pandas as pd
 
 from cleancensus import destatis_csv, households
 from cleancensus.hidden_cells import residents_column
-from cleancensus.household_feasibility import CELL, SIZES, _check_keys
+from cleancensus.household_feasibility import CELL, _check_keys
 from cleancensus.plausibility import HH_RAW, SIZE_COLS
 
 _ZIP = "Zensus2022_Groesse_des_privaten_Haushalts_in_Gitterzellen.zip"
@@ -82,9 +82,15 @@ def _numbers(cells, destatis_dir, archive_name, csv_name, columns):
 def load_sizes(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
     """Return every number of the size table for sizes 1 to 6+ as float64 in input order.
 
-    NaN stands for a dash, an empty field or a cell without a row. No plausibility selection.
+    NaN stands for a dash, an empty field or a cell without a row. The published households of ``cells`` have to be the
+    totals of the table, which shows that both come from the same release.
     """
-    return _numbers(cells, destatis_dir, _ZIP, _CSV, _COUNTS)[:, 1:]
+    values = _numbers(cells, destatis_dir, _ZIP, _CSV, _COUNTS)
+    households = cells[HH_RAW].to_numpy(dtype=float, na_value=np.nan)
+    differ = ~np.isnan(households) & (np.nan_to_num(values[:, 0]) != households)
+    if differ.any():
+        raise ValueError(f"Household totals differ for {cells[CELL].iloc[differ.argmax()]} in {_CSV} and {HH_RAW}")
+    return values[:, 1:]
 
 
 def load_published(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
@@ -93,38 +99,6 @@ def load_published(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
     One row per cell in input order, one column per entry of households._CATEGORIES.
     """
     return np.hstack([_numbers(cells, destatis_dir, *table) > 0 for table in _TABLES])
-
-
-def load_anchors(cells: pd.DataFrame, destatis_dir: Path) -> np.ndarray:
-    """Return float64 counts for sizes 1 to 6+ in input order, NaN where ineligible.
-
-    Only numeric entries in the original CSV are anchors. A dash contributes
-    nothing to the two sums but stays unknown, unlike an explicit zero.
-    """
-    _check_keys(cells, CELL)
-    ids = pd.Index(cells[CELL])
-    pop = cells[residents_column("100m")].to_numpy(dtype=float, na_value=np.nan)
-    hh = cells[HH_RAW].to_numpy(dtype=float, na_value=np.nan)
-    anchors = np.full((len(ids), len(SIZES)), np.nan)
-    seen = np.zeros(len(ids), dtype=bool)
-    for at, counts in _published(ids, destatis_dir, _ZIP, _CSV, _COUNTS):
-        seen[at] = True
-        residents, households = pop[at], hh[at]
-        mismatch = ~np.isnan(households) & (np.nan_to_num(counts[:, 0]) != households)
-        if mismatch.any():
-            raise ValueError(f"Household totals differ for {ids[at[mismatch][0]]} in {_CSV} and {HH_RAW}")
-        sizes = counts[:, 1:]
-        reported = np.nan_to_num(sizes)
-        plausible = (
-            np.isfinite(residents) & (residents > 0) & (households > 0)
-            & (np.abs(reported.sum(axis=1) - households) < 1e-4)
-            & (reported @ SIZES - residents < 1e-4)
-        )
-        anchors[at[plausible]] = sizes[plausible]
-    missing = (hh > 0) & ~seen
-    if missing.any():
-        raise ValueError(f"Missing published household totals for {ids[missing][0]} in {_CSV}")
-    return anchors
 
 
 _AGE_ARCHIVE, = destatis_csv.DESTATIS_FINE_AGES

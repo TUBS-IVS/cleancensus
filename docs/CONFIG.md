@@ -64,7 +64,7 @@ script that calls `run_pipeline` directly has to place this call inside an `if _
 | `inputs_dir` | `"data/inputs"` | Folder of the [prepared input files](DATA.md#prepared-input-files) |
 | `outputs_dir` | `"data/outputs"` | Folder of the results. It is created if it does not exist |
 | `version_tag` | `"v2"` | Last part of the names of the output files, which distinguishes the runs. It should contain neither spaces nor slashes |
-| `ab90_reference` | unset | Finished version from which the [national build](#national-build) starts. Every derived `version_tag` has exactly one |
+| `ab90_reference` | unset | Finished version from which the [national build](#national-build) starts. Only `cleancensus_2022` has one, the base grids `v8_midctrl_dn` |
 | `destatis_raw_dir` | `data/raw/destatis/` | Folder of the [supplementary archives](DATA.md#supplementary-tables), which `tools/download_raw_data.sh` fills. If the key is set and the folder contains none of the archives, `merge` stops |
 | `vg250_gpkg_path` | `data/raw/vg250/DE_VG250.gpkg` | Municipal boundaries for the stage `gemeinde` (VG250 of the BKG, 1 January 2022, EPSG:25832) |
 | `gemeinde_age_csv_path` | `data/raw/genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` | Age and sex per municipality for the stage `gender` ([table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027)) |
