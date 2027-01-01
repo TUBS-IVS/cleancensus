@@ -7,19 +7,11 @@ from pathlib import Path
 
 from cleancensus import names
 
-V8 = "v8_midctrl_dn"
-V81 = "v8.1_midctrl_dn"
-V9 = "v9_ab90_midctrl_dn"
-V82 = "v8.2_midctrl_dn"
-V10 = "v10_midctrl_dn"
-CLEANCENSUS_2022 = "cleancensus_2022"  # the production version, working name v12
-# Each derived version and the finished version it starts from. All but CLEANCENSUS_2022 are superseded.
-REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82, CLEANCENSUS_2022: V8}
-
-
-def balances_residuals(version_tag: str) -> bool:
-    """Whether the version corrects the residuals of another derived version, instead of fitting households."""
-    return REFERENCES.get(version_tag) in REFERENCES
+V8 = "v8_midctrl_dn"  # the base grids, output of the first national run
+CLEANCENSUS_2022 = "cleancensus_2022"  # the production version, made from them in the second run
+# Tags of earlier versions. This code no longer builds them (docs/EARLIER_ATTEMPTS.md), the annual estimate can still read them.
+V81, V82, V9, V10 = "v8.1_midctrl_dn", "v8.2_midctrl_dn", "v9_ab90_midctrl_dn", "v10_midctrl_dn"
+REFERENCES = {V81: V8, V9: V81, V82: V8, V10: V82, CLEANCENSUS_2022: V8}  # version -> the one it was made from
 
 
 @dataclass(frozen=True)
@@ -432,9 +424,8 @@ def load_config(path: str | Path) -> Config:
     denoise = _resolve_denoise(raw.get("denoise", {}), repo_root, version_tag, stages)
     reference = data.get("ab90_reference")
     if reference is not None or version_tag in REFERENCES:
-        if version_tag not in REFERENCES or reference != REFERENCES[version_tag]:
-            pairs = " or ".join(f"{source} -> {target}" for target, source in REFERENCES.items())
-            raise ValueError(f"Expected {pairs}")
+        if (version_tag, reference) != (CLEANCENSUS_2022, V8):
+            raise ValueError(f"Expected version_tag {CLEANCENSUS_2022!r} with ab90_reference {V8!r}")
         if (mode != "national" or sanity != "fail" or not run.get("consistency_report", True)
                 or not run.get("write_manifest", True)):
             raise ValueError("AB90 requires national mode, sanity=fail, consistency report and manifest")

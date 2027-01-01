@@ -11,6 +11,16 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
+## Repository — 2027-01-01
+
+The grids do not change. The repository now holds the production version only.
+
+- **Code:** The household step knows one rule, the one of CleanCensus 2022. The profiles and branches for v8.1 to v10 are gone, and so are
+  the joint fits of the pilot. The size table of the census is read once instead of twice.
+- **Removed:** the household variants A to O with their tools, tests and reports, the original notebooks, two acceptance reports, finished
+  plans, unused images, the profiles `config_tier1_2.toml` and `config_e2e.toml`, and the dependency `notebook`.
+- **Record:** [Earlier attempts](docs/EARLIER_ATTEMPTS.md) says what was tried, what came out and how to run it again.
+
 ## CleanCensus 2022 — 2026-12-31
 
 The finished national grids for the census date (working name v12). The [production profile](config_cleancensus_2022.toml) builds them
@@ -18,7 +28,7 @@ from the complete base grids (v8) in one step ([build](docs/CONFIG.md#national-b
 
 - **Names:** The files are called `cleancensus_2022_100m.parquet` and `cleancensus_2022_1km.parquet`, and the reports carry the same name
   ([all names](docs/DATA.md#file-names)). `config_denoise.toml` is now `config_cleancensus_2022.toml`, `config_v8.toml` is now
-  `config_base_grids.toml`, and the profiles of v8.1 to v10 are in [`superseded/`](superseded).
+  `config_base_grids.toml`, and the profiles of v8.1 to v10 are in [`superseded/`](https://github.com/TUBS-IVS/cleancensus/tree/aebbd31/superseded).
 
 - **Ages of the 100 m cells:** The census table of eleven age groups enters as a
   [second measurement](docs/METHOD.md#second-measurement-of-the-cell-ages). The archive needs its 100 m table.
@@ -30,14 +40,14 @@ from the complete base grids (v8) in one step ([build](docs/CONFIG.md#national-b
 - **README:** New animated figures show the contradictions on a map, the second count of the ages, the household step, the results by
   federal state and the test with a synthetic population. All maps are drawn from the finished file. Figure 5 shows the whole method
   with the main rules around the fit, and 16 cards lead to their sections.
-- **Profiles:** `superseded/config_v10.toml` holds the former standard. The number 11 was used for rejected variants.
+- **Profiles:** [`superseded/config_v10.toml`](https://github.com/TUBS-IVS/cleancensus/blob/aebbd31/superseded/config_v10.toml) holds the former standard. The number 11 was used for rejected variants.
 - **Not included:** The [annual command](docs/RELEASES.md#running-the-regional-estimator) still reads extracts of v9 and v10 only.
 
 [Results and digests](docs/RELEASES.md) · [Reasons and measurements](docs/superpowers/specs/2026-12-31-cleancensus-2022-design.md)
 
 ## [v10] — National category reconciliation on v8.2, 2026-12-30, superseded by CleanCensus 2022
 
-[`config_v10.toml`](superseded/config_v10.toml) creates `v10_midctrl_dn` from the complete v8.2
+[`config_v10.toml`](https://github.com/TUBS-IVS/cleancensus/blob/aebbd31/superseded/config_v10.toml) creates `v10_midctrl_dn` from the complete v8.2
 release with the same category correction as v9. The 1 km grid is the same file as before.
 [Results, digests and the reasons for the replacement](docs/RELEASES.md)
 
@@ -48,11 +58,11 @@ release with the same category correction as v9. The 1 km grid is the same file 
 room for households, and a household count that the census publishes above zero is no longer emptied. As in v8.1,
 only the 21 household categories at 100 m can change. `tools/household_release.py` measures a household release
 against its reference and checks the acceptance conditions. `config_v81.toml` and `config_v9.toml` keep the former
-rules, so that the superseded releases can still be computed.
+rules, so that the superseded releases can still be computed ([at `aebbd31`](docs/EARLIER_ATTEMPTS.md)).
 
 ## [v9] — National category reconciliation, 2026-12-28, superseded by v10
 
-[`config_v9.toml`](superseded/config_v9.toml), the national production profile of this release, creates `v9_ab90_midctrl_dn`
+[`config_v9.toml`](https://github.com/TUBS-IVS/cleancensus/blob/aebbd31/superseded/config_v9.toml), the national production profile of this release, creates `v9_ab90_midctrl_dn`
 from the complete v8.1 release. It preserves the 1 km grid and all AB90 household estimates. At 100 m, independent category
 tables are checked against each 1 km square. Any excess is reassigned within each cell. The same correction
 is available after the final rake in fresh fits of all 16 independent tables, including the nine optional ones.

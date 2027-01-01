@@ -196,7 +196,7 @@ def test_the_household_illustration_matches_the_solver():
     start[:, 20] = total  # all members under 65
     assert not {1, 2} & set(start[:, :4].ravel())  # the census never publishes these numbers
     full = ab90.solve_square("illustration", start, np.column_stack((people, total, people, np.zeros(2))), start[:, :6].copy(),
-                             noise_anchors=RULE_2022.noise_anchors, gap_tolerance=RULE_2022.gap_tolerance)
+                             gap_tolerance=RULE_2022.gap_tolerance)
     np.testing.assert_allclose(full[:, :4], [cell["solution"] for cell in cells], atol=1e-4)
     result = start + RULE_2022.strength * (full - start)
     np.testing.assert_allclose(result[:, :4], [cell["estimate"] for cell in cells], atol=1e-4)

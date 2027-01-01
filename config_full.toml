@@ -1,6 +1,5 @@
 # Full-scope national run: raw z22data/Destatis -> final product.
-# Based on config_tier1_2.toml, widened from tiers [1,2] (9 topics) to the whole
-# catalog (14 topics) plus both derived column sets.
+# The whole catalog (14 topics) plus both derived column sets.
 #
 #   bash tools/download_raw_data.sh            # raw inputs (GENESIS CSV is manual)
 #   python tools/verify_raw_data.py            # check them before a long run

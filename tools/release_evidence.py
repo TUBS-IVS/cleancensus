@@ -328,7 +328,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         for path in (args.base, *(path for name, path in files.items() if name not in ("base", "release"))):
             if not pq.read_table(path, columns=[h._CELL])[h._CELL].to_pandas().equals(cells[h._CELL]):
                 raise ValueError(f"{path} has other cells or another order")
-        result, squares = evidence(cells, grids, load_sizes(cells[[h._CELL]], args.raw), read_fit(args.release).get("household_strength", 1.))
+        result, squares = evidence(cells, grids, load_sizes(cells[[h._CELL, HH_RAW]], args.raw), read_fit(args.release).get("household_strength", 1.))
         result = {"files": {name: job.result() for name, job in digests.items()}, **result}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "evidence.json").write_text(_dump(result) + "\n", encoding="utf-8", newline="\n")

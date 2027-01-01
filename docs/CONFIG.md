@@ -64,7 +64,7 @@ script that calls `run_pipeline` directly has to place this call inside an `if _
 | `inputs_dir` | `"data/inputs"` | Folder of the [prepared input files](DATA.md#prepared-input-files) |
 | `outputs_dir` | `"data/outputs"` | Folder of the results. It is created if it does not exist |
 | `version_tag` | `"v2"` | Last part of the names of the output files, which distinguishes the runs. It should contain neither spaces nor slashes |
-| `ab90_reference` | unset | Finished version from which the [national build](#national-build) starts. Every derived `version_tag` has exactly one |
+| `ab90_reference` | unset | Finished version from which the [national build](#national-build) starts. Only `cleancensus_2022` has one, the base grids `v8_midctrl_dn` |
 | `destatis_raw_dir` | `data/raw/destatis/` | Folder of the [supplementary archives](DATA.md#supplementary-tables), which `tools/download_raw_data.sh` fills. If the key is set and the folder contains none of the archives, `merge` stops |
 | `vg250_gpkg_path` | `data/raw/vg250/DE_VG250.gpkg` | Municipal boundaries for the stage `gemeinde` (VG250 of the BKG, 1 January 2022, EPSG:25832) |
 | `gemeinde_age_csv_path` | `data/raw/genesis/1000A-2027_bevoelkerung_`<br>`alter_geschlecht_gemeinden.csv` | Age and sex per municipality for the stage `gender` ([table 1000A-2027](https://ergebnisse.zensus2022.de/datenbank/online/table/1000A-2027)) |
@@ -295,9 +295,8 @@ A lower shortfall measures consistency under these assumptions. It does not esta
 residence definitions. See the [national results](RELEASES.md) and check a new release with
 [`tools.household_release`](DATA.md#tools-that-check-the-output).
 
-**Superseded versions** can still be computed with the profiles in [`superseded/`](../superseded): `config_v82.toml` and then
-`config_v10.toml` for v10, `config_v81.toml` and then `config_v9.toml` for v9. Their second step, `residuals`, starts from the finished
-first one. The earlier experimental tag `v9_midctrl_dn` differs from the release `v9_ab90_midctrl_dn`.
+**Superseded versions** are no longer built by this code. Their profiles and the commit that computes them are listed under
+[earlier attempts](EARLIER_ATTEMPTS.md#versions-of-the-national-grids).
 
 The general raw-data profiles use the residual correction during the 100 m fit. When upgrading an earlier full-catalog run,
 recompute from `topics8_100m` with `--force` in a separate output directory or use a fresh workspace. Older cached tables can predate

@@ -1,4 +1,4 @@
-"""Exercise municipal boundaries, file output, and the v8.1 release conditions."""
+"""Exercise municipal boundaries, file output, and the conditions of the release."""
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,7 +9,7 @@ import pytest
 
 from cleancensus import ab90_release as release, households as h, names
 from cleancensus.ab90_grid import (
-    ARS, OUTSIDE, RAW_POP, RULE_2022, Rule, _block, _noise_anchors, check, private_residents, reconcile, solve_grid,
+    ARS, OUTSIDE, RAW_POP, RULE_2022, Rule, _anchors, _block, check, private_residents, reconcile, solve_grid,
 )
 from cleancensus.config import load_config
 from cleancensus.pipeline import plan
@@ -17,28 +17,29 @@ from cleancensus.plausibility import HH_RAW
 from cleancensus.stages import read_fit
 
 ROOT = Path(__file__).resolve().parents[1]
+WHOLE_WAY = Rule()  # simple numbers: no accepted gap, the full step
 
 
 def candidate():
-    return load_config(ROOT / "superseded/config_v81.toml")
+    return load_config(ROOT / "config_cleancensus_2022.toml")
 
 
 def test_reference_and_limits(tmp_path):
     cfg = candidate()
     original = load_config(ROOT / "config_base_grids.toml")
     assert cfg.ab90_reference == original.version_tag == "v8_midctrl_dn"
-    assert cfg.version_tag == "v8.1_midctrl_dn"
+    assert cfg.version_tag == "cleancensus_2022"
     assert replace(cfg, version_tag=original.version_tag, ab90_reference=None) == original
     assert [s["name"] for s in plan(cfg)] == ["ab90", "sanity"]
     with pytest.raises(ValueError, match="ab90"):
         plan(cfg, from_stage="tenure")
     with pytest.raises(FileNotFoundError, match="reference"):
         release.build(replace(cfg, outputs_dir=tmp_path))
-    with pytest.raises(ValueError, match="distinct"):
+    with pytest.raises(ValueError, match="version_tag"):
         release.build(replace(cfg, version_tag=cfg.ab90_reference))
     with pytest.raises(ValueError, match="v8_midctrl"):
         path = tmp_path / "unsafe.toml"
-        path.write_text(cfg.config_path.read_text(encoding="utf-8").replace("v8.1_", "v8_"), encoding="utf-8")
+        path.write_text(cfg.config_path.read_text(encoding="utf-8").replace('"cleancensus_2022"', '"v8_midctrl_dn"'), encoding="utf-8")
         load_config(path)
     assert not list(tmp_path.glob("*.parquet"))
 
@@ -72,10 +73,11 @@ def test_reconcile_preserves_cells_with_no_ars_and_both_sides_of_border(tmp_path
     frame[h._POP] = pop
     frame[ARS] = ["031010000000", "031010000000", "031030000000", None, None]
     frame["other"] = [5., np.nan, 0., 2., 1.]
-    y = reconcile(frame, fixed, np.full((5, 6), np.nan), workers=1, cache=tmp_path)
+    frame[OUTSIDE] = 0.
+    y = reconcile(frame, fixed, np.full((5, 6), np.nan), workers=1, cache=tmp_path, rule=WHOLE_WAY)
     np.testing.assert_array_equal(y[2:], x[2:])
     np.testing.assert_allclose(y[:2, 5], [.55, .45], atol=1e-8, rtol=0)
-    src, dst = tmp_path / "v8.parquet", tmp_path / "v81.parquet"
+    src, dst = tmp_path / "v8.parquet", tmp_path / "new.parquet"
     frame.to_parquet(src, index=False)
     release.write_grid(src, dst, y)
     expected = frame.copy()
@@ -86,31 +88,6 @@ def test_reconcile_preserves_cells_with_no_ars_and_both_sides_of_border(tmp_path
     assert pq.read_schema(src).equals(pq.read_schema(dst))
     with pytest.raises(ValueError, match="improvement"):
         release.write_grid(src, tmp_path / "no-change.parquet", x)
-
-
-def test_reports_must_confirm_gain_and_preserve_existing_rules(tmp_path):
-    cfg = replace(candidate(), outputs_dir=tmp_path)
-    base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=None)
-    before = pd.DataFrame([
-        ["100m", "Haushaltsgroesse", "minimum_persons_vs_population", False, "fail", 20, 7, 3., 20.],
-        ["1km", "Energietraeger", "child_category/Gas", True, "fail", 2, 1, 2., 2.],
-    ], columns=["level", "topic", "rule", "guaranteed", "status", "checked",
-                "at_least_one", "maximum", "absolute_sum"])
-    before.to_csv(tmp_path / names.consistency(base.version_tag), index=False)
-    report = tmp_path / names.consistency(cfg.version_tag)
-    before.to_csv(report, index=False)
-    with pytest.raises(ValueError, match="reduction"):
-        release.check_reports(base, cfg)
-    after = before.copy()
-    after.loc[0, "absolute_sum"] = 6.
-    after.to_csv(report, index=False)
-    release.check_reports(base, cfg)
-    for field, value in [("at_least_one", 2), ("maximum", 3.), ("checked", 1)]:
-        broken = after.copy()
-        broken.loc[1, field] = value
-        broken.to_csv(report, index=False)
-        with pytest.raises(ValueError, match="consistency"):
-            release.check_reports(base, cfg)
 
 
 def three_cells():
@@ -127,7 +104,7 @@ def three_cells():
 
 def fit(frame, residents, population, floors=None):
     fixed = np.column_stack([residents, np.ones(3), population, np.zeros(3)])
-    return fixed, reconcile(frame, fixed, np.full((3, 6), np.nan), workers=1, floors=floors)
+    return fixed, reconcile(frame, fixed, np.full((3, 6), np.nan), workers=1, floors=floors, rule=WHOLE_WAY)
 
 
 def test_private_residents_never_negative_and_missing_estimates_count_as_zero():
@@ -165,7 +142,7 @@ def test_a_stored_block_is_checked_against_the_floors(tmp_path):
     private = private_residents(population, outside)
     fixed, unprotected = fit(frame, private, population)
     values = np.column_stack([x, fixed, np.full((3, 6), np.nan), floors])
-    block = values, np.array([0]), np.array(["square"]), tmp_path
+    block = values, np.array([0]), np.array(["square"]), tmp_path, WHOLE_WAY
     y = _block(*block)
     np.testing.assert_array_equal(_block(*block), y)
     stored, = tmp_path.glob("*.npy")
@@ -180,7 +157,7 @@ def test_solve_grid_reads_the_outside_estimate_and_the_published_tables(tmp_path
     ages = np.zeros((3, 101))
     ages[:, 30] = population
     frame[h._AGES] = ages
-    frame[h._POP] = frame[RAW_POP] = population
+    frame[h._POP] = population
     frame[h.HH_ADJ_100] = 1.
     frame[HH_RAW] = np.nan                     # no published total, so no anchors and no total to agree with
     frame[OUTSIDE] = [np.nan, 4., 0.]
@@ -189,13 +166,12 @@ def test_solve_grid_reads_the_outside_estimate_and_the_published_tables(tmp_path
     for archive in (LIVING, FAMILY, SENIOR):
         write_table(tmp_path, archive)
     write_archive(tmp_path)
-    np.testing.assert_allclose(solve_grid(source, tmp_path, 1)[:, 5], [.1, .9, 0.], atol=1e-8, rtol=0)
-    np.testing.assert_allclose(solve_grid(source, tmp_path, 1, protect=True)[:, 5], [.1, 0., .9], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(solve_grid(source, tmp_path, 1, rule=WHOLE_WAY)[:, 5], [.1, 0., .9], atol=1e-8, rtol=0)
     write_archive(tmp_path, "A;3;–;–;–;–;–;3")     # the six-person class of A is published
-    np.testing.assert_allclose(solve_grid(source, tmp_path, 1, protect=True), x, atol=1e-8, rtol=0)
+    np.testing.assert_allclose(solve_grid(source, tmp_path, 1, rule=WHOLE_WAY), x, atol=1e-8, rtol=0)
     frame.drop(columns=OUTSIDE).to_parquet(source, index=False)
     with pytest.raises(ValueError, match=OUTSIDE):
-        solve_grid(source, tmp_path, 1, protect=True)
+        solve_grid(source, tmp_path, 1)
 
 
 def test_floors_follow_their_cells_and_split_the_block_store(tmp_path):
@@ -210,7 +186,8 @@ def test_floors_follow_their_cells_and_split_the_block_store(tmp_path):
     floors[[0, 3], 5] = .7, .4
     order = [3, 5, 1, 0, 2, 4]
     for given, expected in [(floors[order], [.73, 0., .27, .46, 0., .54]), (None, [.1, 0., .9, .1, 0., .9])]:
-        y = reconcile(both.iloc[order], fixed[order], np.full((6, 6), np.nan), workers=1, cache=tmp_path, floors=given)
+        y = reconcile(both.iloc[order], fixed[order], np.full((6, 6), np.nan), workers=1, cache=tmp_path, floors=given,
+                      rule=WHOLE_WAY)
         np.testing.assert_allclose(y[:, 5], np.array(expected)[order], atol=1e-8, rtol=0)
     assert len(list(tmp_path.glob("*.npy"))) == 2
 
@@ -236,9 +213,9 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     ages = np.zeros((3, 101))
     ages[:, 30], ages[:, 70] = population - 1, 1
     frame = frame.join(pd.DataFrame(ages, columns=h._AGES))
-    frame[h._POP] = frame[RAW_POP] = population
+    frame[h._POP] = population
     frame[h.HH_ADJ_100] = 1.
-    frame[HH_RAW] = np.nan
+    frame[HH_RAW] = [3., 3., np.nan]           # A and B are published with three households, C is not
     frame[OUTSIDE] = outside
     order = [2, 0, 1]                          # the file starts with C
     source = tmp_path / "grid.parquet"
@@ -249,43 +226,21 @@ def test_solve_grid_hands_over_private_room_every_age_and_floors_of_at_most_one(
     write_table(tmp_path, SENIOR, "A;3;–;–;3")
     seen = []
     monkeypatch.setattr("cleancensus.ab90_grid.reconcile",
-                        lambda cells, fixed, anchors, *, floors=None, **_: seen.append((fixed, floors)))
+                        lambda cells, fixed, anchors, *, floors=None, **_: seen.append((fixed, floors, anchors)))
     with caplog.at_level("INFO"):
-        solve_grid(source, tmp_path, 1, protect=True)
+        solve_grid(source, tmp_path, 1)
     assert "Haushaltsgroesse 2, Lebensform 1, HH_Familientyp 0, HH_Seniorenstatus 1" in caplog.text
-    solve_grid(source, tmp_path, 1)
     floors = np.zeros_like(x)
     floors[0, 0], floors[0, 20], floors[1, 1], floors[1, 7] = 1., .3, 1., 1.
     np.testing.assert_array_equal(seen[0][0], np.array([[2., 1., 1., 1.], [2., 1., 5., 1.], [6., 1., 5., 1.]])[order])
     np.testing.assert_array_equal(seen[0][1], floors[order])
-    np.testing.assert_array_equal(seen[1][0][:, 0], population[order])
-    assert seen[1][1] is None
+    np.testing.assert_array_equal(seen[0][2], np.array([[3, 0, 0, 0, 0, 0], [0, 3, 0, 0, 0, 0], [np.nan] * 6])[order])
+    # Other ages for the same residents change only the two age groups.
+    solve_grid(source, tmp_path, 1, ages=ages[order][:, ::-1])
+    np.testing.assert_array_equal(seen[1][0], seen[0][0][:, [0, 1, 3, 2]])
 
 
-CHAINS = [("superseded/config_v81.toml", "v8.1_midctrl_dn", "v8_midctrl_dn", "ab90"),
-          ("superseded/config_v82.toml", "v8.2_midctrl_dn", "v8_midctrl_dn", "ab90"),
-          ("superseded/config_v9.toml", "v9_ab90_midctrl_dn", "v8.1_midctrl_dn", "residuals"),
-          ("superseded/config_v10.toml", "v10_midctrl_dn", "v8.2_midctrl_dn", "residuals"),
-          ("config_cleancensus_2022.toml", "cleancensus_2022", "v8_midctrl_dn", "ab90")]
-
-
-@pytest.mark.parametrize("profile,tag,reference,step", CHAINS)
-def test_every_profile_names_its_reference_and_step(profile, tag, reference, step, tmp_path):
-    from cleancensus.config import balances_residuals
-    cfg = load_config(ROOT / profile)
-    assert (cfg.version_tag, cfg.ab90_reference) == (tag, reference)
-    assert [s["name"] for s in plan(cfg)] == [step, "sanity"]
-    assert balances_residuals(tag) == (step == "residuals")
-    with pytest.raises(FileNotFoundError, match="reference"):
-        release.build(replace(cfg, outputs_dir=tmp_path))
-
-
-def test_only_the_superseded_release_keeps_the_old_rule():
-    from cleancensus.config import V81, V82
-    assert [release.protects(tag) for tag in (V81, V82)] == [False, True]
-
-
-def test_private_deficit_gates_the_file_and_marks_the_rule(tmp_path):
+def test_the_shortfall_of_private_residents_gates_the_file(tmp_path):
     frame, x, population, outside = three_cells()
     frame[h._POP] = population
     frame[OUTSIDE] = outside
@@ -294,51 +249,25 @@ def test_private_deficit_gates_the_file_and_marks_the_rule(tmp_path):
     into_home, beside = x.copy(), x.copy()
     into_home[:2, [1, 5]] = [[.9, .1], [.1, .9]]
     beside[[0, 2]] = into_home[:2]
-    release.write_grid(src, tmp_path / "all.parquet", into_home)
-    assert "household_rule" not in read_fit(tmp_path / "all.parquet")
     with pytest.raises(ValueError, match="deficit"):
-        release.write_grid(src, tmp_path / "home.parquet", into_home, private=True)
-    release.write_grid(src, tmp_path / "private.parquet", beside, private=True)
-    assert read_fit(tmp_path / "private.parquet")["household_rule"] == "private_floors"
+        release.write_grid(src, tmp_path / "home.parquet", into_home)
+    release.write_grid(src, tmp_path / "private.parquet", beside)
+    np.testing.assert_array_equal(pd.read_parquet(tmp_path / "private.parquet")[h._CATEGORIES], beside)
 
 
 def test_a_missing_outside_estimate_counts_as_nobody_in_the_file_check(tmp_path):
     frame, x, population, _ = three_cells()
     frame[h._POP] = population
     frame[OUTSIDE] = [0., np.nan, 0.]
-    src, dst = tmp_path / "v8.parquet", tmp_path / "v82.parquet"
+    src, dst = tmp_path / "v8.parquet", tmp_path / "new.parquet"
     frame.to_parquet(src, index=False)
     y = x.copy()
     y[:2, [1, 5]] = [[.9, .1], [.1, .9]]
-    release.write_grid(src, dst, y, private=True)
+    release.write_grid(src, dst, y)
     np.testing.assert_array_equal(pd.read_parquet(dst)[h._CATEGORIES], y)
 
 
-@pytest.mark.parametrize("profile,rule", [("superseded/config_v81.toml", False), ("superseded/config_v82.toml", True)])
-def test_build_hands_the_rule_of_the_version_to_both_steps(profile, rule, tmp_path, monkeypatch):
-    class Written(Exception):
-        pass
-
-    def write_grid(*_, private):
-        seen.append(private)
-        raise Written
-
-    def solve_grid(*_, protect, rule, **__):
-        assert rule == Rule()                  # the superseded versions keep their rule
-        seen.append(protect)
-
-    seen = []
-    cfg = replace(load_config(ROOT / profile), outputs_dir=tmp_path)
-    monkeypatch.setattr(release, "_reference", lambda cfg: cfg)
-    monkeypatch.setattr(release, "_national_controls", lambda base: None)
-    monkeypatch.setattr(release, "solve_grid", solve_grid)
-    monkeypatch.setattr(release, "write_grid", write_grid)
-    with pytest.raises(Written):
-        release.build(cfg)
-    assert seen == [rule, rule]
-
-
-def test_build_sends_the_release_through_its_own_step(tmp_path, monkeypatch):
+def test_build_starts_from_the_base_grids_and_writes_beside_them(tmp_path, monkeypatch):
     class Written(Exception):
         pass
 
@@ -346,23 +275,53 @@ def test_build_sends_the_release_through_its_own_step(tmp_path, monkeypatch):
         seen.append((cfg.version_tag, base.version_tag, target.name, cache))
         raise Written
 
-    def superseded(*_, **__):
-        raise AssertionError("the step of a superseded version ran")
-
     seen = []
-    cfg = replace(load_config(ROOT / "config_cleancensus_2022.toml"), outputs_dir=tmp_path)
+    cfg = replace(candidate(), outputs_dir=tmp_path)
     base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=None)
     monkeypatch.setattr(release, "_reference", lambda cfg: base)
     monkeypatch.setattr(release, "_national_controls", lambda base: None)
-    monkeypatch.setattr(release, "_write_2022", write_release)
-    monkeypatch.setattr(release, "solve_grid", superseded)
-    monkeypatch.setattr(release, "write_grid", superseded)
+    monkeypatch.setattr(release, "_write", write_release)
     with pytest.raises(Written):
         release.build(cfg)
     assert seen == [("cleancensus_2022", "v8_midctrl_dn", cfg.out_100.name, cfg.work_dir / "ab90")]
 
 
-# --- the rule of CleanCensus 2022
+@pytest.mark.parametrize("failing", [None, "run_sanity", "check_reports"])
+def test_build_publishes_only_after_both_checks(tmp_path, monkeypatch, failing):
+    def write_release(cfg, base, target, cache):
+        target.write_text("grid")
+
+    def sanity(staged, national_controls):
+        for path in (staged.outputs_dir / names.consistency(staged.version_tag), staged.outputs_dir / names.conflicts(staged.version_tag)):
+            path.write_text("report")
+        return failing == "run_sanity"
+
+    def reports(base, staged):
+        if failing == "check_reports":
+            raise ValueError("checks failed")
+
+    cfg = replace(candidate(), outputs_dir=tmp_path)
+    base = replace(cfg, version_tag=cfg.ab90_reference, ab90_reference=None)
+    for path in (base.out_1, *release.kept_files(base)):
+        path.write_text("base")
+    before = {path.name for path in tmp_path.iterdir()}
+    for name, stub in (("_reference", lambda cfg: base), ("_national_controls", lambda base: None), ("_write", write_release),
+                       ("run_sanity", sanity), ("check_reports", reports)):
+        monkeypatch.setattr(release, name, stub)
+    if failing is None:
+        release.build(cfg)
+        new = {cfg.out_100.name, cfg.out_1.name, names.consistency(cfg.version_tag), names.conflicts(cfg.version_tag),
+               *(path.name for path in release.kept_files(cfg))}
+        assert {path.name for path in tmp_path.iterdir()} == before | new
+        with pytest.raises(FileExistsError, match="--force"):
+            release.build(cfg)
+    else:
+        with pytest.raises(ValueError, match="checks failed"):
+            release.build(cfg)
+        assert {path.name for path in tmp_path.iterdir()} == before     # nothing published, no staged file left
+
+
+# --- accepted gap, length of the step, published numbers
 
 def test_the_strength_goes_part_of_the_way_and_shares_the_stored_solution(tmp_path):
     frame, x, population, _ = three_cells()
@@ -401,12 +360,12 @@ def test_a_mix_may_add_rounding_residues_but_no_conflict(monkeypatch):
 def test_every_published_size_is_an_anchor_and_a_blank_class_of_a_published_row_is_zero(tmp_path):
     from tests.test_ab90_inputs import write_archive
     write_archive(tmp_path, "A;9;4;–;3;–;–;–", "B;–;–;–;–;–;–;–", "C;3;3;–;–;–;–;–")
-    frame = pd.DataFrame({h._CELL: ["C", "A", "B", "no row"], RAW_POP: [3., 4., 5., 3.], HH_RAW: [3., 9., np.nan, np.nan]})
+    frame = pd.DataFrame({h._CELL: ["C", "A", "B", "no row"], HH_RAW: [3., 9., np.nan, np.nan]})
     expected = np.array([[3, 0, 0, 0, 0, 0], [4, 0, 3, 0, 0, 0], [np.nan] * 6, [np.nan] * 6])
-    np.testing.assert_array_equal(_noise_anchors(frame, tmp_path), expected)
+    np.testing.assert_array_equal(_anchors(frame, tmp_path), expected)
     frame[HH_RAW] = [3., 8., np.nan, np.nan]
     with pytest.raises(ValueError, match="Household totals differ"):
-        _noise_anchors(frame, tmp_path)
+        _anchors(frame, tmp_path)
 
 
 def finished_file(path):
@@ -454,9 +413,13 @@ def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path,
     class Base:
         out_100, version_tag = tmp_path / "v8.parquet", "v8_midctrl_dn"
 
+    handed, solve = [], release.solve_grid
+    monkeypatch.setattr(release, "solve_grid", lambda *args, **kwargs: handed.append(kwargs) or solve(*args, **kwargs))
     monkeypatch.setattr(release.parallel, "default_workers", lambda: 1)
-    release._write_2022(cfg, Base, tmp_path / "new.parquet", None)
+    release._write(cfg, Base, tmp_path / "new.parquet", None)
     new = pd.read_parquet(tmp_path / "new.parquet")
+    assert handed[0]["rule"] == RULE_2022
+    np.testing.assert_array_equal(handed[0]["ages"], new[h._AGES])     # the household step sees the new ages
     assert list(new) == list(frame) and new[h._CELL].equals(frame[h._CELL])
     assert new["other"].tolist() == [4., 70., 2., 5., 80., 3.]
     # Ages: more persons from 25 to 39 in every cell is impossible, the squares keep their persons per age.
@@ -473,7 +436,8 @@ def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path,
     short = lambda v: np.maximum(0, v[:, :6] @ np.arange(1, 7) - private_residents(frame[h._POP].to_numpy(), frame[OUTSIDE].to_numpy()))
     a, d = (frame.index[frame[h._CELL] == c][0] for c in "AD")
     np.testing.assert_allclose(short(x)[[a, d]], 8)
-    assert (short(y)[[a, d]] < 8 - .75 * .5 * (8 - 1.41)).all() and (short(y) <= short(x) + 1e-6).all()
+    np.testing.assert_allclose(short(y)[[a, d]], 8 - .75 * .9 * (8 - 1.41), atol=1e-6)
+    assert (short(y) <= short(x) + 1e-6).all()
     for sex in ("", "M_", "F_"):
         single = new[[f"{sex}{a}" for a in h._AGES]].to_numpy()
         for label, low, high in AGE_BINS:
@@ -481,5 +445,6 @@ def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path,
     changed = {*h._CATEGORIES, "other"} | {c for c in frame if c.startswith(("AGE_", "M_", "F_"))}
     pd.testing.assert_frame_equal(new.drop(columns=changed), frame.drop(columns=changed))
     fit = read_fit(tmp_path / "new.parquet")
-    assert (fit["ab90_reference"], fit["household_rule"], fit["household_strength"]) == ("v8_midctrl_dn", "noise_anchors", RULE_2022.strength)
+    assert (fit["ab90_reference"], fit["household_rule"]) == ("v8_midctrl_dn", "noise_anchors")
+    assert (fit["household_strength"], fit["household_gap_tolerance"]) == (RULE_2022.strength, RULE_2022.gap_tolerance)
     assert (fit["cell_ages"], fit["residual_reference"]) == ("fine_age_groups", "v8_midctrl_dn")

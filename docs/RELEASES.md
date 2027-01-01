@@ -266,11 +266,8 @@ Not every figure is better than in v10. 933,368 of the comparable cells are shor
 ([reason](#household-estimates)). Beyond five people, the numbers are 31,258 and 33,151. The 1 km file is the one of the base grids. In
 the 100 m file, only the ages and the 21 household categories differ from v10.
 
-The superseded versions can still be computed with the profiles in [`superseded/`](../superseded). For v10, run
-[`config_v82.toml`](../superseded/config_v82.toml) and then [`config_v10.toml`](../superseded/config_v10.toml). Its 100 m file has
-10,940,329,803 bytes and the SHA-256 digest `5ede0f3a80d434f4b4913b6941bc31fd73e66c57350e9aa64a4653574ead6536`. The release of 28 December
-2026 (v9) counted residents of homes as room for households and emptied published size classes. It needs
-[`config_v81.toml`](../superseded/config_v81.toml) and then [`config_v9.toml`](../superseded/config_v9.toml).
+How to compute the superseded versions again is described under [earlier attempts](EARLIER_ATTEMPTS.md#versions-of-the-national-grids).
+The release of 28 December 2026 (v9) counted residents of homes as room for households and emptied published size classes.
 
 ## Annual estimates
 

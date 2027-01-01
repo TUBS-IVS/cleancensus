@@ -9,7 +9,7 @@ from cleancensus.config import CLEANCENSUS_2022, load_config
 from cleancensus.pipeline import plan
 
 REPO = Path(__file__).resolve().parent.parent
-SHIPPED = sorted([*REPO.glob("config*.toml"), *REPO.glob("superseded/config*.toml")])
+SHIPPED = sorted(REPO.glob("config*.toml"))
 
 
 def _write(tmp_path, body):

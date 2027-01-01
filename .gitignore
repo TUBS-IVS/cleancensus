@@ -38,3 +38,4 @@ stage_b_national.log
 _cell*.py
 .idea/
 __pycache__/
+SESSION_LOG.md
