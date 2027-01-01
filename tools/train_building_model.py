@@ -6,7 +6,8 @@
 DATA is a folder with the files of tools/read_osm_buildings.py (any number of ``*-buildings.parquet`` and ``*-cells.parquet``, one map date)
 and ``census.parquet``: key (cell, see buildings.cell_key), residents (CleanCensus 2022) and part (0 to 4). A part is made of whole blocks of
 10 km, drawn at random within settlement type and federal state. The table needs every populated cell and every cell with a building, also
-without residents. A populated cell without a building cannot teach the net anything, but it counts as an error of the test.
+without residents. A populated cell without a building cannot teach the net anything, but it counts as an error of the test. Leave such cells out
+where the map data is missing and not the building. Only whole blocks of 10 km without any building are recognized as missing.
 
 The census gives one number per cell. The net gives one number per building. Their sum over the cell is compared with the census by the
 likelihood of counts, and the error goes back to every building. All of Germany takes about 10 minutes per net on 16 cores and 10 GB.

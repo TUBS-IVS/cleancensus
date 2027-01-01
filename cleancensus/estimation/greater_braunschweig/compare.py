@@ -42,7 +42,14 @@ def compare(out, registers, control=None):
     exactly(found.index, registers.index, "district_weights.parquet")
     table = registers.join(found.set_axis(["grid", "census"], axis=1))
     towns = cells.groupby(h.ARS)[h.POP].sum()
-    scaled = lambda v: v * v.index.get_level_values("ars").map(towns) / v.groupby(level="ars").transform("sum")
+
+    def scaled(residents):
+        """Residents by district, every town set to its official total."""
+        now = residents.groupby(level="ars").transform("sum")
+        if not (np.isfinite(now) & now.gt(0)).all():
+            raise ValueError("A town without residents in the grid or the registers")
+        return residents * residents.index.get_level_values("ars").map(towns) / now
+
     table["level"] = scaled(table.grid) - scaled(table.p25)
     known = table.p22.notna()
     part = table[known]

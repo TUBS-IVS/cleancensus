@@ -253,6 +253,15 @@ def test_incomplete_registers_are_refused(tmp_path, damage):
         compare.compare(tmp_path, registers)
 
 
+@pytest.mark.parametrize("column", ["p25", "p22"])
+def test_a_town_of_zeros_is_refused_and_a_district_of_zeros_is_not(tmp_path, column):
+    """A town without residents cannot be set to its official total. Its districts dropped out of the score unnoticed."""
+    registers = finished_run(tmp_path)
+    compare.compare(tmp_path, registers.assign(**{column: registers[column].mask(registers.index == 1, 0.0)}))
+    with pytest.raises(ValueError, match="without residents"):
+        compare.compare(tmp_path, registers.assign(**{column: registers[column].mask(registers.index < 2, 0.0)}))
+
+
 def test_a_grid_without_a_cell_of_a_district_is_refused(tmp_path):
     registers, path = finished_run(tmp_path), tmp_path / "clean/cells_100m.parquet"
     pd.read_parquet(path)[1:].to_parquet(path)

@@ -309,8 +309,9 @@ buildings.
 
 Per cell of 100 m, the error falls from 46.8 to 37.4 percent. Residents placed in cells where the census found nobody fall from
 8.7 to 3.7 percent. In cells with a building alone, the error per square kilometre falls from 18.9 to 12.9 percent in Germany and from 15.3 to
-11.7 in Greater Braunschweig. With the strip in Saxony-Anhalt counted as well, it would be 19.2 and 13.3 percent, and 17.4 and 14.0 in Greater
-Braunschweig, whose border blocks reach into the strip.
+11.7 in Greater Braunschweig. With the whole strip in Saxony-Anhalt counted as an error as well, it would be 19.2 and 13.4 percent in Germany.
+In Greater Braunschweig it would be 17.4 and 14.0, because some blocks of 10 km lie on both sides of the border: scaled to their census sum,
+they push the residents of the strip onto the cells with a building in Lower Saxony.
 
 **What stays weak.** In cells with mostly new houses the network expects 13.6 percent fewer residents than the census counted. New homes
 are fuller than old ones of the same size, which a map cannot show. The level of new housing therefore comes from official statistics. New
@@ -330,7 +331,10 @@ uv run python -m cleancensus.estimation.buildings old-buildings.parquet old-cell
 `compare_maps` and `housing_change` in the same module then apply the rules above. Training again needs
 [`train_building_model.py`](../tools/train_building_model.py). The networks shipped here were trained by the version of this code in the
 study folder. The tool is its tidied form with the same steps. Its gradients and a small training are tested in CI, a full run of the tool
-has not been compared. Its test prints both errors, in cells with a building and in every populated cell.
+has not been compared. Its test prints both errors, in cells with a building and in every populated cell. It recognizes missing map data only
+where a whole block of 10 km has no building. To get the numbers of the table, leave the strip out of `census.parquet`: the 9,420 populated cells of
+Saxony-Anhalt without a building between 4,319,000 and 4,395,400 m east and 3,170,000 and 3,304,000 m north (EPSG:3035). 5,062 of them lie in blocks
+that do hold buildings.
 
 ## Optional regional calibration
 
