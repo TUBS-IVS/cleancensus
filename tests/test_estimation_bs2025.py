@@ -20,7 +20,10 @@ def test_rejects_another_blocker_or_unassigned_residents():
     meta = dict(year=2025, reference_date="2025-12-31", method="district_calibration",
                 baseline_version="cleancensus_2022", household_anchor="anchored-change",
                 coverage_status="regional", territory_status="modelled", release_status="draft",
-                release_blockers=["modelled_geography"],
+                release_blockers=["modelled_geography"], conflict_status="clear",
+                district_goal="census_share_times_register_share_ratio_2024_to_2022_plus_existing_new_housing_allocation",
+                height_correction=False, anchored_2022=False,
+                level_goal_E=["031530019019", "031580037037"], districts=189, district_municipalities=7,
                 conflicts=dict(unassigned_ars=[], unresolved_cells=0, unresolved_persons=0))
     bs2025.check_scope(meta)
     for change in [
@@ -28,6 +31,8 @@ def test_rejects_another_blocker_or_unassigned_residents():
         {"year": 2026}, {"release_status": "checked"}, {"release_blockers": []},
         {"release_blockers": ["modelled_geography", "imputed_profile"]},
         {"conflict_status": "open"}, {"coverage_status": "partial"},
+        {"conflict_status": None}, {"district_goal": "E"}, {"height_correction": True},
+        {"anchored_2022": True}, {"level_goal_E": []}, {"districts": 170},
         {"conflicts": {**meta["conflicts"], "unresolved_persons": 1}},
     ]:
         with pytest.raises(ValueError):
@@ -86,13 +91,17 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
         (clean / name).touch()
     (tmp_path / "enumeration.csv").write_text("control_id,error\nA,0\n")
     (tmp_path / "scores.csv").write_text("mae\n32.97\n")
+    (tmp_path / "goals.csv").write_text("goal_type\nchange\n")
+    (tmp_path / "k7.csv").write_text("stage\nclean\n")
     meta = dict(year=2025, reference_date="2025-12-31", method="district_calibration",
                 coverage_status="regional", territory_status="modelled", release_status="draft",
                 release_blockers=["modelled_geography"], household_controls=1, family_warnings=0,
                 baseline_version="cleancensus_2022", household_anchor="anchored-change",
                 conflicts=dict(unassigned_ars=[], unresolved_cells=0, unresolved_persons=0),
-                inputs_sha256={"decisions.csv": bs2025.DECISIONS},
-                reference_candidate={"sha256": bs2025.REFERENCE}, district_goal="E")
+                inputs_sha256={"case/decisions.csv": bs2025.DECISIONS},
+                height_correction=False, anchored_2022=False, conflict_status="clear",
+                level_goal_E=["031530019019", "031580037037"], districts=189, district_municipalities=7,
+                reference_candidate={"sha256": bs2025.REFERENCE}, district_goal=bs2025.DISTRICT_GOAL)
     audit = dict(controls=1, controls_with_age_gap=0, fine_targets=6290, exported_targets=3842,
                  **dict.fromkeys(bs2025.ERRORS, 0))
 
@@ -107,7 +116,7 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
     receipt = bs2025.receipt(tmp_path)
     assert receipt["baseline_version"] == "cleancensus_2022"
     assert receipt["household_anchor"] == "anchored-change"
-    assert receipt["conflict_status"] == "not_recorded"
+    assert receipt["conflict_status"] == "clear" and receipt["district_goal"] == bs2025.DISTRICT_GOAL
     assert receipt["imputed_profile"] == {"cell_id": "cell_0", "persons": 1.0}
     assert receipt["national_release"] is False
     (clean / "balance.csv").write_text("stale")
@@ -144,6 +153,8 @@ def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
         rejected("Regional audit", **stale)
     for key, value, error in [
         ("inputs_sha256", {"decisions.csv": "other"}, "Unreviewed geography"),
+        ("inputs_sha256", {"a/decisions.csv": bs2025.DECISIONS,
+                           "b/decisions.csv": bs2025.DECISIONS}, "Unreviewed geography"),
         ("reference_candidate", {"sha256": "other"}, "census reference"),
         ("district_goal", "D", "district goal"),
         ("release_status", "checked", "status"),

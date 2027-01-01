@@ -13,7 +13,8 @@ from . import households as h
 
 # The 49 housing decisions and the earlier geometric corrections are separate.
 REFERENCE = "90c3ce69763f7e92be5a7dc3faa37a7f6db13646ab96a5ccb16f2bbc1d37e5a6"
-TOTALS = (45359, 113, 1133421, 617926)
+TOTALS = (45358, 113, 1133421, 617926)
+DISTRICT_GOAL = "census_share_times_register_share_ratio_2024_to_2022_plus_existing_new_housing_allocation"
 IMPUTED_CELL = "CRS3035RES100mN3280500E4346800"
 GEOMETRIC = {
     "CRS3035RES100mN3215200E4340500": "031585402016",
@@ -29,10 +30,12 @@ DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
 REVIEWED = {
-    "clean/manifest.json": "3d55c823739ab61b94fb4b1801b02562af16515da83bd302bb18dafbe01576a1",
-    "audit/summary.json": "1306df3eff0c97dc2ff70600e7124b15771d4d576d969e110df6b593d63feff3",
-    "enumeration.csv": "aa9d34c5e15c21e7b7bf4a4805fc3f33a7d006cd960349a8de73d78415862ded",
-    "scores.csv": "96690c45884fe0c8332269454f17f9c3749c31fcba21c53f76f330c0896b9179",
+    "clean/manifest.json": "4cd20546ac51bb55007e3b408b7708e9d90d9df13b760d4452e26fc749ab1c24",
+    "audit/summary.json": "793f950dc7d641094a8e45d688c572cd83865d2eb0b752f4973d1bbac04a9dfc",
+    "enumeration.csv": "80c99721e75a65042fab68208ff1f2317a4cbf967175f372fa802cb4ad396a11",
+    "scores.csv": "1bd2fd138c50ab7e9ee922184dcc1988eb12fca912aa214202e8a6ff769b7fb8",
+    "goals.csv": "5f203c385a3f7ed33a95a227d0322a26518a84f526e6e0250f9d7dfbe6e0ccd6",
+    "k7.csv": "3c97e267440afa563d52287339461c1d7918aec13922cdafa3bc9f7acae2511c",
 }
 ERRORS = ("max_parent_error", "100m_derived_error", "1km_derived_error",
           "population_max_error", "dwellings_max_error", "max_fine_error",
@@ -50,10 +53,13 @@ def check_scope(meta):
             or meta["method"] != "district_calibration"
             or meta["coverage_status"] != "regional" or meta["territory_status"] != "modelled"
             or meta["release_status"] != "draft" or meta["release_blockers"] != ["modelled_geography"]
-            or ("conflict_status" in meta and meta["conflict_status"] != "clear")
+            or meta.get("conflict_status") != "clear" or meta.get("district_goal") != DISTRICT_GOAL
+            or meta.get("height_correction") is not False or meta.get("anchored_2022") is not False
+            or meta.get("districts") != 189 or meta.get("district_municipalities") != 7
+            or meta.get("level_goal_E") != ["031530019019", "031580037037"]
             or conflicts["unassigned_ars"] != [] or conflicts["unresolved_cells"] != 0
             or conflicts["unresolved_persons"] != 0):
-        raise ValueError("Unexpected status or conflicts in BS 2025 export")
+        raise ValueError("Unexpected status, district goal or conflicts in BS 2025 export")
 
 
 def check_residuals(controls, errors):
@@ -87,7 +93,8 @@ def receipt(folder):
         if h.sha256(clean / name) != meta["outputs_sha256"][name]:
             raise ValueError(f"Stale output: {name}")
     decisions = folder / "decisions.csv"
-    if h.sha256(decisions) != DECISIONS or meta["inputs_sha256"]["decisions.csv"] != DECISIONS:
+    recorded = [digest for path, digest in meta["inputs_sha256"].items() if Path(path).name == decisions.name]
+    if h.sha256(decisions) != DECISIONS or recorded != [DECISIONS]:
         raise ValueError("Unreviewed geography")
     rows = pd.read_csv(decisions, dtype=str).set_index("cell_id", verify_integrity=True)
     grid = pd.read_parquet(clean / "cells_100m.parquet",
@@ -96,9 +103,8 @@ def receipt(folder):
     if OUTSIDE in grid.index or grid[h.ARS].reindex(GEOMETRIC).to_dict() != GEOMETRIC:
         raise ValueError("Unexpected geometric municipal assignment")
     borrowed = grid.index[grid.profile_method.eq("borrowed")]
-    if (borrowed.tolist() != [IMPUTED_CELL] or meta["reference_candidate"]["sha256"] != REFERENCE
-            or meta["district_goal"] != "E"):
-        raise ValueError("Unexpected household profile, census reference or district goal")
+    if borrowed.tolist() != [IMPUTED_CELL] or meta["reference_candidate"]["sha256"] != REFERENCE:
+        raise ValueError("Unexpected household profile or census reference")
     audit = json.loads((folder / "audit/summary.json").read_bytes())
     source = REVIEWED["clean/manifest.json"]
     controls = pd.read_parquet(clean / "household_controls.parquet").index
@@ -113,7 +119,7 @@ def receipt(folder):
         raise ValueError("Regional audit does not match the reviewed export")
     return dict(scope="eqasim-bs/2025", source_manifest_sha256=source,
                 decisions_sha256=DECISIONS, geography="modelled", national_release=False,
-                conflict_status=meta.get("conflict_status", "not_recorded"),
+                conflict_status=meta["conflict_status"], district_goal=meta["district_goal"],
                 reference_2022_sha256=REFERENCE, baseline_version=meta["baseline_version"],
                 household_anchor=meta["household_anchor"],
                 limitations=["modelled_geography", "imputed_profile", "external_preparation"],
