@@ -39,12 +39,11 @@ def test_gradients_match_numerical_differences():
         assert gradient.sum(0)[at] == pytest.approx((high - low) / (2 * e), rel=.01, abs=1e-3), name
 
 
-def test_a_model_trained_from_files_can_be_read_and_used(tmp_path, monkeypatch):
+def town(folder, monkeypatch, epochs):
+    """Files of an invented town of 500 cells with two buildings each. Small nets, so that the training takes seconds."""
     rng = np.random.default_rng(1)
-    monkeypatch.setattr(t, "HIDDEN", (12, 8))
-    monkeypatch.setattr(t, "EPOCHS", 40)
-    monkeypatch.setattr(t, "BATCH", 50)
-    monkeypatch.setattr(t, "SEEDS", 2)
+    for name, value in (("HIDDEN", (12, 8)), ("EPOCHS", epochs), ("BATCH", 50), ("SEEDS", 2)):
+        monkeypatch.setattr(t, name, value)
     x, y = (v.ravel() * 100 + 50 for v in np.meshgrid(np.arange(25), np.arange(20)))
     n = 2 * len(x)
     area = rng.choice([30., 100., 400.], n)
@@ -54,9 +53,32 @@ def test_a_model_trained_from_files_can_be_read_and_used(tmp_path, monkeypatch):
     key = b.cell_key(houses.x, houses.y)
     cells = pd.DataFrame({"key": np.unique(key), "address_points": 2, **dict.fromkeys(b.LAND_USE, 0.)})
     census = pd.Series(lives).groupby(key).sum().rename_axis("key").reset_index(name="residents").assign(part=0)
-    houses.to_parquet(tmp_path / "a-buildings.parquet")
-    cells.to_parquet(tmp_path / "a-cells.parquet")
-    census.to_parquet(tmp_path / "census.parquet")
+    houses.to_parquet(folder / "a-buildings.parquet")
+    cells.to_parquet(folder / "a-cells.parquet")
+    census.to_parquet(folder / "census.parquet")
+    return houses, cells, census, lives, key
+
+
+def test_populated_cells_without_a_building_count_as_errors(tmp_path, monkeypatch, capsys):
+    *_, census, _, key = town(tmp_path, monkeypatch, epochs=2)
+    absent = pd.DataFrame({"key": [b.cell_key(4050, 50), b.cell_key(4150, 50), b.cell_key(25050, 50)], "residents": [60., 0., 500.], "part": 0})
+    pd.concat([census, absent]).assign(part=lambda d: d.key % 5).to_parquet(tmp_path / "census.parquet")
+    *_, lost, keys, _ = t.read(tmp_path)
+    assert lost.residents.to_dict() == {absent.key[0]: 60.}               # the last one lies in a block of 10 km without any building
+    assert "500 residents in blocks without any building are left out" in capsys.readouterr().out
+    estimate, residents = np.full(len(keys), 2.), np.full(len(keys), 2.)
+    assert t.errors(keys, residents, estimate)["per km2"] == 0
+    everybody = t.errors(np.append(keys, lost.index), np.append(residents, lost.residents), np.append(estimate, 0.))
+    assert everybody["per cell"] == pytest.approx(100 * 2 * 60 / (residents.sum() + 60), abs=.01)   # missing there, too many elsewhere
+    monkeypatch.setattr("sys.argv", ["train", "test", str(tmp_path), "--threads", "2"])
+    t.main()
+    said = [line for line in capsys.readouterr().out.splitlines() if line.startswith("part")]
+    assert len(said) == 10 and sum("every populated cell" in line for line in said) == 5
+
+
+def test_a_model_trained_from_files_can_be_read_and_used(tmp_path, monkeypatch):
+    houses, cells, _, lives, key = town(tmp_path, monkeypatch, epochs=40)
+    area = houses.footprint_m2.to_numpy()
     monkeypatch.setattr("sys.argv", ["train", "final", str(tmp_path), str(tmp_path / "model.npz"), "--threads", "2"])
     t.main()
     model = b.Model(tmp_path / "model.npz")

@@ -5,7 +5,8 @@
 
 DATA is a folder with the files of tools/read_osm_buildings.py (any number of ``*-buildings.parquet`` and ``*-cells.parquet``, one map date)
 and ``census.parquet``: key (cell, see buildings.cell_key), residents (CleanCensus 2022) and part (0 to 4). A part is made of whole blocks of
-10 km, drawn at random within settlement type and federal state. Cells with a building but without residents belong in the table.
+10 km, drawn at random within settlement type and federal state. The table needs every populated cell and every cell with a building, also
+without residents. A populated cell without a building cannot teach the net anything, but it counts as an error of the test.
 
 The census gives one number per cell. The net gives one number per building. Their sum over the cell is compared with the census by the
 likelihood of counts, and the error goes back to every building. All of Germany takes about 10 minutes per net on 16 cores and 10 GB.
@@ -133,8 +134,17 @@ def train(house, cell, first, residents, rows, seed, threads, log=print):
     return w
 
 
+def block_of(keys):
+    """Block of 10 km of a cell."""
+    north, east = np.divmod(np.asarray(keys), b.STRIDE)
+    return north // 100 * 10_000 + east // 100
+
+
 def read(folder):
-    """All buildings by cell, the cells and the census."""
+    """All buildings by cell, the cells, the census of these cells, and the populated cells in which the map shows no building.
+
+    The last are left out where a whole block of 10 km has no building. There the map is missing, not the building.
+    """
     houses = pd.concat([pd.read_parquet(p, columns=["oid", *b.COLUMNS]) for p in sorted(folder.glob("*-buildings.parquet"))], ignore_index=True)
     houses = houses.drop_duplicates("oid", ignore_index=True)
     houses["key"] = b.cell_key(houses.x, houses.y)
@@ -144,7 +154,11 @@ def read(folder):
     keys, start = np.unique(houses.key.to_numpy(), return_index=True)
     if not pd.Index(keys).isin(census.index).all():
         raise ValueError("Every cell with a building needs a row in census.parquet, also without residents")
-    return houses, cells.reindex(keys), census.loc[keys], keys, np.append(start, len(houses))
+    lost = census[census.residents.gt(0) & ~census.index.isin(keys)]
+    mapped = np.isin(block_of(lost.index), block_of(keys))
+    print(f"{len(lost):,} populated cells have no building on the map, with {lost.residents.sum():,.0f} residents. "
+          f"{lost.residents[~mapped].sum():,.0f} residents in blocks without any building are left out")
+    return houses, cells.reindex(keys), census.loc[keys], lost[mapped], keys, np.append(start, len(houses))
 
 
 def prepare(houses, cells, census, keys, start):
@@ -154,8 +168,7 @@ def prepare(houses, cells, census, keys, start):
     home, floors = houses.use.to_numpy() != 0, b.possible_homes(houses)[1]
     area = houses.footprint_m2.to_numpy(dtype=float)
     floor = np.bincount(at, np.where(home & (area >= 40), area * floors, 0), minlength=len(keys))
-    north, east = np.divmod(keys, b.STRIDE)
-    blocks, block = np.unique(north // 100 * 10_000 + east // 100, return_inverse=True)
+    blocks, block = np.unique(block_of(keys), return_inverse=True)
     residents = census.residents.to_numpy(dtype=float)
     average = residents.sum() / floor.sum()
     density = (np.bincount(block, residents) + average * LEAN) / (np.bincount(block, floor) + LEAN)
@@ -174,7 +187,7 @@ def prepare(houses, cells, census, keys, start):
 def errors(keys, residents, estimate):
     """Percent of the residents. The estimate is scaled to the census sum of every 10 km block, as the yearly estimate only uses shares."""
     north, east = np.divmod(keys, b.STRIDE)
-    block = np.unique(north // 100 * 10_000 + east // 100, return_inverse=True)[1]
+    block = np.unique(block_of(keys), return_inverse=True)[1]
     have, want = np.bincount(block, estimate), np.bincount(block, residents)
     q = estimate * np.divide(want, have, out=np.zeros(len(want)), where=have > 0)[block]
     square = np.unique(north // 10 * 100_000 + east // 10, return_inverse=True)[1]
@@ -190,7 +203,7 @@ def main():
     parser.add_argument("model", type=Path, nargs="?")
     parser.add_argument("--threads", type=int, default=nb.get_num_threads())
     args = parser.parse_args()
-    houses, cells, census, keys, start = read(args.data)
+    houses, cells, census, lost, keys, start = read(args.data)
     inputs, scales, first, fits, places = prepare(houses, cells, census, keys, start)
     residents, part = census.residents.to_numpy(dtype=np.float32), census.part.to_numpy()
     print(f"{first[-1]:,} buildings in {len(keys):,} cells, {int((~fits).sum()):,} cells with a younger map left out of the training")
@@ -200,8 +213,10 @@ def main():
             save(args.data / f"part-{k}.npz", [w], scales, places, {})
             model, rows = b.Model(args.data / f"part-{k}.npz"), np.flatnonzero(part == k)
             each = model.residents(houses, cells[b.LAND_USE], cells.address_points)  # all of them, for the surroundings of each cell
-            total = np.add.reduceat(each, start[:-1])
-            print("part", k, errors(keys[rows], residents[rows].astype(float), total[rows]), flush=True)
+            total, here = np.add.reduceat(each, start[:-1]), lost[lost.part == k]
+            print("part", k, "cells with a building", errors(keys[rows], residents[rows].astype(float), total[rows]))
+            print("part", k, "every populated cell", errors(np.append(keys[rows], here.index), np.append(residents[rows], here.residents).astype(float),
+                                                            np.append(total[rows], np.zeros(len(here)))), flush=True)
         return
     nets = [train(inputs["building"], inputs["cell"], first, residents, np.flatnonzero(fits), seed + 1, args.threads) for seed in range(SEEDS)]
     about = dict(trained_on="census 2022 and OpenStreetMap of 1 January 2023, all of Germany", buildings=int(first[-1]), cells=len(keys),
