@@ -218,7 +218,7 @@ All maps show CleanCensus 2022.
 
 ### Germany in cells of 100 m
 
-![Two maps of Germany at 100 m: population density and share of households that own their home](assets/hero_grids.png)
+![Two maps of Germany: residents per cell of 100 m, and the share of households that own their home per square of 1 km](assets/hero_grids.png)
 
 <p align="center"><b>Figure 6.</b> Population density and home ownership in Germany.</p>
 

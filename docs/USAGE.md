@@ -15,8 +15,8 @@ and the layout of the repository.
 ```bash
 git clone https://github.com/TUBS-IVS/cleancensus.git
 cd cleancensus
-uv sync                                                          # Python 3.13 and all packages
-bash tools/download_raw_data.sh                                  # census archives, municipal boundaries, RegioStaR
+uv sync                            # Python 3.13 and all packages
+bash tools/download_raw_data.sh    # census archives, municipal boundaries, RegioStaR
 ```
 
 Export [GENESIS table 1000A-2027 at the municipal level](#getting-the-data) and put the CSV in `data/raw/genesis/`.

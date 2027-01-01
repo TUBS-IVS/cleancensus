@@ -154,9 +154,9 @@ conditions had been written down before the run, and all of them hold. The resid
 
 ### What it looks like
 
-![Two maps of Germany at 100 m: population density and share of households that own their home](docs/assets/hero_grids.png)
+![Two maps of Germany: residents per cell of 100 m, and the share of households that own their home per square of 1 km](docs/assets/hero_grids.png)
 
-<p align="center"><sub>Population density and home ownership in cells of 100 m. <a href="docs/RESULTS.md#maps-of-the-output">More maps</a></sub></p>
+<p align="center"><sub>Residents per cell of 100 m, and share of households that own their home per square of 1 km. <a href="docs/RESULTS.md#maps-of-the-output">More maps</a></sub></p>
 
 ### What it cannot do
 
@@ -204,9 +204,10 @@ same age take their place. How often this happens was learned from the registers
   </picture>
 </p>
 
-**It holds against the registers.** For 170 districts, registers show how many people lived there at the end of 2025. These numbers are no input. They
-served as a check, and twice they spoke against a variant: new housing in full, and moves that also change the number of residents of a cell. If
-every district had kept its share of the census, the change since 2022 would be wrong by 60.6 residents on average. The estimate is wrong by 34.5.
+**It holds against the registers.** Registers show how many people lived in 170 districts at the end of 2025. The estimate knows them up to 2024 only, so
+this is a test of one year ahead. If every district had kept its share of the census, the change since 2022 would be wrong by 60.6 residents on
+average. The estimate is wrong by 34.5. The check also spoke against two variants, which were dropped: new housing in full, and moves that also
+change the number of residents of a cell.
 
 <p align="center">
   <picture>
@@ -230,27 +231,31 @@ One table has to be [exported by hand](docs/USAGE.md#getting-the-data) and put i
 
 ```bash
 git clone https://github.com/TUBS-IVS/cleancensus.git && cd cleancensus
-uv sync                                                      # Python 3.13 and all packages
-bash tools/download_raw_data.sh                              # census archives, municipal boundaries, RegioStaR
-uv run python tools/verify_raw_data.py                       # is everything there?
+uv sync                                    # Python 3.13 and all packages
+bash tools/download_raw_data.sh            # census, boundaries, RegioStaR
+uv run python tools/verify_raw_data.py     # is everything there?
 
-uv run cleancensus --config config_base_grids.toml           # steps 1 to 4, about two hours on a 64-core server
-uv run cleancensus --config config_cleancensus_2022.toml     # step 5, about 47 minutes
+uv run cleancensus --config config_base_grids.toml         # steps 1 to 4
+uv run cleancensus --config config_cleancensus_2022.toml   # step 5
 ```
+
+On a server with 64 cores, the first run takes about two hours and the second one 47 minutes ([details](docs/USAGE.md#run-time-and-memory)).
 
 **Read it.** The cells are one Parquet file with 579 columns, from single ages to heating fuel ([all columns](docs/DATA.md#produced-columns)).
 
 ```python
 import pandas as pd
 
+file = "data/outputs/cleancensus_2022_100m.parquet"
+municipality = "RegionalSchlüssel_ARS"
 residents = "POP_TOTAL_100m_adj"
 households = "Insgesamt_Haushalte_Groesse_des_privaten_Haushalts_100m-Gitter_adj"
 owners = "EigentuemerHH_Tenure_100m-Gitter"
 
-cells = pd.read_parquet("data/outputs/cleancensus_2022_100m.parquet",
-                        columns=["RegionalSchlüssel_ARS", residents, households, owners])
-city = cells[cells["RegionalSchlüssel_ARS"] == "031010000000"]   # Braunschweig, 5,132 cells
-print(city[[residents, households, owners]].sum().round())       # 252,820 residents, 136,598 households, 40,877 of them owners
+cells = pd.read_parquet(file, columns=[municipality, residents, households, owners])
+city = cells[cells[municipality] == "031010000000"]  # Braunschweig
+print(city[[residents, households, owners]].sum().round())
+# 252,820 residents and 136,598 households, 40,877 of them own their home
 ```
 
 **Carry it on to 2025.** `uv run python -m cleancensus.estimation.greater_braunschweig INPUTS OUT` computes the example in four minutes. The 29
