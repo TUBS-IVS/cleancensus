@@ -49,6 +49,31 @@
   "dwellings_published_squares": 31070,
   "dwellings_published_cells": 22196
  },
+ "journey": {
+  "steps": [
+   "Published tables",
+   "Correct the noise",
+   "Estimate what is hidden",
+   "Fit from coarse to fine",
+   "Fine-tune and check",
+   "An AI model reads the map",
+   "Time passes",
+   "Meet the official totals"
+  ],
+  "numbers": {
+   "Published tables": "502,543",
+   "Correct the noise": "231",
+   "Estimate what is hidden": "7.9 million",
+   "Fit from coarse to fine": "211,444",
+   "Fine-tune and check": "31,258",
+   "CleanCensus 2022": "3,148,482",
+   "An AI model reads the map": "31.7 million",
+   "Time passes": "82 %",
+   "Meet the official totals": "113",
+   "31 December 2025": "1,133,421"
+  },
+  "seconds": 55.0
+ },
  "method": {
   "parts": 5,
   "rules": 22,
