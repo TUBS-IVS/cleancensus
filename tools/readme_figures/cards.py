@@ -159,6 +159,54 @@ def local():
     ) + point(101, 44, 12, kit.PUBLISHED, 'class="back"') + point(101, 101, 12, kit.RESTORED, 'class="back"')
 
 
+def homes():
+    """Residents that no household of the cell needs move into a home."""
+    css = loop("move", "0%,10%{transform:translate(-58px,0)}38%,84%{transform:none}96%,100%{transform:translate(-58px,0)}", "7s ease-in-out")
+    b = box(76, 30, 50, 92, WALL, 6, f'stroke="{kit.TEXT}" stroke-width="3.5"') + path("M14 122H130", QUIET, 4)
+    for x in (18, 44):
+        b += path(f"M{x} 122v-20l11 -10 11 10v20z", kit.PUBLISHED, 3.5) + point(x + 11, 110, 4.5, kit.PUBLISHED)
+    return css, b + "".join(f'<g {_delayed("move", i * .12)}>' + point(91 + i % 2 * 20, 46 + i // 2 * 20, 5.5, kit.RESTORED) + "</g>" for i in range(8))
+
+
+def fitting():
+    """Rows and columns are scaled in turn until the sums agree."""
+    css = ""
+    for name, axis, start in (("rows", "Y", 6), ("cols", "X", 26)):
+        css += loop(name, f"0%,{start}%{{transform:none;opacity:0}}{start + 2}%{{opacity:1}}{start + 16}%{{transform:translate{axis}(60px);opacity:1}}"
+                          f"{start + 20}%,100%{{transform:translate{axis}(60px);opacity:0}}", "7s ease-in-out")
+    css += loop("sum", f"0%,44%{{fill:{QUIET}}}56%,88%{{fill:{kit.GREEN}}}100%{{fill:{QUIET}}}", "7s linear", f"fill:{kit.GREEN};")
+    shades = (.9, .35, .6, .45, .8, .3, .25, .55, .95)
+    b = "".join(box(20 + 30 * (n % 3), 20 + 30 * (n // 3), 25, 25, kit.PUBLISHED, 5, f'fill-opacity="{s}"') for n, s in enumerate(shades))
+    b += "".join(f'<rect class="sum" x="{x}" y="{y}" width="{w}" height="{h}" rx="3"/>' for x, y, w, h in
+                 [(114, 20 + 30 * n, 13, 25) for n in range(3)] + [(20 + 30 * n, 114, 25, 13) for n in range(3)])
+    return css, b + (f'<rect class="rows motion" x="16" y="16" width="92" height="33" rx="7" fill="none" stroke="{kit.PINK}" stroke-width="4"/>'
+                     f'<rect class="cols motion" x="16" y="16" width="33" height="92" rx="7" fill="none" stroke="{kit.PINK}" stroke-width="4"/>')
+
+
+def weight():
+    """The larger a cell, the more its own numbers count beside the pattern of the square."""
+    css = loop("fill", "0%,10%{transform:scaleY(.12)}40%,86%{transform:none}97%,100%{transform:scaleY(.12)}", "7s ease-in-out", GROW)
+    b = path("M16 124H128", QUIET, 4)
+    for n, (x, side, share) in enumerate(((20, 24, .4), (50, 32, .7), (88, 40, 1))):
+        high = side * 2.3
+        b += box(x, 120 - high, side, high, kit.LINE, 5)
+        b += f'<g {_delayed("fill", n * .3)}>{box(x, 120 - high * share, side, high * share, kit.PUBLISHED, 5)}</g>'
+    return css, b
+
+
+def second():
+    """Ages between the groups of two tables. The finer groups move them."""
+    css = loop("fine", "0%,14%{opacity:.15}30%,86%{opacity:1}97%,100%{opacity:.15}", "7s ease-in-out")
+    b = "".join(box(x, 22, w, 13, kit.PUBLISHED, 3, 'fill-opacity=".75"') for x, w in ((20, 32), (56, 32), (92, 32)))
+    b += "".join(f'<rect {_delayed("fine", n * .1)} x="{x}" y="109" width="{w}" height="13" rx="3" fill="{kit.PUBLISHED}"/>'
+                 for n, (x, w) in enumerate(((20, 14), (38, 14), (56, 24), (84, 40))))
+    for n, (tall, before) in enumerate(((56, .55), (46, .7), (20, 1.9), (16, 2.1), (28, 1.1), (38, 1), (50, .85), (42, 1.1), (30, 1), (18, 1.3))):
+        css += loop(f"a{n}", f"0%,{22 + n}%{{transform:scaleY({before})}}{38 + n}%,86%{{transform:none}}98%,100%{{transform:scaleY({before})}}",
+                    "7s ease-in-out", "transform-origin:0 100px;")
+        b += box(20 + 10.6 * n, 100 - tall, 7.6, tall, kit.RESTORED, 2, f'class="a{n}"')
+    return css, b
+
+
 def balance():
     css, b = "", ""
     for i, v in enumerate([30, 76, 45, 68]):
@@ -174,17 +222,21 @@ def balance():
 
 
 CARDS: dict[str, tuple[Callable[[], tuple[str, str]], str, str]] = {
-    "ages": (ages, "Single ages", "Two age tables give the ages 0 to 100"),
-    "sexes": (sexes, "Men and women", "Male share of each age in the municipality"),
-    "origin": (origin, "Country of birth", "Germany and abroad first, then the groups abroad"),
+    "noise": (noise, "Census noise", "Ages and households corrected by regression"),
+    "missing": (small, "Small cells", "Residents help estimate missing counts"),
     "buildings": (buildings, "Buildings by type", "Hidden buildings estimated from their dwellings"),
     "owners": (owners, "Owners and renters", "Households divided with the owner-occupancy rate"),
     "vacancy": (vacancy, "Vacant dwellings", "Vacancy rates compared with the households"),
-    "noise": (noise, "Census noise", "Ages and households corrected by regression"),
-    "missing": (small, "Small cells", "Residents help estimate missing counts"),
+    "homes": (homes, "Residents of homes", "People in homes and dormitories of each cell"),
+    "fit": (fitting, "Iterative fitting", "Rows and columns scaled until all sums agree"),
+    "weight": (weight, "Weight by size", "Own numbers count more in larger cells"),
+    "ages": (ages, "Single ages", "Two age tables give the ages 0 to 100"),
+    "sexes": (sexes, "Men and women", "Male share of each age in the municipality"),
+    "origin": (origin, "Country of birth", "Germany and abroad first, then the groups abroad"),
     "linked": (shared, "Shared groups", "The same singles in three tables"),
+    "second": (second, "Second count", "Ages corrected with a second age table"),
     "local": (local, "Household mix", "Fixed population and household totals"),
-    "totals": (balance, "Category totals", "Balance categories within each cell"),
+    "totals": (balance, "Category balance", "Balance categories within each cell"),
     "checks": (checks, "Checks", "Sums, shares and gaps of the finished tables"),
 }
 # width, height, margin, icon, title size, text size, lines of the sentence; a card is shown at half its size

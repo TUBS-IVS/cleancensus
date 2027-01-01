@@ -10,6 +10,7 @@ from tools.readme_figures import annual, annual_study, charts, fit, germany, hou
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import TABLES
 from tools.readme_figures.hero import hero, numbers
+from tools.readme_figures.method import method
 from tools.readme_figures.pipeline import pipeline
 from tools.readme_figures.population import population
 from tools.readme_figures.regression import mean_age, regression
@@ -43,6 +44,7 @@ def figures() -> dict[str, Figure]:
         "visible": lambda width: charts.visible(topics, width),
         "square": lambda width: charts.square(example, width),
         "diagonal": lambda width: fit.diagonal(region, width),
+        "method": lambda width: method(cell, width),
         "pipeline": pipeline,
         "corrections": lambda width: releases.national(entries, topics, width),
         "trust": charts.trust,

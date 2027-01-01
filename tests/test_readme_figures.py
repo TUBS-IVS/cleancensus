@@ -15,7 +15,7 @@ from cleancensus.ab90_grid import RULE_2022
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
-from tools.readme_figures import charts, extract, fit, svgkit as kit
+from tools.readme_figures import charts, extract, fit, method, stack, svgkit as kit
 from tools.readme_figures.build import RESULTS, figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
@@ -264,12 +264,32 @@ def test_the_national_diagram_covers_the_configured_topics():
     assert len(households._TOPICS) == 4 and households._COUNT == 21
     readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
     assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", readme, re.I)
-    for name in ("pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer", "contradictions",
+    for name in ("method", "pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer", "contradictions",
                  "second-count", "strength", "states", "population"):
         for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
             file = FIGURES / f"{name}{suffix}.svg"
             assert file.name in readme
             assert file.read_text(encoding="utf-8") == figures()[name](width)[0]
+
+
+def test_the_method_figure_names_what_the_code_does():
+    from cleancensus.config import load_config
+    from cleancensus.residual_grid import independent_specs
+
+    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
+    balance = next(rule for part in method.PARTS for rule in part.rules if rule.title == "Category balance")
+    assert f"In {len(independent_specs(load_config(FIGURES.parents[2] / 'config_cleancensus_2022.toml')))} tables" in balance.sentence
+    assert len(method.PARTS) == len(stack.COLORS) == len(stack.ARRIVAL)
+    for name in CARDS:  # every card leads to its section
+        assert readme.count(f"readme/card-{name}.svg") == readme.count(f"readme/card-{name}-phone.svg") == 1
+
+
+def test_the_drawn_cells_keep_what_the_figure_calls_fixed():
+    heights = [[sum(height for _, height in state) for state in stack.states(i, j)] for i, j in stack.CELLS]
+    assert all(cell[stack.FITTED] == cell[stack.FINAL] for cell in heights)  # locks: a step moves parts inside a column
+    assert all(all(cell[stack.FILLED:]) for cell in heights), "a gap is left after the estimate"
+    changed = sum(stack.states(i, j)[stack.FITTED] != stack.states(i, j)[stack.FINAL] for i, j in stack.CELLS)
+    assert changed >= 5 and all(stack.states(i, j)[stack.FITTED] != stack.states(i, j)[stack.FINAL] for i, j in stack.TRADE)
 
 
 @pytest.mark.parametrize("name", ["small-cells", "corrections"])

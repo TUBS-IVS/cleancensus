@@ -31,6 +31,7 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 | `regression` | One cell of 100 m that is not used for learning: census numbers, coefficients and estimates of the regression | `tables/regression.json` |
 | `mean-age` | Residents by the error of the calculated mean age of their cell, in classes of half a year | `tables/mean_age.json` |
 | `corrections` | Published and fitted sums across six 100 m breakdowns | `tables/topics.json` and `tables/corrections.json` |
+| `method` | Invented cells of a square kilometer after each part of the method, and its rules | `stack.py`, `method.py`; counts of numbers, regressions and age groups from `cleancensus/denoise.py` and `cleancensus/fine_ages.py`; circle of numbers as in `regression` |
 | `pipeline` | Dependencies of the first run and the three final steps of the second one | `REGISTRY` and the national branch of `cleancensus/pipeline.py` |
 | `trust` | Weight of the numbers of a cell: standard, and the weight of dwellings, buildings by type, owners and renters | `TrustBlend` in `cleancensus/harmonization.py`, `SPEC_EXPECTED` in `cleancensus/tenure.py` |
 | `noise` | Probability of each published number | `published_given_true` in `cleancensus/denoise.py` |
