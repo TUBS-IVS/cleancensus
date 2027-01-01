@@ -240,6 +240,15 @@ def test_the_comparison_takes_out_a_lasting_gap(tmp_path):
     assert carried_on.to_numpy() == pytest.approx([8.8, -8.8, np.nan, np.nan], nan_ok=True)
 
 
+def test_the_registers_of_2024_come_from_the_goals(tmp_path):
+    """A table of registers that holds them as well changes nothing."""
+    registers = finished_run(tmp_path)
+    compare.compare(tmp_path, registers)
+    expected = (tmp_path / "districts.csv").read_bytes()
+    compare.compare(tmp_path, registers.assign(p24=1.0))
+    assert (tmp_path / "districts.csv").read_bytes() == expected
+
+
 @pytest.mark.parametrize("damage", ["lost", "double", "unknown", "no 2025", "no 2022", "2022 where none belongs"])
 def test_incomplete_registers_are_refused(tmp_path, damage):
     registers = finished_run(tmp_path)

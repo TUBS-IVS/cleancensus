@@ -22,7 +22,7 @@ def _complete(registers, goals):
     exactly(table.index, goals.index, "the registers")
     if not np.isfinite(table.p25).all() or not np.isfinite(table.p22).eq(goals.goal_type.eq("change").reindex(table.index)).all():
         raise ValueError("Missing or unexpected residents in the registers")
-    return table
+    return table[["city", "p22", "p25"]]
 
 
 def compare(out, registers, control=None):

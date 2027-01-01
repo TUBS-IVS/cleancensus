@@ -43,9 +43,12 @@ def test_annual_figures_share_facts():
     assert homes["totals"]["municipalities"] == facts["method"]["municipalities"] == TOTALS[1]
     assert facts["districts"]["districts"] == 170
     errors = facts["districts"]["errors"]
-    for width in (kit.WIDE, kit.PHONE):  # what is drawn, not only what the table holds
-        drawn = re.search(r"<desc[^>]*>(.*?)</desc>", panels["annual-districts"](width)[0], re.S)[1]
-        assert re.findall(r"\d+\.\d", drawn) == [f"{errors[guess]:.1f}" for guess in ("census", "estimate", "register")]
+    for width in (kit.WIDE, kit.PHONE):  # the description and the three bars, not only what the table holds
+        svg = panels["annual-districts"](width)[0]
+        assert re.findall(r"\d+\.\d", re.search(r"<desc[^>]*>(.*?)</desc>", svg, re.S)[1]) == [f"{errors[guess]:.1f}" for guess in ("census", "estimate", "register")]
+        bars = re.findall(r'<rect class="bar" width="([\d.]+)" height="14" rx="7" fill="([^"]+)"/>', svg)
+        assert [color for _, color in bars] == [kit.RESTORED, kit.MUTED, kit.PUBLISHED]
+        assert [float(length) / float(bars[0][0]) for length, _ in bars] == pytest.approx([errors[guess] / errors["census"] for guess in ("census", "register", "estimate")], abs=.002)
     assert errors["register"] < errors["estimate"] < errors["census"]  # the estimate is no better than the registers that it knows, and the texts say so
     for page in ("README.md", "docs/regional-estimates.md"):
         text = " ".join((ROOT / page).read_text(encoding="utf-8").split())

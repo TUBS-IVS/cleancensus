@@ -29,8 +29,8 @@ To protect single persons, it leaves out small numbers and shifts many others a 
 
 **CleanCensus 2022** makes one grid from them, for maps, models and synthetic populations. It has 3,148,482 cells of 100 m and 212,758 squares of
 1 km with twelve topics from household size to heating fuel, and also single ages, owners and renters, and vacant homes. The software can harmonize
-ten [more topics](docs/HOW_IT_WORKS.md#topics). The sums agree, and the cells whose households need over five people more than live there fall from
-502,543 to 31,258.
+ten [more topics](docs/HOW_IT_WORKS.md#topics). The sums agree. Cells whose households need over five people more than live there fall from 502,543 to
+31,258, counted where the census publishes both.
 
 If you need a later year, an optional second part carries the grid on to the end of 2025, with an AI model that has learned how many people
 live in which house.
@@ -128,6 +128,9 @@ equations.
 | Cells short by more than five residents | 502,543 | 31,258 |
 | Dwellings in the cells of the table by floor area | 33.9 million | 41.8 million |
 
+The gaps are compared in the 2,533,099 cells with published residents and households. In the whole grid, 39,033 cells are short by more than five
+([details](docs/RESULTS.md#can-the-listed-households-fit-in-the-cell)).
+
 ### Is it also right?
 
 Sums that agree prove little, because the method forces them to. Two other checks say more.
@@ -165,8 +168,8 @@ conditions had been written down before the run, and all of them hold. The resid
 - **Single cells.** Their true numbers are unknown, and several distributions can fit the same published totals.
 - **Every contradiction.** In 88 % of the cells that are left, the households of the whole square kilometer need more residents than it has. No
   shift between its cells can close such a gap.
-- **Small gaps.** Up to 1.4 missing residents can be census noise, so the method accepts them. Cells short by more than one resident even become
-  more, 933,368 instead of 871,793 ([all thresholds](docs/RESULTS.md#can-the-listed-households-fit-in-the-cell)).
+- **Small gaps.** Up to 1.4 missing residents can be census noise, so the method accepts them. In the same comparison, cells short by more than
+  one resident even become more, 933,368 instead of 871,793 ([all thresholds](docs/RESULTS.md#can-the-listed-households-fit-in-the-cell)).
 - **Small homes.** Care homes and dormitories with fewer than 6 residents stay invisible in cells that also have households.
 
 [All limits](docs/RESULTS.md#limits)
