@@ -22,6 +22,7 @@ YEAR = 2025
 YEARS = YEAR - 2022
 WIDTHS = np.tile(np.diff([*AGE_MIN, 101]), 2)
 NOBODY = 1e-8
+WITHOUT_2022 = (BRAUNSCHWEIG,)  # no table by district and age for the end of 2022, so the level of 2024 counts there
 TEN_KM = "GITTER_ID_10km"
 XY = ["x_mp_100m", "y_mp_100m"]
 REGION_TYPES = ["RegioStaR2", "RegioStaR7"]
@@ -147,8 +148,11 @@ def town_shapes(inputs, city):
 
 
 def follow_registers(inputs, table, start, values, unclear):
-    """Carry the residents by district and age of three town registers to the cells. See ``ages.register_goal``."""
-    seen = inputs.csv("districts/registers_by_age.csv")
+    """Carry the residents by district and age of three town registers to the cells. See ``ages.register_goal``.
+
+    Returns the residents and, by town, how its register was used. Districts with suppressed values have no goal.
+    """
+    seen, notes = inputs.csv("districts/registers_by_age.csv"), {}
     last, first = f"{YEAR - 1}-12-31", "2022-12-31"
     if seen.date.max() != last:
         raise ValueError("The registers by age have to end one year before the estimate")
@@ -156,8 +160,11 @@ def follow_registers(inputs, table, start, values, unclear):
         rows = np.flatnonzero(table.ars.eq(ars))
         cells = table.iloc[rows].rename(columns={"cell_id": "id"})[["id", "ars", "x", "y"]].reset_index(drop=True)
         links = district_shares(cells, town_shapes(inputs, city))
+        links_all = links.district.nunique()
         years = {date: t.pivot(index="district", columns="age", values="residents").dropna()
                  for date, t in register.groupby("date")}
+        if last not in years or (first not in years) != (ars in WITHOUT_2022):
+            raise ValueError(f"The register of {city} by age needs the end of {YEAR - 1} and of 2022")
         now, before = years[last], years.get(first)
         known = now.index if before is None else now.index.intersection(before.index)
         names = [name for name in sorted(links.district.unique()) if name in known]
@@ -170,11 +177,14 @@ def follow_registers(inputs, table, start, values, unclear):
         goal = ages.register_goal(start[rows], values[rows], share, names, now, years=YEARS - 1, before=before,
                                   unclear=unclear[rows])
         values[rows] = ages.to_districts(values[rows], share, goal, list(now.columns))
-    return values
+        gap = np.abs(ages._by_district(values[rows], share, list(now.columns)) - goal).max()
+        notes[city] = dict(compared_with="level" if before is None else "change since 2022", districts=len(names),
+                           without_goal=int(links_all - len(names)), age_groups=len(now.columns), largest_gap=float(gap))
+    return values, notes
 
 
 def who_lives_where(inputs, table, source, cohort):
-    """Ages of the residents of every cell. Their number stays."""
+    """Ages of the residents of the cells in the building weights. Their number stays. Returns the table and notes on the registers."""
     shape = (len(table), 2, 101)
     values, known = table[h.AGES].to_numpy(float).reshape(shape), table.original.to_numpy()
     start, aged = np.zeros(shape), np.zeros(shape)
@@ -184,8 +194,11 @@ def who_lives_where(inputs, table, source, cohort):
     homes[known] = source.loc[table.cell_id[known], h.HH_ADJ_100].to_numpy(float)
     unclear = ages.no_guide(start, homes)
     new = ages.rearrange(start, aged, values, pd.factorize(table.ars)[0], years=YEARS, unclear=unclear)
-    table[h.AGES] = follow_registers(inputs, table, start, new, unclear).reshape(len(table), -1)
-    return table
+    new, notes = follow_registers(inputs, table, start, new, unclear)
+    if np.abs(new.sum((1, 2)) - values.sum((1, 2))).max() > 1e-6:
+        raise ValueError("The ages changed the residents of a cell")
+    ages_now = pd.DataFrame(new.reshape(len(table), -1), columns=h.AGES, index=table.index)
+    return pd.concat([table.drop(columns=h.AGES), ages_now], axis=1), notes | {"cells that only grow older": int(unclear.sum())}
 
 
 def by_buildings(inputs, cells, targets):
@@ -219,12 +232,13 @@ def by_buildings(inputs, cells, targets):
                          + "E" + (meta.x // 1000 * 1000).astype(str))
         keep = group.original | (values.sum(1) > NOBODY)
         pieces.append(pd.concat([meta, pd.DataFrame(values, index=meta.index, columns=h.AGES)], axis=1)[keep])
-    table = who_lives_where(inputs, pd.concat(pieces, ignore_index=True), source, cohort).set_index("cell_id")
+    table, notes = who_lives_where(inputs, pd.concat(pieces, ignore_index=True), source, cohort)
+    table = table.set_index("cell_id")
     moved = inputs.csv("cells/reassigned.csv").set_index("cell_id").ars
     table = table.drop(index=moved.index[moved.isna()].intersection(table.index))
     both = moved.dropna().index.intersection(table.index)
     table.loc[both, "ars"] = moved[both]
-    return table
+    return table, notes
 
 
 def _bands_by_town(values, index):
@@ -341,10 +355,13 @@ def describe(cells, prior, values, care, rounding, no_homes, edge):
 
 
 def estimate(inputs):
-    """Returns the cells with their census columns, the household prior, residents (cells x 2 x 101) and ``describe``."""
+    """Returns the cells with their census columns, the household prior, residents (cells x 2 x 101), ``describe`` and notes.
+
+    Census cells that are not in the building weights (65 cells, mostly of unincorporated areas) only grow older.
+    """
     targets = inputs.parquet("towns/age_targets.parquet").set_index(["ars", "sex", "age_min"], verify_integrity=True).residents
     cells = census(inputs)
-    table = by_buildings(inputs, cells, targets)
+    table, notes = by_buildings(inputs, cells, targets)
     cells, values = add_cells(cells, grow_older(cells, targets), table)
     values, care = keep_care_homes(inputs, cells, values)
     prior, rounding, no_homes = household_prior(inputs, cells, values)
@@ -354,7 +371,7 @@ def estimate(inputs):
     towns = pd.factorize(cells[h.ARS])
     wanted = targets.reindex(pd.MultiIndex.from_product([towns[1], SEX, AGE_MIN])).to_numpy(float)
     np.testing.assert_allclose(_bands_by_town(values, towns[0]).ravel(), wanted, rtol=0, atol=1e-6)
-    return cells, prior, values, about
+    return cells, prior, values, about, notes
 
 
 def districts(inputs, cells):

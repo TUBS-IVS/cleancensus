@@ -97,32 +97,34 @@ none of three forms. In a town they had not seen, their error was 42.1 to 46.9 r
 **Ages.** The residents of a cell do not only grow older. Students move out, and other students take their rooms. If everybody stayed, the
 share of residents aged 18 to 24 in the Altes Hochschulviertel of Braunschweig would fall from 18.7 percent in the census to 10.0, while
 the register has 19.2. Of each age, only the part that has stayed is therefore spread like the residents who have grown older. The rest lives
-where people of this age lived in the census ([`ages.py`](../cleancensus/estimation/ages.py)). The part that stays is `exp(−3.63 m)`. The
-yearly rate `m` is 0.047 plus a peak of 2.09 at age 22 with a width of 3 years. At the end of 2025, 84 percent of most ages have
-stayed, and next to nobody of those around 22. The number of residents of every cell stays as it is, and so do the official ages of
+where people of this age lived in the census ([`ages.py`](../cleancensus/estimation/ages.py)). Three numbers say how many have stayed.
+Between the ages of 18 and 28, every place is taken by others of the same age. At all other ages, 5.5 percent are replaced per
+year, so 82 percent have stayed at the end of 2025. The number of residents of every cell stays as it is, and so do the official ages of
 every municipality.
 
-The four numbers come from the registers of Braunschweig, Salzgitter and Wolfsburg up to the end of 2024
-([`learn_moves.py`](../tools/learn_moves.py)). Of four forms, this one had the smallest error in a town it had not seen. Compared with residents who
-only grow older, the error per district and age group falls from 21.4 to 19.4 residents in Braunschweig and from 13.3 to 12.8 in
-Wolfsburg, and rises from 8.0 to 8.2 in Salzgitter. 204 cells with 915 residents only grow older, because their census ages are noise: more
-minors than adults, and fewer adults than households.
+The three numbers come from the registers of Braunschweig, Salzgitter and Wolfsburg up to the end of 2024
+([`learn_moves.py`](../tools/learn_moves.py)). Of five forms, this one had the smallest error in a town it had not seen. Compared with residents who
+only grow older, the error per district and age group falls from 21.4 to 17.6 residents in Braunschweig and from 13.3 to 12.6 in
+Wolfsburg. In Salzgitter it stays at 8.0. Two kinds of census cells only grow older: 204 cells with 915 residents whose census ages are
+noise, with more minors than adults and fewer adults than households, and 65 cells with 508 residents that are not part of the building
+weights.
 
 The same three towns publish their residents by district and age. What the registers have shown up to the end of 2024 beyond this
 model is added, in Salzgitter and Wolfsburg as the change since the end of 2022, in Braunschweig as the level, since its table of 2022 was
-not at hand. Tried first on the year from 2023 to 2024, this lowered the error from 18.2 to 9.7 residents in Braunschweig, from 15.0 to 10.3 in
-Wolfsburg and from 8.7 to 6.7 in Salzgitter. In the other 110 municipalities, the four numbers are all there is, and no register checks them.
+not at hand. Tried first on the year from 2023 to 2024, this lowered the error from 17.9 to 9.7 residents in Braunschweig, from 14.9 to 10.3 in
+Wolfsburg and from 8.5 to 6.6 in Salzgitter. In the other 110 municipalities, the three numbers are all there is, and no register checks them.
 
 | Ages at the end of 2025 against the registers, which are no input | Grown older in place | Estimate |
 | --- | ---: | ---: |
 | Braunschweig, 69 districts and ten age groups, shares in percentage points | 0.81 | 0.33 |
-| Wolfsburg, 41 districts and six age groups, change since 2022 in residents | 23.1 | 13.9 |
+| Wolfsburg, 41 districts and six age groups, change since 2022 in residents | 23.1 | 13.8 |
 | Salzgitter, 29 districts and five age groups, change since 2022 in residents | 12.5 | 8.5 |
 
 Two further ideas did not pass. Letting the moves also change the number of residents per cell made the change of the 170 districts
-worse, by 2.6 residents on average (95% interval 0.2 to 5.0). And in Germany, 2.2 times as many children under ten and a third as many people
-from 70 on live in homes built from 2020 on as in their town on average. Giving new homes these ages did not bring the nine districts with
-most new housing closer to their registers, so new homes keep the ages of their town.
+worse, by 2.6 residents on average (95% interval 0.2 to 5.0). The registers of 2025 decided this, as they did for new housing in full. And in
+Germany, 2.2 times as many children under ten and only about a third as many people from 70 on live in homes built from 2020 on as in their
+town on average. Giving new homes these ages did not bring the nine districts with most new housing closer to their registers, so new
+homes keep the ages of their town.
 
 **District goals.** The municipal population is fixed by the official count. Within Braunschweig,
 Wolfsburg, Salzgitter, Peine and Cremlingen we first allocate census counts to districts by
@@ -168,17 +170,17 @@ decisions. Grid IDs omit the prefix `CRS3035RES100m`.
 | N3221300E4333300 | Outside the regional grid |
 
 There are 44,176 cells in 113 municipalities and 2,440 kilometre squares, 14 of which are partial.
-The grid accounts for 1,133,421 residents, 1,114,411.02 in private households and 19,009.98 outside
-them, with 560,167.83 weighted households and 617,926 dwellings. The independent enumeration passed
+The grid accounts for 1,133,421 residents, 1,114,410.82 in private households and 19,010.18 outside
+them, with 560,166.93 weighted households and 617,926 dwellings. The independent enumeration passed
 all 43,883 household controls. The 10 pooled controls cover 303 cells within a municipality and a kilometre
-square. The 2,913 soft family warnings remain visible. The largest municipal population discrepancy was
+square. The 2,919 soft family warnings remain visible. The largest municipal population discrepancy was
 below 0.000001 residents.
 
 | Check on the final grid | Coverage | Mean absolute difference |
 | --- | --- | ---: |
-| Population change from 2022 to 2025 | 170 districts in five municipalities | 34.50 residents |
-| Population change without Cremlingen | 160 districts | 35.45 residents |
-| Population at the end of 2025 | 189 districts in seven municipalities | 74.83 residents |
+| Population change from 2022 to 2025 | 170 districts in five municipalities | 34.49 residents |
+| Population change without Cremlingen | 160 districts | 35.43 residents |
+| Population at the end of 2025 | 189 districts in seven municipalities | 74.82 residents |
 | One-person share of private households | 115 districts in Braunschweig and Wolfsburg | 3.66 percentage points |
 
 Each district series is scaled separately to the official 2025 municipal population before comparing
@@ -196,11 +198,11 @@ The denominators differ. For the change since 2022, unchanged census shares are 
 no clear gain for large households. Neither series validates individual addresses.
 
 A separate fixed-rate calculation isolates the household trend. The earlier age projection is identical.
-After the final fit, half the sum of absolute population differences across cells is 133.67 residents,
-with a maximum of 2.671 per cell. Dwelling differences reach 1.054 per cell. The strict cell-level
+After the final fit, half the sum of absolute population differences across cells is 108.03 residents,
+with a maximum of 2.584 per cell. Dwelling differences reach 1.010 per cell. The strict cell-level
 invariance check fails by design: every household needs a dwelling, and the district fit holds the household sizes
 of a municipality. The exception was accepted on 31 December 2026. The municipal controls remain satisfied. An improved fit to changes in the
-one-person share is also unproven. The trend reduces the level error from 4.03 to 3.66 points, while
+one-person share is also unproven. The trend reduces the level error from 4.04 to 3.66 points, while
 the change error is 1.41 points against 1.38 at constant rates.
 
 To check a finished run against the accepted one, use `python -m cleancensus.estimation.bs2025 OUT`.

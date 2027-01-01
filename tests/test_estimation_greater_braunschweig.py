@@ -1,4 +1,7 @@
 import json
+import os
+from pathlib import Path
+import shutil
 
 import numpy as np
 import pandas as pd
@@ -224,3 +227,136 @@ def test_the_comparison_takes_out_a_lasting_gap(tmp_path):
     scores = compare.compare(tmp_path, registers).set_index(["scope", "metric"])
     assert scores.mae["x", "change"] == pytest.approx(0) and scores.mae["x", "level"] == pytest.approx(11)
     assert scores.n["all", "change"] == 2 and scores.mae["y", "level"] == pytest.approx(1)
+
+
+WEST, EAST = "031010000000", "031020000000"                                # towns with a register, the first without one for 2022
+
+
+def city(monkeypatch, drop=None):
+    """Two towns with two districts of two cells each: students in "a", teenagers with their parents in "b"."""
+    import geopandas as gp
+    import shapely as sh
+
+    table = pd.DataFrame({"cell_id": [f"{t}{i}" for t in "we" for i in range(4)], "ars": [WEST] * 4 + [EAST] * 4, "original": True,
+                          "x": [50, 150, 1050, 1150] * 2, "y": [50] * 4 + [5050] * 4})
+    census = np.zeros((8, 202))
+    for i in range(8):
+        for sex in (0, 101):
+            if i % 4 < 2:
+                census[i, sex + 20:sex + 25], census[i, sex + 60:sex + 65] = 30.0, 5.0
+            else:
+                census[i, sex + 15:sex + 20], census[i, sex + 20:sex + 25], census[i, sex + 45:sex + 50] = 30.0, 1.0, 40.0
+    source = pd.DataFrame(census, columns=h.AGES, index=table.cell_id).assign(**{h.HH_ADJ_100: 1.0})
+    cohort = pd.DataFrame(residents.ages.grown(census.reshape(8, 2, 101), 3).reshape(8, 202), index=table.cell_id, columns=h.AGES)
+    table = pd.concat([table, cohort.reset_index(drop=True)], axis=1)
+    boxes = [sh.box(x, y, x + 1000, y + 1000) for y in (0, 5000) for x in (0, 1000)]
+    shapes = gp.GeoDataFrame({"city": ["West", "West", "East", "East"], "district": list("abab")}, geometry=boxes, crs=3035)
+    monkeypatch.setattr(residents, "town_shapes", lambda _, name: shapes[shapes.city.eq(name)].rename(columns={"district": "name"}).reset_index(drop=True))
+    rows = [dict(ars=ars, city=name, district=d, date=f"{year}-12-31", age=age, residents=n)
+            for ars, name, years in ((WEST, "West", (2024,)), (EAST, "East", (2022, 2024))) for year in years
+            for d, counts in (("a", (400, 200, 100)), ("b", (600, 820, 0))) for age, n in zip((0, 25, 60), counts)]
+    return Tables(registers_by_age=pd.DataFrame(rows)), table, source, cohort
+
+
+def test_students_stay_where_students_live(monkeypatch):
+    inputs, table, source, cohort = city(monkeypatch)
+    before = table[h.AGES].to_numpy().copy()
+    young = [name for name in h.AGES if int(name.split("_")[-1]) in range(20, 23)]
+    share = lambda t: t[young].sum(axis=1)[[0, 1]].sum() / t[young].sum(axis=1)[:4].sum()
+    after, notes = residents.who_lives_where(inputs, table.copy(), source, cohort)
+    assert share(table) < 0.05 and share(after) > 0.4       # not more: every cell keeps its residents
+    np.testing.assert_allclose(after[h.AGES].sum(axis=1), before.sum(1), atol=1e-6)
+    np.testing.assert_allclose(after[h.AGES].to_numpy()[:4].sum(0), before[:4].sum(0), atol=1e-6)
+    assert notes["West"]["compared_with"] == "level" and notes["East"]["compared_with"] == "change since 2022"
+    assert notes["West"]["districts"] == 2 and notes["West"]["largest_gap"] < 1
+
+
+def test_the_register_of_2024_is_held_against_the_model_of_2024(monkeypatch):
+    inputs, table, source, cohort = city(monkeypatch)
+    asked, goal = [], residents.ages.register_goal
+
+    def watch(*args, years, before, unclear):
+        asked.append((years, before is not None, len(unclear)))
+        return goal(*args, years=years, before=before, unclear=unclear)
+
+    monkeypatch.setattr(residents.ages, "register_goal", watch)
+    residents.who_lives_where(inputs, table, source, cohort)
+    assert asked == [(2, False, 4), (2, True, 4)]
+
+
+def test_a_register_of_the_estimated_year_is_refused(monkeypatch):
+    inputs, table, source, cohort = city(monkeypatch)
+    inputs.tables["registers_by_age"]["date"] = inputs.tables["registers_by_age"].date.replace("2024-12-31", "2025-12-31")
+    with pytest.raises(ValueError, match="one year before"):
+        residents.who_lives_where(inputs, table, source, cohort)
+
+
+def test_a_lost_table_of_2022_does_not_turn_change_into_level(monkeypatch):
+    inputs, table, source, cohort = city(monkeypatch)
+    seen = inputs.tables["registers_by_age"]
+    inputs.tables["registers_by_age"] = seen[~(seen.city.eq("East") & seen.date.eq("2022-12-31"))]
+    with pytest.raises(ValueError, match="2022"):
+        residents.who_lives_where(inputs, table, source, cohort)
+
+
+def test_census_cells_change_by_at_most_five_percent():
+    cells = pd.DataFrame({h.POP: [100.0, 50.0], h.HH_ADJ_100: [50.0, 20.0]})
+    new = pd.Series([False, True])
+    with pytest.raises(ValueError, match="more than the limit"):
+        districts.check_limits(cells, new, np.array([90.0, 10.0]), np.array([50.0, 20.0]))
+
+
+@pytest.mark.parametrize("name, value", [("M_AGE_20_29_agg", 10), ("AGE_80_plus_agg", 42), ("F_AGE_15_17_agg", 3), ("AGE_33", 2), ("M_TOTAL", 101),
+                                         ("Unter18_Alter_in_5_Altersklassen_100m-Gitter", 36), ("a18bis29_Alter_in_5_Altersklassen_100m-Gitter", 24),
+                                         ("Unter10_Alter_in_10er-Jahresgruppen_100m-Gitter", 20), ("a80undaelter_Alter_in_10er-Jahresgruppen_100m-Gitter", 42)])
+def test_ages_are_added_up_apart_from_the_export(name, value):
+    frame = pd.DataFrame(np.ones((1, 202)), columns=h.AGES).assign(**{name: float(value)})
+    assert checks._age_totals(frame) == 0
+    frame[name] += 1
+    assert checks._age_totals(frame) == 1
+
+
+def test_goals_are_computed_again_from_the_census():
+    inputs, (cells, links) = goal_inputs(), goal_cells()
+    table, _ = districts.goals(inputs, cells, links)
+    census = cells.set_index(h.CELL)[h.REF + h.POP]
+    totals = pd.Series({"031010000000": 110.0, "031530019019": 10.0})
+    assert checks._goal_gap(inputs, table, links, census, totals) < 1e-9
+    table.loc[0, "target"] += 1
+    assert checks._goal_gap(inputs, table, links, census, totals) == pytest.approx(1)
+
+
+@pytest.mark.skipif("BS2025_RUN" not in os.environ, reason="needs the finished run and its inputs: BS2025_RUN, BS2025_INPUTS")
+@pytest.mark.parametrize("damage", ["ages", "goal", "private"])
+def test_the_audit_refuses_a_damaged_grid(tmp_path, damage):
+    run, inputs = Path(os.environ["BS2025_RUN"]), Inputs(os.environ["BS2025_INPUTS"])
+    shutil.copytree(run / "clean", tmp_path / "clean")
+    for name in ("goals.csv", "district_weights.parquet", "decisions.csv"):
+        shutil.copyfile(run / name, tmp_path / name)
+    assert checks.audit(inputs, tmp_path)["controls_with_age_gap"] == 0
+    path = tmp_path / "clean/cells_100m.parquet"
+    cells = pd.read_parquet(path)
+    if damage == "ages":                                                  # five men of 30 become 40 in the largest cell
+        row = cells[h.POP].idxmax()
+        cells.loc[row, "M_AGE_30"] -= 5
+        cells.loc[row, "M_AGE_40"] += 5
+    elif damage == "private":
+        row = cells.outside_estimate.idxmax()
+        cells.loc[row, "private_M_AGE_90"] = cells.loc[row, "M_AGE_90"] + 1
+    else:
+        goals = pd.read_csv(tmp_path / "goals.csv", dtype={"ars": str})
+        goals.loc[[0, 1], "target"] += [5, -5]
+        goals.to_csv(tmp_path / "goals.csv", index=False)
+    cells.to_parquet(path)
+    manifest = json.loads((tmp_path / "clean/manifest.json").read_bytes())
+    manifest["outputs_sha256"][path.name] = h.sha256(path)
+    (tmp_path / "clean/manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        checks.audit(inputs, tmp_path)
+
+
+def test_a_cell_with_more_households_than_adults_shows_in_the_gaps():
+    sizes = pd.DataFrame([[3.0, 0, 0, 0, 0, 0]], columns=checks.SIZES)
+    people = pd.DataFrame([[1.0, 0.0, 2.0]], columns=h.SENIOR)
+    gap = lambda adults: checks._age_gaps(people, pd.Series([adults]), pd.Series([1.0]), sizes, pd.Series([3.0]))
+    assert gap(3.0).to_numpy().sum() == 0 and gap(2.0).adults[0] == 1

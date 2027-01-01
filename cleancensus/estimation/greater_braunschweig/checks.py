@@ -1,15 +1,19 @@
-"""Independent checks of a finished grid. Nothing here takes part in the estimate.
+"""Checks of a finished grid. Nothing here takes part in the estimate.
 
-``audit`` adds everything up again from the exported files. ``feasible`` looks for real households behind every group
-of controls.
+``audit`` adds the exported files up again with its own sums and holds them against the official tables and the inputs.
+Only the rules between the household tables of a cell come from the estimate itself (``households.check_private``).
+``feasible`` looks for real households behind every group of controls. Whether people live in the right place is not
+decided here: ``compare`` holds the districts against registers.
 """
 import json
+import re
+import warnings
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import linprog
+from scipy.optimize import OptimizeWarning, linprog
 
 from .. import bs2025, households as h
 from ..controls import AGE_MIN, SEX
@@ -27,6 +31,51 @@ def _largest(actual, expected):
     if not np.isfinite(gap).all():
         raise ValueError("Missing values in the finished grid")
     return float(gap.max(initial=0))
+
+
+def _age_range(name):
+    """First and last age and the sexes of a column of age totals, None for any other column."""
+    sexes = [0, 1] if name[:2] not in ("M_", "F_") else ["MF".index(name[0])]
+    if name in ("M_TOTAL", "F_TOTAL"):
+        return 0, 100, sexes
+    patterns = (r"(?:[MF]_)?AGE_(\d+)_(\d+)_agg", r"(?:[MF]_)?AGE_(\d+)_plus_agg", r"AGE_(\d+)", r"Unter(\d+)_Alter_in_.*",
+                r"a(\d+)bis(\d+)_Alter_in_.*", r"a(\d+)undaelter_Alter_in_.*")
+    for kind, pattern in enumerate(patterns):
+        found = re.fullmatch(pattern, name)
+        if found:
+            numbers = [int(n) for n in found.groups()]
+            return (*{0: numbers, 1: [numbers[0], 100], 2: numbers * 2, 3: [0, numbers[0] - 1], 4: numbers,
+                      5: [numbers[0], 100]}[kind], sexes)
+    return None
+
+
+def _age_totals(frame):
+    """Largest error of the exported age totals against the single ages of both sexes."""
+    single = frame[h.AGES].to_numpy().reshape(-1, 2, 101)
+    found = {name: _age_range(name) for name in frame}
+    return max((_largest(frame[name], single[:, ages[2], ages[0]:ages[1] + 1].sum((1, 2)))
+                for name, ages in found.items() if ages), default=0.0)
+
+
+def _goal_gap(inputs, goals, links, census, totals):
+    """Largest error of the district goals, computed again from the census, the registers and the official totals."""
+    given = goals.set_index(["ars", "district"])
+    seen = inputs.csv("districts/residents.csv").set_index(["ars", "district"])
+    homes = inputs.csv("districts/new_housing.csv").set_index(["ars", "district"])
+    worst = 0.0
+    for ars, group in given.groupby(level="ars"):
+        local = links[links.ars.eq(ars)]
+        share = local.pivot(index="district", columns="cell_id", values="weight").fillna(0.0)
+        start = pd.Series(share.to_numpy() @ census.reindex(share.columns).fillna(0.0).to_numpy(), index=share.index)
+        names = group.index.get_level_values("district")
+        then, now, new = (v.loc[ars].reindex(names) for v in (seen.p22, seen.p24, homes.added))
+        if then.notna().all():
+            base = start.reindex(names) * now / then
+            goal = base / base.sum() * (totals[ars] - new.sum()) + new
+        else:
+            goal = homes.E.loc[ars].reindex(names)
+        worst = max(worst, _largest(group.target, goal))
+    return worst
 
 
 def _age_gaps(people, adults, seniors, sizes, private):
@@ -72,9 +121,17 @@ def audit(inputs, out):
     additive = [name for name in squares.select_dtypes("number") if name not in fixed]
     result["max_parent_error"] = _largest(squares[additive], cells.groupby(h.PARENT)[additive].sum().loc[squares.index])
     for level, frame in (("100m", cells), ("1km", squares)):
-        seed = [*h.AGES, h.HH_ADJ_100, "private_estimate", h.OWN_100]
-        again = h._grid(frame[seed].reset_index(drop=True), "100m").drop(columns=seed)
-        result[f"{level}_derived_error"] = _largest(frame[again.columns], again)
+        homes, size = frame[h.HH_ADJ_100].to_numpy(), h._ratio(frame.private_estimate.to_numpy(), frame[h.HH_ADJ_100].to_numpy())
+        owners = 100 * h._ratio(frame[h.OWN_100].to_numpy(), homes)
+        result[f"{level}_derived_error"] = max(_age_totals(frame), _largest(frame[h.AVERAGE_SIZE], size), _largest(frame[h.QUOTE_100], owners))
+    place = cells.index.to_series().str.extract(r"N(\d+)E(\d+)$").astype(int) // 1000 * 1000
+    if not cells[h.PARENT].eq("CRS3035RES1000mN" + place[0].astype(str) + "E" + place[1].astype(str)).all():
+        raise ValueError("A cell belongs to another km square")
+    if (cells[PRIVATE].to_numpy() > cells[h.AGES].to_numpy() + 1e-7).any() or (cells[PRIVATE].to_numpy() < -1e-9).any():
+        raise ValueError("More residents of an age in private households than in the cell")
+    goals = pd.read_csv(out / "goals.csv", dtype={"ars": str}, float_precision="round_trip")
+    result["max_goal_error"] = _goal_gap(inputs, goals, pd.read_parquet(out / "district_weights.parquet"), cells[h.REF + h.POP],
+                                         towns.residents_2025_12_31)
 
     # Control groups of the synthesis against their cells.
     keys = load("control_keys").set_index("cell_id").loc[cells.index]
@@ -96,10 +153,14 @@ def audit(inputs, out):
     columns = [name for sex in SEX for first in starts for name in controls.filter(regex=rf"^private_{sex}_{first}_")]
     result["max_control_age_error"] = _largest(controls[columns], group(grouped))
     result["max_pool_age_error"] = _largest(pools[h.AGES + PRIVATE], group(cells[h.AGES + PRIVATE]).loc[pools.index]) if len(pools) else 0.0
+    minors = load("with_minors_soft").with_minors_by_size.loc[controls.index]
+    young = controls.private_estimate - controls.adults
+    if (minors > np.minimum(young, controls[SIZES[1:]].sum(axis=1)) + 1e-6).any() or (minors < -1e-9).any():
+        raise ValueError("More households with minors than minors or than households of two and more")
     gaps = _age_gaps(controls, controls.adults, group(seniors), controls[SIZES], controls.private_estimate)
     result.update(controls=len(controls), pools=len(pools), pooled_cells=int(joined.sum()),
                   controls_with_age_gap=int(gaps.gt(1e-7).any(axis=1).sum()))
-    late = [name for name in bs2025.ERRORS if not 0 <= result[name] < EPS]
+    late = [name for name in (*bs2025.ERRORS, "max_goal_error") if not 0 <= result[name] < EPS]
     if late or result["controls_with_age_gap"]:
         raise ValueError(f"The finished grid fails its audit: {late or 'ages and households of a control group'}")
     (out / "audit").mkdir(exist_ok=True)
@@ -137,7 +198,10 @@ def residual(numbers):
     a, b = _compositions(tuple(wanted)), np.r_[list(wanted.values()), numbers[7:]]
     strict = {"presolve": False, "primal_feasibility_tolerance": 1e-9, "dual_feasibility_tolerance": 1e-9}
     for options in ({}, strict):
-        found = linprog(np.zeros(a.shape[1]), A_eq=a, b_eq=b, bounds=(0, None), method="highs-ds", options=options)
+        # One thread, as in ab90.py: the solver keeps the number of threads of its first call for the whole process.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=OptimizeWarning, message="Unrecognized options detected: .*threads.*")
+            found = linprog(np.zeros(a.shape[1]), A_eq=a, b_eq=b, bounds=(0, None), method="highs-ds", options={"threads": 1} | options)
         if found.success:
             error = float(np.max(np.abs(a @ np.maximum(found.x, 0.0) - b)))
             if error < EPS or options:

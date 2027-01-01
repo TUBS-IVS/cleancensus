@@ -143,7 +143,7 @@ def finish(inputs, annual, out, keys, minors, links, zones, meta):
     senior, issues = seniors.balance(controls, soft.with_minors_by_size)
     regional.apply_seniors(cells, keys, controls, pooled, senior)
     kept = ("baseline_version", "household_anchor", "reference_candidate", "release_status", "release_blockers",
-            "territory_status", "coverage_status", "coverage")
+            "territory_status", "coverage_status", "coverage", "study", "registers_by_age", "inputs_sha256", "code_sha256")
     meta = {name: receipt[name] for name in kept} | meta | dict(
         district_goal=bs2025.DISTRICT_GOAL, level_goal_E=sorted(table.loc[table.goal_type.eq("E"), "ars"].unique()),
         height_correction=False, anchored_2022=False, district_municipalities=int(table.ars.nunique()),

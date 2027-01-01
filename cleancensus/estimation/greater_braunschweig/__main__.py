@@ -36,14 +36,14 @@ def run(inputs, out, *, trend=True):
     said = lambda text: print(f"{time.perf_counter() - start:6.0f} s  {text}", flush=True)
     inputs.check()
     out.mkdir(parents=True)
-    cells, prior, values, about = residents.estimate(inputs)
+    cells, prior, values, about, notes = residents.estimate(inputs)
     links, zones = residents.districts(inputs, cells)
     links.to_parquet(out / "district_weights.parquet", index=False, compression="zstd")
     said(f"residents of {len(cells)} cells, {int((~about.has_reference_2022).sum())} of them new")
     fitted = households.fit(inputs, cells, prior, values, about, links, zones, trend=trend)
     meta = dict(baseline_version=CLEANCENSUS_2022, household_anchor="anchored-change" if trend else "anchored-fixed",
                 release_status="draft", release_blockers=["modelled_geography"], territory_status="modelled",
-                coverage_status="regional", study=STUDY,
+                coverage_status="regional", study=STUDY, registers_by_age=notes,
                 inputs_sha256={name: entry["sha256"] for name, entry in inputs.listed.items()}, code_sha256=code(),
                 reference_candidate=dict(sha256=inputs.listed["cells/census_2022.parquet"]["sha256"],
                                          reference="CleanCensus 2022, regional extraction"))

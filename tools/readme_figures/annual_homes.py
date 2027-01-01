@@ -1,8 +1,6 @@
 """How the annual estimate learns where people live: house by house, tested in all of Germany, and new homes against old ones drawn late."""
 
-import numpy as np
-
-from cleancensus.estimation.ages import FRACTION, moving_rate
+from cleancensus.estimation.ages import staying
 from tools.readme_figures import svgkit as kit
 
 BLUE, GOLD, GREEN, VIOLET = kit.PUBLISHED, kit.RESTORED, kit.GREEN, kit.VIOLET
@@ -271,7 +269,7 @@ def ages(data, width):
 
 def students(data, width):
     """Young people of six districts: in the census, grown older in place, and with others who take their place."""
-    wide, t, years = width == kit.WIDE, 14, 3 + FRACTION
+    wide, t = width == kit.WIDE, 14
     grey = "#7d8bb5"
     x, top, row = (36, 196, 72) if wide else (60, 312, 104)
     start = 330 if wide else x
@@ -301,10 +299,10 @@ def students(data, width):
     body += [kit.path(f"M{x + 4} {foot - 22}v28", GREEN, 4), label("register, end of 2025" if wide else "register at the end of 2025", x + 20, foot, 25, MUTED)]
 
     # How much of every age is replaced by others of the same age.
-    gone = 1 - np.exp(-moving_rate() * years)
+    gone = 1 - staying(3)
     left, base, across, tall = (900, 372, 330, 176) if wide else (x, foot + 346, width - 2 * x, 220)
     at = lambda age, share: f"{kit.num(left + across * age / 90)} {kit.num(base - tall * share)}"
-    curve = "L".join(at(a, gone[a]) for a in range(91))
+    curve = "L".join(at(edge, gone[a]) for a in range(90) for edge in (a, a + 1))
     heading = ["Replaced since the census,", "by age, percent"] if wide else ["Replaced since the census, by age, percent"]
     css += kit.loop("curve", "0%,52%{stroke-dashoffset:100}66%,95%{stroke-dashoffset:0}100%{stroke-dashoffset:100}", f"{t}s ease-in-out", "stroke-dasharray:100;")
     body += [label(s, left, base - tall - (62 if wide else 40) + 32 * i, 26, TEXT, 500) for i, s in enumerate(heading)]
@@ -312,7 +310,7 @@ def students(data, width):
              f'<path class="curve" pathLength="100" d="M{curve}" fill="none" stroke="{GOLD}" stroke-width="4" stroke-linejoin="round"/>']
     body += [kit.mid(str(a), left + across * a / 90, base + 32, 23, MUTED, 400) for a in (20, 40, 60, 80)]
     low, high = round(100 * float(gone[60])), round(100 * float(gone[22]))
-    body += [label(str(high), left + across * 30 / 90, base - tall + 20, 27, GOLD, 500), label(str(low), left + across * 58 / 90, base - tall * low / 100 - 14, 27, GOLD, 500)]
+    body += [label(str(high), left + across * 31 / 90, base - tall + 22, 27, GOLD, 500), label(str(low), left + across * 58 / 90, base - tall * low / 100 - 14, 27, GOLD, 500)]
     y = base + (104 if wide else 120)
     right = width - (36 if wide else x)
     body += [label(s, left, y + 32 * i, 26, TEXT, 500) for i, s in enumerate(kit.wrap(f"Error of the age shares, {data['districts']} districts, points", 26, right - left, 500))]

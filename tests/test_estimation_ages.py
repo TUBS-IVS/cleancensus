@@ -23,10 +23,17 @@ def test_people_grow_older_and_children_are_born_where_small_children_live():
     assert later[1, :, 40:43].sum() == 0
 
 
-def test_moving_rate_peaks_for_young_adults():
-    rate = ages.moving_rate()
-    assert rate.shape == (101,) and 18 <= rate.argmax() <= 26
-    assert (rate > 0).all() and rate[60] < 0.1 < rate[22]
+def test_children_stay_with_their_parents_and_young_adults_take_each_others_rooms():
+    stay = ages.staying(3)
+    assert stay.shape == (101,) and (stay >= 0).all() and (stay <= 1).all()
+    assert (stay[20:28] == 0).all()
+    np.testing.assert_allclose(stay[[10, 16, 40, 80]], np.exp(-ages.MOVES["rate"] * (3 + ages.FRACTION)))
+    assert ages.staying(0)[40] > ages.staying(3)[40] > 0.7
+
+
+def test_an_age_limit_within_a_year_counts_in_part():
+    stay = ages.staying(3, rate=0.0, leave=18.25, settle=27.5)
+    np.testing.assert_allclose(stay[[17, 18, 19, 26, 27, 28]], [1, 0.25, 0, 0, 0.5, 1])
 
 
 def test_students_are_replaced_by_students():
@@ -46,6 +53,23 @@ def test_an_age_nobody_had_in_the_census_follows_the_grown_up_residents():
     aged = ages.grown(x, 3)
     new = ages.renewed(x, aged, np.zeros(2, int), years=3)
     np.testing.assert_allclose(new, aged)
+
+
+def test_the_share_that_stays_counts_from_census_day():
+    """Two equal cells, one with people who are 60 in the census and one with people who will be 60 at the end of 2025."""
+    x = town([[(60, 60, 100.0)], [(56, 57, 100.0)]])
+    aged = ages.grown(x, 3)
+    new = ages.renewed(x, aged, np.zeros(2, int), years=3)
+    stays = np.exp(-ages.MOVES["rate"] * 3.63)
+    assert aged[0, 0, 60] == 0 and new[1, 0, 60] / new[:, 0, 60].sum() == pytest.approx(stays, abs=1e-4)
+
+
+def test_cells_that_cannot_hold_their_residents_are_refused():
+    x = town([[(10, 10, 5.0)], [(40, 40, 3.0)]])
+    values = town([[(10, 10, 3.0)], [(40, 40, 5.0)]])
+    values[0, :, 10], values[1, :, 10], values[1, :, 40] = 4.0, 4.0, 0.0
+    with pytest.raises(ValueError, match="do not fit the residents of every cell"):
+        ages._balance(x.reshape(2, -1), np.array([10.0, 6.0]), values.sum(0).ravel())
 
 
 def test_municipalities_do_not_mix():

@@ -2,6 +2,7 @@
 
     python -m cleancensus.estimation.greater_braunschweig INPUTS OUT
 
-``inputs.json`` names every input with its checksum. Registers of 2025 by district are not among them: they only serve
-to check the result. docs/regional-estimates.md explains the steps.
+``inputs.json`` names every input with its checksum. Registers of 2025 by district are not among them, and none of their
+values enters the numbers. They serve to check the result, and twice they spoke against a variant of the method.
+docs/regional-estimates.md explains the steps.
 """

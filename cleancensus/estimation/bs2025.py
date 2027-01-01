@@ -32,12 +32,12 @@ DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
 REVIEWED = {
-    "clean/manifest.json": "b7e7773c2bf86fa4887ba0e3608d79e517e20471d3aefb4a364704bb181cbbd4",
-    "audit/summary.json": "459c4cf89661ee822598146ed2bc1d98eb32aeab1d6e238099541933033a72b9",
-    "enumeration.csv": "ebf5c094d541cd1b50b50bea19b6e3c6692c2e7e78372ebf80d2f7a4450c69ed",
-    "scores.csv": "011b2b5527fc0e98bf9ffbefc12d973da76e75dfa58cb245ba80bfc7cfb4dbb3",
+    "clean/manifest.json": "332d4f8bf80a9d4667f5415a59d9059c44c56df19f10ec2d1477e5e0c228ff63",
+    "audit/summary.json": "066a55ddc1a53fd646264150438bfec5fe14a5b52bdf2e34c280faa5e0ade2ef",
+    "enumeration.csv": "19bbd0ec345d7b4a8b69aff0b53f042853e0c799b7e97de607834c5db93fe83f",
+    "scores.csv": "a8fce183366b5a16cae64c8648c16043daae051f5e08529ad2426b4b158720f4",
     "goals.csv": "5f203c385a3f7ed33a95a227d0322a26518a84f526e6e0250f9d7dfbe6e0ccd6",
-    "k7.csv": "9867d06221ee64ee201397f4c20e64c91847dc4c9502c219f870a2188ffa0171",
+    "k7.csv": "f86c237afa2892fc4466f5eb48fdfd8de8f916952dfe24c8079c92e5e5d55090",
 }
 ERRORS = ("max_parent_error", "100m_derived_error", "1km_derived_error",
           "population_max_error", "dwellings_max_error", "max_fine_error",

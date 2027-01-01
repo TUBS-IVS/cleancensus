@@ -912,7 +912,7 @@ losses. The map decides where. [Rules, results and weak points](docs/regional-es
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-change-phone.svg">
-    <img src="docs/assets/readme/annual-change.svg" width="100%" alt="Map of Greater Braunschweig in squares of 1 km. First the residents of 2022, then 357 squares that gain and 617 squares that lose four or more residents until the end of 2025. Beside it, the municipalities with the largest official change, from Wolfsburg with +2,668 to Braunlage with −349.">
+    <img src="docs/assets/readme/annual-change.svg" width="100%" alt="Map of Greater Braunschweig in squares of 1 km. First the residents of 2022, then 356 squares that gain and 617 squares that lose four or more residents until the end of 2025. Beside it, the municipalities with the largest official change, from Wolfsburg with +2,668 to Braunlage with −349.">
   </picture>
   <br><b>Figure 23.</b> Change of the residents per square kilometre between the census and the end of 2025.
 </p>
@@ -924,24 +924,24 @@ age, and the ages match the official counts of every municipality.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-ages-phone.svg">
-    <img src="docs/assets/readme/annual-ages.svg" width="100%" alt="Age pyramid of the residents of private households, moving from May 2022 to the end of 2025. From 65 years on there are 258,870 instead of 249,462 residents.">
+    <img src="docs/assets/readme/annual-ages.svg" width="100%" alt="Age pyramid of the residents of private households, moving from May 2022 to the end of 2025. From 65 years on there are 258,868 instead of 249,462 residents.">
   </picture>
   <br><b>Figure 24.</b> Residents of private households by age and sex at both dates.
 </p>
 
 **Students move out, students move in.** If everybody stayed in place, the students of 2022 would sit in their rooms at the age of 25, and
 the grown-up children of the suburbs would be the next students. The estimate lets people move and puts others of their age in their
-place. How often each age moves was learned from the registers of three towns up to the end of 2024.
+place. How many of each age move was learned from the registers of three towns up to the end of 2024.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-students-phone.svg">
-    <img src="docs/assets/readme/annual-students.svg" width="100%" alt="Share of residents aged 18 to 24 in six districts of Braunschweig. In Altes Hochschulviertel it is 18.7 percent in the census, 10.0 if everybody only grows older, and 18.1 with people who move. The register has 19.2. A curve shows how many of every age were replaced since the census, nearly all around 22 and 16 percent from 35 on.">
+    <img src="docs/assets/readme/annual-students.svg" width="100%" alt="Share of residents aged 18 to 24 in six districts of Braunschweig. In Altes Hochschulviertel it is 18.7 percent in the census, 10.0 if everybody only grows older, and 18.0 with people who move. The register has 19.2. A curve shows how many of every age were replaced since the census, everybody between 19 and 27 and 18 percent of all others.">
   </picture>
   <br><b>Figure 25.</b> Young residents of six districts, and how much of every age is replaced within three and a half years.
 </p>
 
-**1,133,421 residents · 560,168 estimated private households · 617,926 dwellings.**
+**1,133,421 residents · 560,167 estimated private households · 617,926 dwellings.**
 [Results, coverage and limitations](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)
 
 **Is the change right?** The registers of 170 districts at the end of 2025 took no part in the calculation. They served as a check, and once
