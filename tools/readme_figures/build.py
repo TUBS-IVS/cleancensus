@@ -69,6 +69,7 @@ def figures() -> dict[str, Figure]:
         "annual-change": lambda width: annual_homes.change(homes["change"], width),
         "annual-districts": lambda width: annual_homes.districts(homes["districts"], width),
         "annual-ages": lambda width: annual_homes.ages(homes["ages"], width),
+        "annual-students": lambda width: annual_homes.students(homes["students"], width),
         "fuel-transfer": lambda width: releases.fuel_transfer(release, fuel, width),
     }
 

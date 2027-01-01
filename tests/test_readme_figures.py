@@ -30,7 +30,7 @@ FIGURES = Path(__file__).parents[1] / "docs" / "assets" / "readme"
 def test_annual_figures_share_facts():
     """All annual figures show one grid, and the wide and the narrow layout show the same numbers."""
     panels, facts = figures(), {}
-    for key in ("method", "houses", "tested", "late", "change", "districts", "ages"):
+    for key in ("method", "houses", "tested", "late", "change", "districts", "ages", "students"):
         draw = panels["annual-" + key]
         facts[key] = draw(kit.WIDE)[1]
         assert facts[key] == draw(kit.PHONE)[1]
@@ -43,6 +43,10 @@ def test_annual_figures_share_facts():
     germany = facts["tested"]["types"][-1]
     assert germany[0] == "Germany" and all(now < before for *_, before, now in facts["tested"]["types"])
     assert homes["tested"]["parts"] == [0, 1, 2, 3, 4]
+    # Growing older in place empties the student quarters, and the estimate fills them again.
+    students = facts["students"]
+    assert all(aged < estimate for _, census, aged, estimate, register in students["quarters"])
+    assert students["error"]["estimate"] < students["error"]["aged"] and students["districts"] == 69
     # The two quarters show what the text says: a census above the older map, and a census that agrees with it.
     late, quarter = facts["late"]["late"], facts["late"]["quarter"]
     assert late["census"] > DOUBT * late["map2022"] and quarter["census"] < DOUBT * quarter["map2022"]

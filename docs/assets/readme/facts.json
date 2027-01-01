@@ -900,7 +900,7 @@
    1133421
   ],
   "gain": 357,
-  "lose": 614,
+  "lose": 617,
   "towns": [
    [
     "Wolfsburg",
@@ -939,18 +939,74 @@
  "annual-districts": {
   "errors": [
    60.6,
-   34.2
+   34.5
   ],
   "districts": 170
  },
  "annual-ages": {
   "total": [
    1111428,
-   1114412
+   1114411
   ],
   "from65": [
    249462,
-   258874
+   258870
+  ]
+ },
+ "annual-students": {
+  "quarters": [
+   [
+    "Altes Hochschulviertel",
+    18.7,
+    10.0,
+    18.1,
+    19.2
+   ],
+   [
+    "Hagen",
+    15.3,
+    8.4,
+    16.1,
+    16.1
+   ],
+   [
+    "Kralenriede",
+    13.2,
+    10.9,
+    14.6,
+    14.0
+   ],
+   [
+    "Nordbahnhof",
+    16.6,
+    9.1,
+    12.6,
+    13.5
+   ],
+   [
+    "Neues Hochschulviertel",
+    12.6,
+    10.5,
+    12.3,
+    12.7
+   ],
+   [
+    "Petritor-Nord",
+    12.2,
+    8.2,
+    11.8,
+    12.0
+   ]
+  ],
+  "districts": 69,
+  "error": {
+   "census": 0.78,
+   "aged": 0.83,
+   "estimate": 0.33
+  },
+  "replaced": [
+   100,
+   16
   ]
  },
  "fuel-transfer": {

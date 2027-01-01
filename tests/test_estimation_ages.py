@@ -77,16 +77,26 @@ def test_rearranging_keeps_the_residents_of_every_cell_and_all_ages():
         np.testing.assert_allclose(new[groups == g].sum(0), values[groups == g].sum(0), atol=1e-6)
 
 
-def test_cells_whose_census_ages_are_no_guide_keep_the_ages_they_have():
+def test_cells_whose_census_ages_are_no_guide_only_grow_older():
     x, aged, values, groups = rearranged()
     unclear = np.zeros(len(x), bool)
     unclear[[3, 30]] = True
+    new = ages.renewed(x, aged, groups, years=3, unclear=unclear)
+    np.testing.assert_array_equal(new[unclear], aged[unclear])
+    np.testing.assert_allclose(new[groups == 0].sum(0), aged[groups == 0].sum(0))
     share = lambda v: v[unclear] / v[unclear].sum((1, 2), keepdims=True)
     free = ages.rearrange(x, aged, values, groups, years=3)
     kept = ages.rearrange(x, aged, values, groups, years=3, unclear=unclear)
     assert np.abs(share(kept) - share(values)).sum() < np.abs(share(free) - share(values)).sum() / 5
     np.testing.assert_allclose(kept.sum((1, 2)), values.sum((1, 2)), atol=1e-6)
     np.testing.assert_allclose(kept[groups == 1].sum(0), values[groups == 1].sum(0), atol=1e-6)
+
+
+def test_only_children_without_enough_adults_are_no_guide():
+    """A hall of residence has as many adults as households, give or take the noise of the census, and has to keep its students."""
+    hall, noise, family = [(20, 24, 40.0)], [(6, 12, 0.5), (40, 40, 0.3)], [(5, 9, 1.0), (35, 39, 1.0)]
+    households = np.array([404.0, 1.8, 6.0])
+    np.testing.assert_array_equal(ages.no_guide(town([hall, noise, family]), households), [False, True, False])
 
 
 STARTS = [0, 18, 65]
@@ -113,6 +123,14 @@ def test_a_register_that_agrees_with_the_model_changes_nothing():
     x, values, links = setting()
     model = ages.renewed(x, ages.grown(x, 2), np.zeros(len(x), int), years=2)
     goal = ages.register_goal(x, values, links, ["a", "b", "c"], register(districts(model, links)), years=2)
+    np.testing.assert_allclose(goal, districts(values, links), rtol=1e-6)
+
+
+def test_the_register_is_held_against_the_same_model_as_the_cells():
+    x, values, links = setting()
+    unclear = np.arange(len(x)) % 7 == 0
+    model = ages.renewed(x, ages.grown(x, 2), np.zeros(len(x), int), years=2, unclear=unclear)
+    goal = ages.register_goal(x, values, links, ["a", "b", "c"], register(districts(model, links)), years=2, unclear=unclear)
     np.testing.assert_allclose(goal, districts(values, links), rtol=1e-6)
 
 

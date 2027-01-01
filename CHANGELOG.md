@@ -21,9 +21,14 @@ was computed again.
   square kilometre falls from 18.9 to 12.9 percent of the residents. The [trained networks](docs/regional-estimates.md#building-model) ship with the package.
 - **New housing:** follows the official completions, and lost housing the official losses. Houses that were only drawn anew, or added to the map
   long after they were built, no longer count as new. 579 cells join those of the census, before it were 1,761.
-- **Result:** the change of 170 districts is off by 34.20 residents on average, before 34.51. Unchanged census shares are off by 60.60.
+- **Ages:** people no longer only grow older where they lived. They move, and others of their age take their place
+  ([method](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)). Before, the student quarters of Braunschweig had lost half of their students. In three towns, the
+  registers by district and age up to the end of 2024 are part of the estimate. The error of the age shares in Braunschweig falls from 0.81 to 0.33 points.
+- **Result:** the change of 170 districts is off by 34.50 residents on average, before 34.51. Unchanged census shares are off by 60.60.
+- **Recompute it:** `python -m cleancensus.estimation.greater_braunschweig` makes the grid from 29 input tables in four minutes and checks it. Before, the steps lay in study
+  folders outside this repository.
 - **Tools:** `tools/read_osm_buildings.py` reads the buildings of a map extract, `tools/train_building_model.py` trains and tests the networks.
-- **README:** six new animated figures on the method, the test, new housing, the change, the ages and the check against registers.
+- **README:** seven new animated figures on the method, the test, new housing, the change, the ages, the student quarters and the check against registers.
 
 ## Repository — 2027-01-01
 

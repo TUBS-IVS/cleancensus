@@ -41,15 +41,27 @@ def grown(census, years):
     return later
 
 
-def renewed(census, aged, groups, *, years, rate=None):
+def no_guide(census, households):
+    """Cells whose census ages are noise: more minors than adults, and fewer adults than households.
+
+    Every household needs an adult, so such a cell does not show who lives there. A hall of residence has as many
+    adults as households up to the noise of the census. It has no minors and stays a guide.
+    """
+    adults, minors = census[:, :, 18:].sum(axis=(1, 2)), census[:, :, :18].sum(axis=(1, 2))
+    return (minors > adults) & (adults < households)
+
+
+def renewed(census, aged, groups, *, years, rate=None, unclear=None):
     """Mix the residents who have grown older with the places of their age in the census.
 
     ``groups`` numbers the municipality of each cell. Its residents by sex and single age stay those of ``aged``.
+    Cells marked ``unclear`` (``no_guide``) only grow older.
     """
     stay = np.exp(-(moving_rate() if rate is None else rate) * (years + FRACTION))
+    guide = np.ones(len(census), bool) if unclear is None else ~unclear
     out = aged.copy()
     for group in np.unique(groups):
-        rows = np.flatnonzero(groups == group)
+        rows = np.flatnonzero((groups == group) & guide)
         have, want = census[rows].sum(0), aged[rows].sum(0)
         kept = np.where(have > 0, stay, 1.0)
         out[rows] = kept * aged[rows] + (1 - kept) * census[rows] * _ratio(want, have)
@@ -70,18 +82,14 @@ def rearrange(census, aged, values, groups, *, years, unclear=None):
     """Give the residents of ``values`` the ages of the renewal.
 
     The residents of every cell and the sexes and single ages of every municipality stay. Cells without residents in
-    the census keep the ages they have in ``values``, and so do the cells marked ``unclear``: a census with fewer
-    adults than households in a cell shows noise and not who lives there.
+    the census keep the ages they have in ``values``.
     """
     shape, out = values.shape, values.reshape(len(values), -1).copy()
-    new = renewed(census, aged, groups, years=years).reshape(out.shape)
+    new = renewed(census, aged, groups, years=years, unclear=unclear).reshape(out.shape)
     for group in np.unique(groups):
         rows = np.flatnonzero(groups == group)
         now = out[rows]
-        guide = new[rows].sum(1) > 0
-        if unclear is not None:
-            guide &= ~unclear[rows]
-        start = np.where(guide[:, None], new[rows], now)
+        start = np.where(new[rows].sum(1, keepdims=True) > 0, new[rows], now)
         people, ages = now.sum(1), now.sum(0)
         lost = (ages > 0) & (start[people > 0].sum(0) <= 0)
         start[:, lost] = now[:, lost]
@@ -101,13 +109,13 @@ def _margins(x, goal, rounds=200):
     return x
 
 
-def register_goal(census, values, links, districts, register, *, years, before=None):
+def register_goal(census, values, links, districts, register, *, years, before=None, unclear=None):
     """Residents of ``values`` by district and age group, corrected by what the register has shown.
 
     ``links`` holds the share of each cell in each district, ``register`` the published residents at the end of
     2022 + ``years``, its columns are the first ages of the groups. ``before`` is the same table for the end of 2022.
-    With it only the change counts, and a lasting gap between census and register stays out. The residents of every
-    district and of every age group stay those of ``values``.
+    With it only the change counts, and a lasting gap between census and register stays out. ``unclear`` marks the same
+    cells as in ``rearrange``. The residents of every district and of every age group stay those of ``values``.
     """
     starts = list(register.columns)
     groups = np.zeros(len(census), int)
@@ -116,7 +124,7 @@ def register_goal(census, values, links, districts, register, *, years, before=N
         seen = table.loc[districts].to_numpy(float)
         if not np.isfinite(seen).all() or (seen < 0).any() or list(table.columns) != starts:
             raise ValueError("Invalid residents by district and age in a register")
-        model = _by_district(renewed(census, grown(census, years), groups, years=years), links, starts)
+        model = _by_district(renewed(census, grown(census, years), groups, years=years, unclear=unclear), links, starts)
         return (seen - _margins(model, seen)) / seen.sum()
 
     extra = beyond(register, years)

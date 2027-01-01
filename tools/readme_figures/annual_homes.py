@@ -1,5 +1,8 @@
 """How the annual estimate learns where people live: house by house, tested in all of Germany, and new homes against old ones drawn late."""
 
+import numpy as np
+
+from cleancensus.estimation.ages import FRACTION, moving_rate
 from tools.readme_figures import svgkit as kit
 
 BLUE, GOLD, GREEN, VIOLET = kit.PUBLISHED, kit.RESTORED, kit.GREEN, kit.VIOLET
@@ -264,3 +267,64 @@ def ages(data, width):
         y += 116 if wide else 104
     body += [kit.path(f"M{x + 6} {y}v24", TEXT, 3), label("15 May 2022", x + 26, y + 21, 25), kit.box(x, y + 44, 14, 24, BLUE, 3), label("31 December 2025", x + 26, y + 65, 25)]
     return kit.document(width, h, "Three and a half years later", f"Age pyramid of the residents of private households in Greater Braunschweig, moving from the census to the end of 2025. From 65 years on there are {from65(new):,.0f} instead of {from65(old):,.0f} residents.", css, body), dict(total=[round(total(old)), round(total(new))], from65=[round(from65(old)), round(from65(new))])
+
+
+def students(data, width):
+    """Young people of six districts: in the census, grown older in place, and with others who take their place."""
+    wide, t, years = width == kit.WIDE, 14, 3 + FRACTION
+    grey = "#7d8bb5"
+    x, top, row = (36, 196, 72) if wide else (60, 312, 104)
+    start = 330 if wide else x
+    scale = (430 if wide else width - 2 * x - 90) / 20
+    css, body = "", [label(s, 36, 58 + 44 * i, 36, TEXT, 500) for i, s in enumerate(["Students move out, students move in"] if wide else ["Students move out,", "students move in"])]
+    sub = "Residents aged 18 to 24, percent"
+    body.append(kit.end(sub, width - 36, 57, 26, MUTED, 400) if wide else label(sub, 36, 148, 26, MUTED))
+    css += kit.loop("p1", "0%,22%{opacity:1}28%,97%{opacity:0}100%{opacity:1}", f"{t}s linear")
+    css += kit.loop("p2", "0%,28%{opacity:0}34%,50%{opacity:1}56%,100%{opacity:0}", f"{t}s linear")
+    css += kit.loop("p3", "0%,62%{opacity:0}68%,95%{opacity:1}99%,100%{opacity:0}", f"{t}s linear")
+    line = 124 if wide else 212
+    for name, color, content in (("p1 motion", BLUE, "15 May 2022: the census"), ("p2 motion", grey, "End of 2025, if everybody only grew older"),
+                                 ("p3", GOLD, "End of 2025, people move and others take their place")):
+        pieces = [content] if wide else kit.wrap(content, 28, width - 2 * x)
+        body.append(f'<g class="{name}">{"".join(label(s, x, line + 36 * i, 28, color, 500) for i, s in enumerate(pieces))}</g>')
+    for i, (name, census, aged, estimate, register) in enumerate(data["quarters"]):
+        y = top + row * i
+        low = y - 20 if wide else y + 18
+        css += kit.loop(f"s{i}", f"0%,22%{{transform:scaleX({census / estimate:.4f});fill:{BLUE}}}36%,50%{{transform:scaleX({aged / estimate:.4f});fill:{grey}}}"
+                        f"66%,95%{{transform:none;fill:{GOLD}}}100%{{transform:scaleX({census / estimate:.4f});fill:{BLUE}}}", f"{t}s ease-in-out", "transform-origin:0 0;")
+        body += [label(name, x, y + (7 if wide else 0), 26, TEXT), kit.box(start, low, scale * 20, 32, PANEL, 6),
+                 f'<g transform="translate({start} {low})"><rect class="s{i}" width="{kit.num(scale * estimate)}" height="32" rx="6" fill="{GOLD}"/></g>',
+                 f'<g class="p3">{kit.path(f"M{kit.num(start + scale * register)} {low - 7}v46", GREEN, 4)}</g>']
+        for phase, value, color in (("p1 motion", census, BLUE), ("p2 motion", aged, grey), ("p3", estimate, GOLD)):
+            body.append(f'<g class="{phase}">{kit.end(f"{value:.1f}", start + scale * 20 + 74, low + 26, 30, color)}</g>')
+    foot = top + row * 6 + (4 if wide else 20)
+    body += [kit.path(f"M{x + 4} {foot - 22}v28", GREEN, 4), label("register, end of 2025" if wide else "register at the end of 2025", x + 20, foot, 25, MUTED)]
+
+    # How much of every age is replaced by others of the same age.
+    gone = 1 - np.exp(-moving_rate() * years)
+    left, base, across, tall = (900, 372, 330, 176) if wide else (x, foot + 346, width - 2 * x, 220)
+    at = lambda age, share: f"{kit.num(left + across * age / 90)} {kit.num(base - tall * share)}"
+    curve = "L".join(at(a, gone[a]) for a in range(91))
+    heading = ["Replaced since the census,", "by age, percent"] if wide else ["Replaced since the census, by age, percent"]
+    css += kit.loop("curve", "0%,52%{stroke-dashoffset:100}66%,95%{stroke-dashoffset:0}100%{stroke-dashoffset:100}", f"{t}s ease-in-out", "stroke-dasharray:100;")
+    body += [label(s, left, base - tall - (62 if wide else 40) + 32 * i, 26, TEXT, 500) for i, s in enumerate(heading)]
+    body += [kit.path(f"M{left} {base}h{across}", LINE, 2), f'<path d="M{at(0, 0)}L{curve}L{at(90, 0)}Z" fill="{GOLD}" fill-opacity=".14"/>',
+             f'<path class="curve" pathLength="100" d="M{curve}" fill="none" stroke="{GOLD}" stroke-width="4" stroke-linejoin="round"/>']
+    body += [kit.mid(str(a), left + across * a / 90, base + 32, 23, MUTED, 400) for a in (20, 40, 60, 80)]
+    low, high = round(100 * float(gone[60])), round(100 * float(gone[22]))
+    body += [label(str(high), left + across * 30 / 90, base - tall + 20, 27, GOLD, 500), label(str(low), left + across * 58 / 90, base - tall * low / 100 - 14, 27, GOLD, 500)]
+    y = base + (104 if wide else 120)
+    right = width - (36 if wide else x)
+    body += [label(s, left, y + 32 * i, 26, TEXT, 500) for i, s in enumerate(kit.wrap(f"Error of the age shares, {data['districts']} districts, points", 26, right - left, 500))]
+    y += 32 * len(kit.wrap(f"Error of the age shares, {data['districts']} districts, points", 26, right - left, 500)) + 14
+    for name, key, color in (("only grown older", "aged", grey), ("with people who move", "estimate", GOLD)):
+        body += [label(name, left, y, 25, MUTED), kit.end(f"{data['error'][key]:.1f}", right, y + 4, 36, color)]
+        y += 46
+    note = "In Braunschweig, the register of 2024 by district and age is part of the estimate. The register of 2025 is not."
+    note = [note] if wide else kit.wrap(note, 24, width - 2 * x)
+    h = 700 if wide else y + 30 + 32 * len(note)
+    body += [label(s, 36 if wide else x, (h - 24 if wide else y + 14) + 32 * i, 24, MUTED) for i, s in enumerate(note)]
+    first = data["quarters"][0]
+    return kit.document(width, h, "Students move out, students move in", f"Share of residents aged 18 to 24 in six districts of Braunschweig. In {first[0]} the census has {first[1]} percent. If everybody only "
+                        f"grew older, {first[2]} percent would be left at the end of 2025. With people who move and are replaced it is {first[3]} percent, and the register has {first[4]}.", css, body), dict(
+                            quarters=data["quarters"], districts=data["districts"], error=data["error"], replaced=[high, low])

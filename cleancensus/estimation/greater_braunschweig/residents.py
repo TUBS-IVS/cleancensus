@@ -146,7 +146,7 @@ def town_shapes(inputs, city):
     return shapes[shapes.city.eq(city)].rename(columns={"district": "name"}).reset_index(drop=True)
 
 
-def follow_registers(inputs, table, start, values):
+def follow_registers(inputs, table, start, values, unclear):
     """Carry the residents by district and age of three town registers to the cells. See ``ages.register_goal``."""
     seen = inputs.csv("districts/registers_by_age.csv")
     last, first = f"{YEAR - 1}-12-31", "2022-12-31"
@@ -167,7 +167,8 @@ def follow_registers(inputs, table, start, values):
         share = sp.csr_matrix(
             (links.weight, (pd.Index(cells.id).get_indexer(links.cell_id), pd.Index(names).get_indexer(links.district))),
             shape=(len(rows), len(names)))
-        goal = ages.register_goal(start[rows], values[rows], share, names, now, years=YEARS - 1, before=before)
+        goal = ages.register_goal(start[rows], values[rows], share, names, now, years=YEARS - 1, before=before,
+                                  unclear=unclear[rows])
         values[rows] = ages.to_districts(values[rows], share, goal, list(now.columns))
     return values
 
@@ -179,12 +180,11 @@ def who_lives_where(inputs, table, source, cohort):
     start, aged = np.zeros(shape), np.zeros(shape)
     start[known] = source.loc[table.cell_id[known], h.AGES].to_numpy(float).reshape(-1, 2, 101)
     aged[known] = cohort.loc[table.cell_id[known]].to_numpy(float).reshape(-1, 2, 101)
-    # Every household needs an adult. Where the census shows fewer, its ages are noise and no guide for who moves in.
-    unclear = np.zeros(len(table), bool)
-    unclear[known] = (start[known][:, :, 18:].sum((1, 2))
-                      < source.loc[table.cell_id[known], h.HH_ADJ_100].to_numpy(float))
+    homes = np.zeros(len(table))
+    homes[known] = source.loc[table.cell_id[known], h.HH_ADJ_100].to_numpy(float)
+    unclear = ages.no_guide(start, homes)
     new = ages.rearrange(start, aged, values, pd.factorize(table.ars)[0], years=YEARS, unclear=unclear)
-    table[h.AGES] = follow_registers(inputs, table, start, new).reshape(len(table), -1)
+    table[h.AGES] = follow_registers(inputs, table, start, new, unclear).reshape(len(table), -1)
     return table
 
 
