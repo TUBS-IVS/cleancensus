@@ -58,21 +58,49 @@ def weights_for(z, prior, weights):
     return w
 
 
-def constrained(step, q, lower, upper, objective):
-    """Solve the small rank-deficient boundary case in primal coordinates."""
-    constraints = optimize.LinearConstraint(q.T, 0.0, 0.0)
-    fit = optimize.minimize(
-        objective,
-        np.zeros_like(step),
-        jac=True,
-        method="SLSQP",
-        constraints=[constraints],
-        bounds=optimize.Bounds(lower, upper),
-        options={"ftol": 1.0e-10, "maxiter": 150},
-    )
-    if not fit.success or np.abs(q.T @ fit.x).max() >= 1.0e-8:
-        raise ValueError(f"Constrained district fit failed: {fit.message}")
-    return fit.x
+def constrained(q, b, target, lower, upper, damping, *, rounds=100):
+    """The same fit by an interior point method, for municipalities with many cells at their limits.
+
+    Minimizes x'x / 2 + |b'x - target|^2 / (2 damping) with q'x = 0 within the limits. Each round solves one linear
+    system with a row per sum and per goal, so several thousand cells take seconds. Predictor and corrector after Mehrotra.
+    """
+    links = np.column_stack([q, b])
+    soft = np.r_[np.zeros(q.shape[1]), np.full(b.shape[1], damping)]
+    want = np.r_[np.zeros(q.shape[1]), target]
+    x, price = (lower + upper) / 2, np.zeros(links.shape[1])
+    hold_low, hold_high = np.ones(len(x)), np.ones(len(x))  # multipliers of the limits
+    for _ in range(rounds):
+        low, high = x - lower, upper - x
+        gap = (hold_low @ low + hold_high @ high) / (2 * len(x))
+        slope = links @ price + hold_low - hold_high - x
+        miss = want - links.T @ x - soft * price
+        if gap < 1e-11 and np.abs(slope).max() < 1e-9 and np.abs(miss).max() < 1e-10:
+            return x
+        weight = 1 / (1 + hold_low / low + hold_high / high)
+        system = (links.T * weight) @ links
+        system[np.diag_indices_from(system)] += soft + 1e-13 * np.trace(system) / len(system)
+        factor = linalg.cho_factor(system)
+
+        def direction(aim_low, aim_high):
+            pull = slope + aim_low / low - hold_low - aim_high / high + hold_high
+            dprice = linalg.cho_solve(factor, miss - links.T @ (weight * pull))
+            rest = miss - links.T @ (weight * (pull + links @ dprice)) - soft * dprice
+            dprice += linalg.cho_solve(factor, rest)
+            dx = weight * (pull + links @ dprice)
+            return dx, dprice, (aim_low - hold_low * dx) / low - hold_low, (aim_high + hold_high * dx) / high - hold_high
+
+        def longest(pairs):
+            return min([1.0, *(float((-v[d < 0] / d[d < 0]).min()) for v, d in pairs if (d < 0).any())])
+
+        dx, _, dlow, dhigh = direction(0.0, 0.0)
+        first, second = longest([(low, dx), (high, -dx)]), longest([(hold_low, dlow), (hold_high, dhigh)])
+        ahead = (low + first * dx) @ (hold_low + second * dlow) + (high - first * dx) @ (hold_high + second * dhigh)
+        centre = gap * (ahead / (2 * len(x)) / gap) ** 3
+        dx, dprice, dlow, dhigh = direction(centre - dx * dlow, centre + dx * dhigh)
+        far = 0.995 * longest([(low, dx), (high, -dx), (hold_low, dlow), (hold_high, dhigh)])
+        x, price = x + far * dx, price + far * dprice
+        hold_low, hold_high = hold_low + far * dlow, hold_high + far * dhigh
+    raise ValueError("Constrained district fit failed")
 
 
 def scaled(v, n):
@@ -196,14 +224,7 @@ def calibrate(z, w, prior, *, diagnostics=None):
     step = np.clip(mat @ opt.x, lower, upper)
     step, path = _polish(step, q, lower, upper)
     if np.abs(opt.jac).max() >= 2.0e-5 or np.abs(a.T @ step).max() >= 1.0e-7:
-
-        def primal(v):
-            errors = b.T @ v - target
-            return 0.5 * (v @ v + (errors @ errors) / damping), v + (
-                b @ errors
-            ) / damping
-
-        step = constrained(step, q, lower, upper, primal)
+        step = constrained(q, b, target, lower, upper, damping)
         path = "constrained"
     residual = np.abs(a.T @ step).max()
     record(path, residual)

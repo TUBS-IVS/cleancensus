@@ -5,6 +5,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import linprog
 
 from cleancensus.estimation import (
     calibration as cal,
@@ -27,7 +28,25 @@ def test_nearly_dependent_free_cells_do_not_force_an_unbounded_correction():
     np.testing.assert_array_equal(fixed[1:], step[1:])
 
 
-def test_local_shares_capacity_and_fixed_cells():
+def test_the_exact_fit_finds_the_optimum_with_many_cells_at_their_limits():
+    """Half of the cells cannot grow, and one sum rests on them almost alone. This is where the quick fit misses the sums."""
+    rng = np.random.default_rng(4)
+    n, m = 2000, 25
+    lower, upper = np.full(n, -.05), np.where(rng.random(n) < .5, 0., .05)
+    sums = rng.normal(size=(n, 12))
+    sums[:, 0] = np.where(upper == 0, 1., 1e-6)
+    q = np.linalg.qr(sums)[0]
+    b, target = rng.normal(size=(n, m)) / 10, rng.normal(size=m) * 2
+    x = cal.constrained(q, b, target, lower, upper, .1)
+    assert (x >= lower).all() and (x <= upper).all() and np.abs(q.T @ x).max() < 1e-8
+    # No other allowed choice is better: the best one against the slope of the misfit gains nothing.
+    slope = x + b @ (b.T @ x - target) / .1
+    best = linprog(slope, A_eq=q.T, b_eq=np.zeros(12), bounds=np.column_stack([lower, upper]))
+    misfit = x @ x / 2 + ((b.T @ x - target) ** 2).sum() / .2
+    assert best.success and slope @ x - best.fun < 1e-6 * misfit
+
+
+def test_local_shares_capacity_and_fixed_cells(monkeypatch):
     # Identical local profiles leave one transferable direction between districts.
     n = 6
     cols = list(dict.fromkeys([*cal.AGETOTAL, *cal.HH]))
@@ -63,6 +82,12 @@ def test_local_shares_capacity_and_fixed_cells():
     assert out.loc[2, h.POP] == pytest.approx(10.1)
     assert out.loc[3:, h.POP].eq(10).all()
     np.testing.assert_allclose(out[h.SIZE[0]], out[h.POP])
+    # If the quick fit misses the sums, the exact one finds the same grid.
+    with monkeypatch.context() as patch:
+        patch.setattr(cal, "_polish", lambda step, *_: (step + 1e-3, "none"))
+        exact = cal.calibrate(z, cal.weights_for(z, prior, weights), prior, diagnostics=diagnostics)
+    assert diagnostics[1]["path"] == "constrained"
+    np.testing.assert_allclose(exact[h.POP], out[h.POP], atol=1e-5)
     weights.loc[0, "weight"] = 0.75
     with pytest.raises(ValueError, match="sum to one"):
         cal.weights_for(z, prior, weights)
@@ -534,3 +559,21 @@ def test_district_fit_keeps_the_children_target_total():
     assert factor[2] > 1.01
     np.testing.assert_allclose(factor[:2], 1.0, atol=1e-6)
     assert out[h.POP].sum() == pytest.approx(60)
+
+
+def test_a_pooled_cell_never_gets_more_senior_households_than_seniors():
+    """Splitting the seniors of a pool by households alone put 0.00008 more into one cell than live there."""
+    cells = pd.DataFrame(0., index=range(3), columns=[h.CELL, *regional.cal.PRIV, *h.SIZE, *h.SENIOR])
+    cells[h.CELL] = ["a", "b", "c"]
+    cells[h.SIZE[0]], cells[h.SIZE[1]] = [1., 2., 1.], [1., 3., 0.]
+    cells["private_M_AGE_70"], cells["private_F_AGE_40"] = [.5, 6., 1.], [2.5, 2., 0.]
+    only, mixed, without = h.SENIOR
+    cells[only], cells[mixed], cells[without] = [.5, 2., 1.], 0., [1.5, 3., 0.]
+    keys = pd.DataFrame(dict(control_id=["pool", "pool", "single"], resolution=["1km_within_ars"] * 2 + ["100m"]))
+    wanted = pd.DataFrame([[3.5, 0., 3.5], [1., 0., 0.]], index=["pool", "single"], columns=h.SENIOR)
+    controls = pd.DataFrame(index=wanted.index)
+    regional.apply_seniors(cells, keys, controls, pd.DataFrame(index=["pool"]), wanted)
+    assert regional.senior_need(cells).le(cells["private_M_AGE_70"] + 1e-9).all()
+    np.testing.assert_allclose(cells.loc[:1, h.SENIOR].sum(), wanted.loc["pool"], atol=1e-9)
+    np.testing.assert_allclose(cells[h.SENIOR].sum(axis=1), cells[h.SIZE].sum(axis=1), atol=1e-9)
+    assert cells[h.SENIOR].min().min() >= 0

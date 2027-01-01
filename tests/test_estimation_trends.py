@@ -23,6 +23,64 @@ def _example():
     return prior, exposure, context, history, ages
 
 
+def test_change_preserves_local_levels_and_limits_growth_by_stock():
+    from cleancensus.estimation.trends import membership_trend
+
+    p, e, c, _, ages = _example()
+    ages.year = ages.year.map({2023: 2022, 2024: 2025})
+    ages.loc[ages.year == 2025, ["n1", "n2", "n3", "n4", "n5plus"]] *= 2
+    c["dwellings"] = [100., 48.25 + 17 / 24]
+    q, _ = membership_trend(p, e, c, None, ages, year=2025, anchor="change")
+    np.testing.assert_allclose(q, p, atol=1e-12, rtol=0)
+    ages.loc[ages.year == 2025, ["n1", "n3", "n4"]] = [44, 38, 28]
+    q, strength = membership_trend(p, e, c, None, ages, year=2025, anchor="change")
+    np.testing.assert_allclose(strength, [1., .5])
+    np.testing.assert_allclose(q[0, 0], [.22, .30, .19, .14, .10, .05])
+    np.testing.assert_allclose(q[1, 0], [.21, .30, .195, .145, .10, .05])
+    p[0, :, 4:] = [.15, 0.]
+    e[0, 0] = 0.
+    q, _ = membership_trend(p, e, c, None, ages, year=2025, anchor="change")
+    np.testing.assert_allclose(q[0, 0], [.22, .30, .19, .14, .15, 0.])
+    np.testing.assert_allclose(q.sum(axis=2), 1.)
+    ages.loc[ages.year == 2022, "n1"] = 0
+    with pytest.raises(ValueError, match="2022"):
+        membership_trend(p, e, c, None, ages, year=2025, anchor="change")
+    with pytest.raises(ValueError, match="anchor"):
+        membership_trend(p, e, c, None, ages, year=2025, anchor="unknown")
+
+
+def test_change_matches_age_bands_for_both_sexes_and_rejects_mixed_years():
+    from cleancensus.estimation.trends import membership_trend
+
+    p, e, c, _, ages = _example()
+    ages.year = ages.year.map({2023: 2022, 2024: 2025})
+    ages.loc[(ages.year == 2025) & (ages.age_min == 65), ["n1", "n2"]] = [30, 20]
+    q, _ = membership_trend(p, e, c, None, ages, year=2025, anchor="change")
+    expected = p.copy()
+    expected[:, np.tile(h.BANDS, 2) == 65, :2] = [.3, .2]
+    np.testing.assert_allclose(q, expected, rtol=0, atol=1e-12)
+    mixed = pd.concat([ages, ages[ages.year == 2022].assign(year=2024)])
+    with pytest.raises(ValueError, match="2024"):
+        membership_trend(p, e, c, None, mixed, year=2025, anchor="change")
+    with pytest.raises(ValueError, match="2022"):
+        membership_trend(p, e, c, None, ages[ages.year == 2025], year=2025, anchor="change")
+
+
+def test_census_anchor_preserves_members_and_households_before_the_trend():
+    from cleancensus.estimation.trends import census_anchor
+
+    p, e, c, _, _ = _example()
+    sizes = np.array([[22., 14., 7., 4., 1., 1.], [25., 11., 6., 4., 1., 1.]])
+    q = census_anchor(p, e, sizes, sizes.sum(1), c.open_size_mean.to_numpy())
+    np.testing.assert_allclose(q.sum(2), 1.)
+    fitted = (q * e[:, :, None]).sum(1) / np.arange(1, 7)
+    np.testing.assert_allclose(fitted.sum(1), sizes.sum(1), rtol=0, atol=1e-6)
+    np.testing.assert_allclose(fitted @ np.arange(1, 7), e.sum(1))
+    np.testing.assert_allclose(census_anchor(q, e, sizes, sizes.sum(1), c.open_size_mean.to_numpy()), q)
+    with pytest.raises(ValueError, match="infeasible"):
+        census_anchor(p, e, sizes, np.array([101., 48.]), c.open_size_mean.to_numpy())
+
+
 def test_pairs_count_members_and_do_not_mix_regions():
     from cleancensus.estimation.trends import membership_trend
 

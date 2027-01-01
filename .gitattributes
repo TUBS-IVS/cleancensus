@@ -6,3 +6,4 @@
 *.sh text eol=lf
 *.ttf binary
 docs/assets/readme/** linguist-generated=true
+*.npz binary

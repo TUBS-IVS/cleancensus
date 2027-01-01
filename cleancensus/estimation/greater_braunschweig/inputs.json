@@ -1,0 +1,118 @@
+{
+  "buildings/cadastre_housing.parquet": {
+    "sha256": "a89b13cfbe6380e07f143e6a6d0b3cb8933df6dd389b5e6854443382c3343334",
+    "content": "floor area of homes per cell in the official cadastre"
+  },
+  "buildings/residential_land.parquet": {
+    "sha256": "8816e45c3973a8713279ed8ab6b15d050cb64b50af0cb73192be9d0f7e2e7dfa",
+    "content": "residential land per cell, official cadastre 2026 and OpenStreetMap"
+  },
+  "buildings/weights.parquet": {
+    "sha256": "aae0dee9b70cdb5976370fc68c88b83825ddb4755c1287ea93b18331e0ac52cf",
+    "content": "residents per cell by the building model on the maps of 1 January 2023 and 2026, and the vacancy of the census"
+  },
+  "care/sites_2022.parquet": {
+    "sha256": "858cb53c076d8bd01b58c99194e27878de9a97f7e9141abb486b99630b28785f",
+    "content": "care homes and shared housing in OpenStreetMap, turn of 2022/23, by cell"
+  },
+  "care/sites_2025.parquet": {
+    "sha256": "3fe5d4d93bea583685f3bfa914dd94b8ef6233c91942d06eb83d5198968067c0",
+    "content": "the same at the turn of 2025/26"
+  },
+  "cells/census_2022.parquet": {
+    "sha256": "90c3ce69763f7e92be5a7dc3faa37a7f6db13646ab96a5ccb16f2bbc1d37e5a6",
+    "content": "CleanCensus 2022, cells of Greater Braunschweig and its edge"
+  },
+  "cells/columns.json": {
+    "sha256": "725b3ace19538bb7cd6995f06c580886702c5356a7bb7a0fa941862f28330e40",
+    "content": "columns of the census grid the estimate reads"
+  },
+  "cells/decisions.csv": {
+    "sha256": "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9",
+    "content": "cells whose municipality or use was reviewed by hand"
+  },
+  "cells/edge_squares.csv": {
+    "sha256": "727095c5fd430b97ad59a36bda35f92725ffd363f28d721f9a1f9a227203d42f",
+    "content": "km squares that reach beyond the region"
+  },
+  "cells/keys.csv": {
+    "sha256": "4985ec614ca1457cc3d16c925176e3a4ded683d167e772a52479db51c97773c4",
+    "content": "municipality of every census cell at the end of 2025, official boundaries and the reviewed cells"
+  },
+  "cells/reassigned.csv": {
+    "sha256": "d5e714324a451e61b6e4f62f1470612441fcd4dbf42ee0b3e1f9137484bb1c07",
+    "content": "reviewed cells with another municipality than in the building weights, empty for a cell outside the region"
+  },
+  "cells/region_types.csv": {
+    "sha256": "b22fb2a25c4c1c02fb57005e0cdd1d2d66b6f0ee85333fe5e7a19a2c396d27fe",
+    "content": "RegioStaR 2 and 7 by municipality"
+  },
+  "districts/dwellings_salzgitter_2024.csv": {
+    "sha256": "76ea649297f475cba83c312272d56c46fce6dc6ec1d490d6fdafd3e711e2ceae",
+    "content": "dwellings by district of Salzgitter, end of 2024"
+  },
+  "districts/new_housing.csv": {
+    "sha256": "ef3096d87104791a7cf3a5a286f8db327bfca9a1bdbf67a2c0632baa903c26a1",
+    "content": "expected residents of homes finished in 2025 by district"
+  },
+  "districts/prior_2024.csv": {
+    "sha256": "90f2701b1d8ce0df09ce9c2cf7d2823718f15716ec1b1fc4a53225d999eafc66",
+    "content": "residents, households and dwellings of 189 districts, end of 2024"
+  },
+  "districts/registers_by_age.csv": {
+    "sha256": "0c6f0afc4ab5b50f0cf675a08c7d5300f7bfdce3f20974746757348c0ee47e3b",
+    "content": "residents by district and age in three towns, end of 2022 to 2024"
+  },
+  "districts/residents.csv": {
+    "sha256": "b570afde891f84d6798cef1e06b6b19287530a52251ac2734a8892cc37dfb58c",
+    "content": "residents of 189 districts, end of 2022 and 2024"
+  },
+  "districts/shapes.parquet": {
+    "sha256": "b29c5381809e992686e4ef17d29ac8edba5cd5ace048f843881309cecd016bca",
+    "content": "outlines of the city districts"
+  },
+  "households/blocks.csv": {
+    "sha256": "6e5a45acad7b098e9767efadc1d049d9a4feec0361c6aeb03dc3870f15fa68d0",
+    "content": "municipality keys of that table in 2022 and 2025"
+  },
+  "households/families_2024.csv": {
+    "sha256": "a09f3067dd5111ed3b0b124738833967f2995a92db22d625261f84c95bde168d",
+    "content": "microcensus 2024, families with minors and minors in Lower Saxony, thousands"
+  },
+  "households/national_ages.csv": {
+    "sha256": "b7b500ce0131f84777b5d7411beadee8e48dcb8ddac9ef5f55be371d233ae18e",
+    "content": "microcensus, household size by age in Germany, 2022 to 2025"
+  },
+  "households/sizes_by_age.parquet": {
+    "sha256": "67801413a0446b65ed8344914fdff2ca8a9ebe46562a7b387c32e54deaca91c9",
+    "content": "census 2022, residents by household size, age and sex per municipality"
+  },
+  "profiles/evidence.csv": {
+    "sha256": "ceb95fb92a45140d8213acfdee9be9eb84e37c0ceba2e916e898d19c134de6ae",
+    "content": "what is known about the use of these cells"
+  },
+  "profiles/imputed.csv": {
+    "sha256": "7e5f39c6616a0cdfb8fa50f815f8c9c39feee463b258f87d37e56064c12822fe",
+    "content": "cells with residents and without a household profile"
+  },
+  "towns/age_targets.parquet": {
+    "sha256": "8c6b39336ee7b839be27441348e4b8345b104f93cf57c895a733f2ca0555e9b2",
+    "content": "official residents by sex and 17 age bands, end of 2025"
+  },
+  "towns/ages.csv": {
+    "sha256": "12b291584a9bffc1841c59caa24da45546604531e7846b365e09c867e34c9f27",
+    "content": "official residents by sex and single age or 23 bands, end of 2025"
+  },
+  "towns/dwellings.csv": {
+    "sha256": "cfebd524a253a43b73abe6b8e4a242ca3598dc3ff8cb6d8514d6044cdc3da99a",
+    "content": "official dwellings, end of 2025"
+  },
+  "towns/households_2022.csv": {
+    "sha256": "ac6cd83cf455f42fcc403615a2c17fd99a9fd6c298aae14a87521712f62ea18b",
+    "content": "households and mean size of the largest class by municipality in CleanCensus 2022"
+  },
+  "towns/markets.csv": {
+    "sha256": "608f1ad06b77eacfc99397bb4203f2da16f71effe27662c3e1bcffb419208958",
+    "content": "growth, completed dwellings and vacancy by municipality"
+  }
+}

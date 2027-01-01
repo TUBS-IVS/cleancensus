@@ -12,6 +12,8 @@ import pytest
 
 from cleancensus import hidden_cells, z22
 from cleancensus.ab90_grid import RULE_2022
+from cleancensus.estimation.bs2025 import TOTALS
+from cleancensus.estimation.buildings import DOUBT
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
@@ -23,6 +25,31 @@ from tools.readme_figures.germany import NORTH_TO_SOUTH
 from tools.release_evidence import report
 
 FIGURES = Path(__file__).parents[1] / "docs" / "assets" / "readme"
+
+
+def test_annual_figures_share_facts():
+    """All annual figures show one grid, and the wide and the narrow layout show the same numbers."""
+    panels, facts = figures(), {}
+    for key in ("method", "houses", "tested", "late", "change", "districts", "ages", "students"):
+        draw = panels["annual-" + key]
+        facts[key] = draw(kit.WIDE)[1]
+        assert facts[key] == draw(kit.PHONE)[1]
+    homes = load("annual-homes.json")
+    assert facts["change"]["residents"][1] == homes["totals"]["residents"] == TOTALS[2]
+    assert homes["totals"]["cells"] == TOTALS[0] and homes["totals"]["dwellings"] == TOTALS[3]
+    assert abs(facts["ages"]["total"][1] - homes["totals"]["private"]) <= 1
+    assert homes["totals"]["municipalities"] == facts["method"]["municipalities"] == TOTALS[1]
+    assert facts["districts"]["districts"] == 170
+    germany = facts["tested"]["types"][-1]
+    assert germany[0] == "Germany" and all(now < before for *_, before, now in facts["tested"]["types"])
+    assert homes["tested"]["parts"] == [0, 1, 2, 3, 4]
+    # Growing older in place empties the student quarters, and the estimate fills them again.
+    students = facts["students"]
+    assert all(aged < estimate for _, census, aged, estimate, register in students["quarters"])
+    assert students["error"]["estimate"] < students["error"]["aged"] and students["districts"] == 69
+    # The two quarters show what the text says: a census above the older map, and a census that agrees with it.
+    late, quarter = facts["late"]["late"], facts["late"]["quarter"]
+    assert late["census"] > DOUBT * late["map2022"] and quarter["census"] < DOUBT * quarter["map2022"]
 
 
 def test_the_committed_numbers_belong_to_the_current_tables_and_code():

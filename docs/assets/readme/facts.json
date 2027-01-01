@@ -812,125 +812,201 @@
    31258
   ]
  },
- "annual-square": {
-  "parent": "CRS3035RES1000mN3238000E4355000",
-  "cells": 72,
-  "census": 7239,
-  "estimate": 7439
+ "annual-method": {
+  "census": "2022-05-15",
+  "estimate": "2025-12-31",
+  "municipalities": 113
  },
- "annual-region": {
-  "squares": 2542,
-  "districts": 189,
+ "annual-houses": {
+  "example_residents": 35.0,
+  "example_census": 36
+ },
+ "annual-tested": {
+  "types": [
+   [
+    "Metropolis",
+    4638,
+    14.6,
+    13.4,
+    11.1
+   ],
+   [
+    "Regional city",
+    7252,
+    11.9,
+    15.5,
+    11.6
+   ],
+   [
+    "Town near a city",
+    33537,
+    21.1,
+    17.2,
+    12.5
+   ],
+   [
+    "Small town near a city",
+    26219,
+    5.1,
+    22.2,
+    15.0
+   ],
+   [
+    "Central city, rural region",
+    6513,
+    5.0,
+    18.3,
+    13.0
+   ],
+   [
+    "Town, rural region",
+    36086,
+    11.8,
+    20.4,
+    13.3
+   ],
+   [
+    "Village, rural region",
+    94863,
+    12.9,
+    25.5,
+    15.9
+   ],
+   [
+    "Germany",
+    209108,
+    82.5,
+    19.0,
+    13.1
+   ]
+  ],
+  "cells": 4802192
+ },
+ "annual-late": {
+  "late": {
+   "census": 316,
+   "map2022": 102,
+   "map2025": 471
+  },
+  "quarter": {
+   "census": 550,
+   "map2022": 562,
+   "map2025": 1128
+  }
+ },
+ "annual-change": {
+  "residents": [
+   1130909,
+   1133421
+  ],
+  "gain": 354,
+  "lose": 609,
   "towns": [
    [
-    "Braunschweig",
-    34,
-    61,
-    74,
-    37.32
-   ],
-   [
-    "Salzgitter",
-    22,
-    73,
-    31,
-    26.02
-   ],
-   [
     "Wolfsburg",
-    50,
-    47,
-    41,
-    40.77
+    2668
    ],
    [
-    "Langelsheim",
-    23,
-    99,
-    8,
-    14.72
-   ],
-   [
-    "Peine",
-    15,
-    56,
-    14,
-    33.84
-   ],
-   [
-    "Cremlingen",
-    42,
-    61,
-    10,
-    12.31
+    "Gifhorn",
+    810
    ],
    [
     "Wolfenbüttel",
-    38,
-    72,
-    11,
-    36.37
+    761
+   ],
+   [
+    "Peine",
+    729
+   ],
+   [
+    "Braunlage",
+    -349
+   ],
+   [
+    "Langelsheim",
+    -318
+   ],
+   [
+    "Bad Harzburg",
+    -314
+   ],
+   [
+    "Clausthal-Zellerfeld",
+    -265
    ]
   ]
  },
- "annual-coverage": {
-  "municipalities": 113,
-  "local": 7,
-  "districts": 189,
-  "stock": 1,
-  "stock_districts": 41,
-  "national": 10753,
-  "single": 7,
-  "both": 5,
-  "before": 51.6446,
-  "after": 33.6212,
-  "previous_shares": 29.64
+ "annual-districts": {
+  "errors": [
+   60.6,
+   34.5
+  ],
+  "districts": 170
  },
- "annual-training": {
-  "train": 2609040,
-  "test": 406322,
-  "districts": 39,
-  "models": [
-   {
-    "id": "C3",
-    "features": 9,
-    "seconds": 43.43,
-    "cell_mae": 12.03385,
-    "change_mae": 46.00413,
-    "last_year_mae": 31.04755
-   },
-   {
-    "id": "C4",
-    "features": 50,
-    "seconds": 94.71,
-    "cell_mae": 11.08761,
-    "change_mae": 44.96222,
-    "last_year_mae": 32.16592
-   },
-   {
-    "id": "C4NN",
-    "features": 50,
-    "seconds": 100.93,
-    "cell_mae": 11.1164,
-    "change_mae": 41.79491,
-    "last_year_mae": 32.74062
-   }
+ "annual-ages": {
+  "total": [
+   1111428,
+   1114411
   ],
-  "training_seconds": 243.55,
-  "aggregation_seconds": 64.42,
-  "validation_seconds": 9.1,
-  "four_years_seconds": 21.01,
-  "network": [
-   64,
-   32
+  "from65": [
+   249462,
+   258868
+  ]
+ },
+ "annual-students": {
+  "quarters": [
+   [
+    "Altes Hochschulviertel",
+    19.6,
+    10.0,
+    17.9,
+    19.2
+   ],
+   [
+    "Hagen",
+    16.0,
+    8.4,
+    15.9,
+    16.1
+   ],
+   [
+    "Kralenriede",
+    13.7,
+    10.5,
+    14.3,
+    14.0
+   ],
+   [
+    "Nordbahnhof",
+    17.4,
+    9.1,
+    12.5,
+    13.5
+   ],
+   [
+    "Neues Hochschulviertel",
+    13.1,
+    10.3,
+    12.1,
+    12.7
+   ],
+   [
+    "Petritor-Nord",
+    12.7,
+    8.0,
+    11.7,
+    12.0
+   ]
   ],
-  "epochs": 12,
-  "buildings": 35115853,
-  "excluded_km10": [
-   28.9,
-   24.6,
-   7.7,
-   13.4
+  "districts": 69,
+  "error": {
+   "census": 0.85,
+   "aged": 0.83,
+   "estimate": 0.36
+  },
+  "replaced": [
+   100,
+   18
   ]
  },
  "fuel-transfer": {
