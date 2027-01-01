@@ -445,5 +445,6 @@ def test_the_release_changes_ages_households_and_residuals_in_one_file(tmp_path,
     changed = {*h._CATEGORIES, "other"} | {c for c in frame if c.startswith(("AGE_", "M_", "F_"))}
     pd.testing.assert_frame_equal(new.drop(columns=changed), frame.drop(columns=changed))
     fit = read_fit(tmp_path / "new.parquet")
-    assert (fit["ab90_reference"], fit["household_rule"], fit["household_strength"]) == ("v8_midctrl_dn", "noise_anchors", RULE_2022.strength)
+    assert (fit["ab90_reference"], fit["household_rule"]) == ("v8_midctrl_dn", "noise_anchors")
+    assert (fit["household_strength"], fit["household_gap_tolerance"]) == (RULE_2022.strength, RULE_2022.gap_tolerance)
     assert (fit["cell_ages"], fit["residual_reference"]) == ("fine_age_groups", "v8_midctrl_dn")

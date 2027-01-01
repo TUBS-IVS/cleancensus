@@ -19,8 +19,8 @@ uv run cleancensus --config superseded/config_v82.toml
 uv run cleancensus --config superseded/config_v10.toml
 ```
 
-**A variant** needs survey records that are not part of the repository. Its report names the inputs and the commands. G to H+ use
-more packages (`tools/requirements-gh.txt`, H+ also `tools/requirements-hplus.txt`), with the commands in the last section of
+**A variant** needs survey records that are not part of the repository. Its report names the inputs and the commands. G to O use
+more packages (`tools/requirements-gh.txt`, from H+ on also `tools/requirements-hplus.txt`), with the commands in the last section of
 [`VARIANT_HPLUS_BRAUNSCHWEIG.md`](https://github.com/TUBS-IVS/cleancensus/blob/aebbd31/docs/VARIANT_HPLUS_BRAUNSCHWEIG.md).
 
 ## Versions of the national grids
@@ -67,9 +67,9 @@ Two more attempts:
 - **Unrounded targets for PopulationSim.** Three of 60 areas were computed again with differently rounded targets, once each.
   Largely unrounded targets lowered the error against the 38 targets before rounding from 32.47 to 30.60 % and raised the error
   against the 44 rounded targets from 13.26 to 14.07 %. Only 193 of the 2,210 cells lie in the city.
-- **Buildings and dwellings fitted together** (`cleancensus/buildings.py`). In the city, the dwelling shares beyond the capacity of
-  their buildings fell from 32,583 to 9,962, but dwellings without a building of their type rose from 5,423 to 6,733. The fit was
-  kept for diagnosis only.
+- **Buildings and dwellings fitted together** (`cleancensus/buildings.py`). In the city, the dwelling shares below or above the
+  capacity limits of their buildings fell from 32,583 to 9,962, but dwellings without a building of their type rose from 5,423 to
+  6,733. The fit was kept for diagnosis only.
 
 Files at `aebbd31`, the reports are in German: `docs/CLEANCENSUS_2026-12-21.md` (overview), `docs/JOINT_PILOT_REPORT.md` (A to C),
 `docs/VARIANT_*.md` (D to O), `docs/UEBERGABE_CLEANCENSUS_IPF_POPSIM.md` and `docs/CLEANCENSUS_IPF_POPSIM.md` (rounding),
