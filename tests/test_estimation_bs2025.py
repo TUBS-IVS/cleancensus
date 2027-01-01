@@ -64,6 +64,17 @@ def test_both_geographies_match_and_external_cells_stay_out():
             bs2025.check_geography(rows, change)
 
 
+def test_a_reviewed_cell_without_residents_may_stay_out_of_the_grid():
+    counts = dict(housing=35, sliver=1, external=3, building=5, later=4, mixed=1)
+    rows = pd.DataFrame({"decision": np.repeat(list(counts), list(counts.values())), "target": "031010000000", "old": "031010000000"})
+    grid = pd.DataFrame({h.ARS: rows.target[~rows.decision.eq("external")]})
+    sliver = rows.index[rows.decision.eq("sliver")]
+    bs2025.check_geography(rows, grid.drop(index=sliver), empty=sliver)
+    for table, empty in [(grid.drop(index=sliver), ()), (grid, sliver), (grid.drop(index=sliver), ["unknown"])]:
+        with pytest.raises(ValueError):
+            bs2025.check_geography(rows, table, empty=empty)
+
+
 def test_receipt_checks_the_whole_archive(tmp_path, monkeypatch):
     import json
 

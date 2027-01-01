@@ -26,6 +26,8 @@ GEOMETRIC = {
     "CRS3035RES100mN3246500E4328600": "031570002002",
 }
 OUTSIDE = "CRS3035RES100mN3221300E4333300"
+# Reviewed, but without residents in the census and without new housing since.
+EMPTY = ()
 DECISIONS = "d995288e391eac548a083192d69cd4fa1770f3a4f6229ad28debf71fc9f67fe9"
 # The independent enumeration is keyed by control ID, which can survive a refit.
 # A different grid, enumeration or register comparison requires a new review.
@@ -69,14 +71,16 @@ def check_residuals(controls, errors):
         raise ValueError("Incomplete or infeasible household enumeration")
 
 
-def check_geography(rows, grid):
+def check_geography(rows, grid, empty=EMPTY):
+    """The grid must follow the reviewed assignments. ``empty`` cells have no residents and are no part of it."""
     outside = rows.decision.eq("external")
-    expected = rows.target[~outside]
+    expected = rows.target[~outside & ~rows.index.isin(empty)]
     if (not grid.index.is_unique or not rows.index.is_unique
             or rows.decision.value_counts(dropna=False).to_dict()
             != dict(housing=35, sliver=1, external=3, building=5, later=4, mixed=1)
             or not grid[h.ARS].reindex(expected.index).equals(expected)
-            or grid.index.intersection(rows.index[outside]).size
+            or grid.index.intersection([*rows.index[outside], *empty]).size
+            or not set(empty) <= set(rows.index[~outside])
             or not rows.target[outside].eq(rows.old[outside]).all()):
         raise ValueError("Grid differs from reviewed municipal assignments")
 
