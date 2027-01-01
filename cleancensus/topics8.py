@@ -1,6 +1,6 @@
 """topics8 stage: harmonize the 8 ORIGINAL categorical topics (10km -> 1km -> 100m).
 
-Port of notebooks_archive/other_binned_data.ipynb (cell 1 main block + cell 2 orphan pass),
+Port of the notebook other_binned_data.ipynb (cell 1 main block + cell 2 orphan pass),
 with the happyorphans imputation run INLINE after the 100m downscale instead of as a
 separate second pass.
 

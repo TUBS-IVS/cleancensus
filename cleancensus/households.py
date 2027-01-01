@@ -1,4 +1,4 @@
-"""Local reconciliation of adjusted household tables for the joint pilot."""
+"""Linked household tables of a cell: their categories, shared groups and limits."""
 
 import numpy as np
 import pandas as pd

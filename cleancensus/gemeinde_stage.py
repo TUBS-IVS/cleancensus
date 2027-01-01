@@ -1,6 +1,6 @@
 """Gemeinde stage: join Gemeinde/Kreis/ARS attributes onto 100m cells.
 
-Ported faithfully from notebooks_archive/gender.ipynb cell [4]:
+Ported faithfully from the notebook gender.ipynb (docs/EARLIER_ATTEMPTS.md), cell [4]:
   "Merge Gemeinde (and Kreis etc) info onto census 100m cells -> Parquet (streaming)"
 
 The stage performs a spatial join of 100m cell centroids (EPSG:3035 LAEA) against

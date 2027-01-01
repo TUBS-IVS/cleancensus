@@ -695,11 +695,8 @@ second run ([details](docs/CONFIG.md#national-build)).
 | [`config_base_grids.toml`](config_base_grids.toml) | Base grids, the first of the two national runs |
 | `config_mid_controls.toml` | National fit without the [regression against census noise](#regression-against-the-census-noise) |
 | `config_full.toml` | All 22 topics with independent category balancing, without the national household adjustment |
-| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship |
 | `config_demo.toml` | Braunschweig subset using national intermediates from e.g. `config_full.toml` |
-| `config_e2e.toml` | National test of all stages |
 | `config.example.toml` | Template for [prepared input files](#prepared-input-files) |
-| [`superseded/`](superseded) | Profiles of former national grids, only to compute them again |
 
 ### Run time and memory
 
@@ -827,16 +824,11 @@ municipalities are suppressed. With `--fill harmonize`, only these gaps are esti
 workbooks with the regional tables are downloaded by hand. Their sources, the categories and the comparison with the travel survey
 MiD are described in [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md).
 
-### Braunschweig pilot
+### Earlier attempts
 
-The [pilot overview](docs/CLEANCENSUS_2026-12-21.md) compares several methods that assign whole households and their travel days to
-the 100 m cells. The [summary](docs/CLEANCENSUS_IPF_POPSIM.md) and the [detailed handover](docs/UEBERGABE_CLEANCENSUS_IPF_POPSIM.md)
-explain the trials on rounding the controls, their limits and the reproduction of the
-[aggregated comparison](docs/results/braunschweig/replay_metrics.csv). These reports are in German. The comparison covers 2,210
-cells in eight districts, 193 of them in the city of Braunschweig. The experiments do not change the national pipeline.
-
-The [pilot instructions](docs/JOINT_PILOT_REPORT.md) describe the additional input data. In the commands, `project-server` stands
-for the SSH name of the server used. Survey records, intermediate files and local environments are not part of this repository.
+Former versions of the grids and the methods that were tried and not adopted, for example to place whole survey households in the
+cells, are listed in [`docs/EARLIER_ATTEMPTS.md`](docs/EARLIER_ATTEMPTS.md) with their results and the place of their files in the
+history.
 
 ## Annual estimates
 
@@ -971,22 +963,19 @@ from new housing. A missing residential code alone leaves the estimate unchanged
 | `cleancensus/sanity.py`, `consistency.py`, `plausibility.py` | Checks and reports |
 | `cleancensus/gemeinde_controls.py` | Municipal tables |
 | `cleancensus/parallel.py`, `atomic.py`, `logsetup.py`, `progress.py`, `report.py`, `theme.py` | Worker processes, writing of files, terminal output |
-| `cleancensus/households.py`, `buildings.py` | Functions of the Braunschweig pilot |
+| `cleancensus/households.py` | Linked household tables, their shared groups and limits |
 | `tools/download_raw_data.sh`, `verify_raw_data.py`, `download_zensus_grid.py` | Download and check of the raw data |
 | `tools/denoise_check.py` | Acceptance test of the regression |
 | `tools/household_release.py`, `release_evidence.py` | Acceptance test of the finished grids and the [figures](docs/results/cleancensus_2022) quoted here |
 | `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two runs |
 | `tools/make_hero_figure.py`, `make_attribute_gallery.py`, [`readme_figures/`](tools/readme_figures/README.md) | Maps and animated figures of this page |
-| `tools/joint_pilot.py`, `bs_extract.py`, `bs_replay.py`, `mid_exchange.py`, `synpop_pilot.py`, `variant_*.py` | Experiments of the Braunschweig pilot |
-| `docs/` | [Method](docs/METHOD.md), [data](docs/DATA.md), [configuration](docs/CONFIG.md), [raw data](docs/RAW_DOWNLOAD.md), [municipal tables](docs/GEMEINDE_CONTROLS.md), [design notes](docs/superpowers/specs) and reports |
+| `docs/` | [Method](docs/METHOD.md), [data](docs/DATA.md), [configuration](docs/CONFIG.md), [raw data](docs/RAW_DOWNLOAD.md), [municipal tables](docs/GEMEINDE_CONTROLS.md), [earlier attempts](docs/EARLIER_ATTEMPTS.md) and [design notes](docs/superpowers/specs) |
 | `tests/` | Tests with synthetic data and optional reference data |
-| `notebooks_archive/` | Original notebooks |
 | `data/` | Not in Git: raw data (`raw/`), intermediate files (`work/`, `work_denoise/`), prepared input files (`inputs/`) and results (`outputs/`) |
 
 </details>
 
-The tests are started with `uv run python -m pytest -q -rs tests`, which also lists the skipped ones and their reasons. The
-learning and optimization experiments of the pilot require [additional packages](docs/VARIANT_HPLUS_BRAUNSCHWEIG.md). On Windows,
+The tests are started with `uv run python -m pytest -q -rs tests`, which also lists the skipped ones and their reasons. On Windows,
 the download tests need the folder `usr/bin` of Git for Windows at the beginning of the PATH, and the tests of
 `tools/verify_root.py` need the permission to create symbolic links.
 

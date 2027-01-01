@@ -204,7 +204,7 @@ else
 
   CHECK THE GEO LEVEL. The default export is Bundesland-level and will NOT work:
   gender_stage.py needs one column per Gemeinde keyed by 12-digit ARS
-  (see docs/GENDER_GATE_REPORT.md:9). A Länder-level file fails in
+  (see docs/EARLIER_ATTEMPTS.md, gender report). A Länder-level file fails in
   _build_geo_schema with "Geo header line not found."
 EOF
 fi

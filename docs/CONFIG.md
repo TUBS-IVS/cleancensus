@@ -295,9 +295,8 @@ A lower shortfall measures consistency under these assumptions. It does not esta
 residence definitions. See the [national results](RELEASES.md) and check a new release with
 [`tools.household_release`](DATA.md#tools-that-check-the-output).
 
-**Superseded versions** can still be computed with the profiles in [`superseded/`](../superseded): `config_v82.toml` and then
-`config_v10.toml` for v10, `config_v81.toml` and then `config_v9.toml` for v9. Their second step, `residuals`, starts from the finished
-first one. The earlier experimental tag `v9_midctrl_dn` differs from the release `v9_ab90_midctrl_dn`.
+**Superseded versions** are no longer built by this code. Their profiles and the commit that computes them are listed under
+[earlier attempts](EARLIER_ATTEMPTS.md#versions-of-the-national-grids).
 
 The general raw-data profiles use the residual correction during the 100 m fit. When upgrading an earlier full-catalog run,
 recompute from `topics8_100m` with `--force` in a separate output directory or use a fresh workspace. Older cached tables can predate

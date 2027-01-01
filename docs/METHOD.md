@@ -552,9 +552,6 @@ The figure uses the finished grids. The full solution is the base grid plus the 
 regression of the published mean age of a cell on the shares of the household sizes, both relative to their square, weighted by
 residents and tested five times on squares that were left out. Right: residents missing beyond 1.41 per cell, relative to the base grid.
 
-The superseded versions v8.1 to v10 went the full way without a tolerance. Their anchors were only the rows whose sizes add to
-the household total and fit the population, and a dash gave no anchor.
-
 The implementation allows a numerical reserve of `1e-7` where needed and checks the solution at `1e-6`.
 A conflict with the residents of an age group may grow by 0.0001 persons in the last step, since the tables of the base grids differ by rounding
 residues. These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.

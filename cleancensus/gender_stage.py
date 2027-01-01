@@ -1,6 +1,6 @@
 """Gender stage: male/female age split at 100m + orphan backfill.
 
-Ported faithfully from notebooks_archive/gender.ipynb cells [0]/[1] (reference
+Ported faithfully from the notebook gender.ipynb (docs/EARLIER_ATTEMPTS.md), cells [0]/[1] (reference
 loading), [6] (gender split), and [8] (backfill).
 
 The stage consists of three logical parts:

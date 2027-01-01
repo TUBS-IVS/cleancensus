@@ -10,12 +10,12 @@ from cleancensus import theme as _theme
 
 def _cfg():
     return SimpleNamespace(
-        config_path=Path("config_e2e.toml"),
+        config_path=Path("config_full.toml"),
         derived_tenure=True,
         derived_vacancy=True,
         sanity="fail",
         mode="national",
-        version_tag="e2e",
+        version_tag="full",
     )
 
 
@@ -28,9 +28,9 @@ def _steps():
 def test_banner_plain_contains_key_facts():
     out = report.render_banner(_cfg(), _steps(), color=False)
     assert "cleancensus" in out
-    assert "config_e2e.toml" in out
+    assert "config_full.toml" in out
     assert "national" in out
-    assert "version_tag = e2e" in out
+    assert "version_tag = full" in out
     assert "(13)" in out
     assert "\x1b[" not in out  # no ANSI when color off
 
