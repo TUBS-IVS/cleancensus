@@ -42,6 +42,14 @@ def test_annual_figures_share_facts():
     assert abs(facts["ages"]["total"][1] - homes["totals"]["private"]) <= 1
     assert homes["totals"]["municipalities"] == facts["method"]["municipalities"] == TOTALS[1]
     assert facts["districts"]["districts"] == 170
+    errors = facts["districts"]["errors"]
+    for width in (kit.WIDE, kit.PHONE):  # what is drawn, not only what the table holds
+        drawn = re.search(r"<desc[^>]*>(.*?)</desc>", panels["annual-districts"](width)[0], re.S)[1]
+        assert re.findall(r"\d+\.\d", drawn) == [f"{errors[guess]:.1f}" for guess in ("census", "estimate", "register")]
+    assert errors["register"] < errors["estimate"] < errors["census"]  # the estimate is no better than the registers that it knows, and the texts say so
+    for page in ("README.md", "docs/regional-estimates.md"):
+        text = " ".join((ROOT / page).read_text(encoding="utf-8").split())
+        assert all(f"{error:.1f}" in text for error in errors.values()) and "What the estimate adds are the cells, ages and households inside the districts" in text, page
     germany = facts["tested"]["types"][-1]
     assert germany[0] == "Germany" and all(now < before for *_, before, now in facts["tested"]["types"])
     assert homes["tested"]["parts"] == [0, 1, 2, 3, 4]
@@ -286,11 +294,18 @@ def test_the_bochum_square_and_the_national_fuel_check_are_separate():
 def test_the_national_diagram_covers_the_configured_topics():
     from cleancensus.config import load_config
     from cleancensus.residual_grid import independent_specs
+    from cleancensus.topics import RAW_TOPICS
     from cleancensus import households
 
     cfg = load_config(FIGURES.parents[2] / "config_cleancensus_2022.toml")
     assert len(independent_specs(cfg)) == 7
     assert len(households._TOPICS) == 4 and households._COUNT == 21
+    # Of all topics of the software, the release holds the base topics and the ones named in its profile.
+    extra = [name for tier in RAW_TOPICS.values() for name, *_ in tier]
+    everything, held = len(load("topics.json")), len(load("topics.json")) - len(extra) + len(cfg.topics)
+    assert set(cfg.topics) < set(extra) and (everything, held) == (22, 12)
+    assert "with twelve topics" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "CleanCensus 2022 holds twelve" in (ROOT / "docs/RESULTS.md").read_text(encoding="utf-8")
     for page in SHOWN_IN[:3]:
         text = (ROOT / page).read_text(encoding="utf-8")
         assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", text, re.I), page
@@ -325,9 +340,17 @@ def test_the_journey_follows_the_method_and_shows_recorded_numbers():
     assert [numbers[name].replace(",", "") for name in ("Published tables", "Fine-tune and check", "CleanCensus 2022", "31 December 2025")] == [
         str(n) for n in (*release["above_five"], release["cells"], homes["residents"])]
     assert numbers["Fit from coarse to fine"] == "211,444" and numbers["Meet the official totals"] == str(TOTALS[1])
+    # The other four against the documentation and the table of the topics.
+    method_page, annual_page = (" ".join((ROOT / page).read_text(encoding="utf-8").split()) for page in ("docs/HOW_IT_WORKS.md", "docs/regional-estimates.md"))
+    floor_area = load("topics.json")["Wohnflaeche"]
+    assert numbers["Estimate what is hidden"] == f"{(floor_area['10km'] - floor_area['100m']) / 1e6:.1f} million"
+    assert f"{numbers['Correct the noise']} in total" in method_page
+    assert f"cells with {numbers['An AI model reads the map']} buildings" in annual_page
+    assert f"{numbers['Time passes'].replace(' %', ' percent')} have stayed" in annual_page
     # The houses follow the cells: nobody lives in 2022 where the new quarter, a garage or a tree stands.
     assert all(stack.HEIGHTS[j][i] == "0" for i, j in (*journey.NEW, *journey.SHEDS, *journey.TREES))
     assert all((stack.HEIGHTS[j][i] == "0") == (residents == 0) for i, j, residents in journey.TOLD)
+    assert all(stack.HEIGHTS[j][i] != "0" or (i, j) in journey.NEW for (i, j), *_ in journey.MOVES)
     for svg in (wide, phone):
         still = re.sub(r'class="[^"]*motion"', "", svg)  # without motion, one finish is left
         assert all(f'class="{name}{k}"' not in still for name in "pe" for k in range(10) if k != journey.CENSUS)

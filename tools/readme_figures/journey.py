@@ -33,7 +33,7 @@ COUNTED = ("residents", "ages", "homes")  # official counts of a municipality
 STUDENT, FAMILY, NEWCOMER = kit.PINK, WHITE, kit.RESTORED
 MOVES = (((2, 1), 0, STUDENT, True), ((2, 1), 1, STUDENT, False), ((1, 4), 0, STUDENT, True), ((1, 4), 0, STUDENT, False), ((5, 2), 1, FAMILY, True),
          ((5, 2), 1, FAMILY, False), ((5, 5), 1, NEWCOMER, False), ((6, 4), 1, NEWCOMER, False), ((4, 6), 0, NEWCOMER, False), ((7, 6), 1, FAMILY, True),
-         ((3, 8), 0, FAMILY, False), ((5, 6), 0, NEWCOMER, False))
+         ((2, 8), 0, FAMILY, False), ((5, 6), 0, NEWCOMER, False))
 WALL, ROOF, LIT, GLOW, ROAD, TREE, SHED = "#c9d3ee", "#7f8fbd", "#ffe2b8", kit.RESTORED, "#1f2c5c", "#22654f", "#56658f"
 DIM = "#3d4c80"  # what is still ahead
 CENSUS = 5  # the stop that ends the census part
@@ -68,9 +68,9 @@ def stops(release: dict, topics: dict, tables: list[dict], homes: dict) -> list[
         Stop("3", "Hidden numbers", "Estimate what is hidden", "What one table leaves out, another one shows.",
              f"{missing:.1f} million", "dwellings are missing in the cells of a single table", kit.RESTORED, 5.2),
         Stop("4", "Fit", "Fit from coarse to fine", "First 10 km, then 1 km, then 100 m. Cells and sums are scaled in turn until both agree.",
-             f"{squares.pop():,}", f"squares agree with their cells in all {len(tables)} independent tables", kit.PINK, 5.6),
-        Stop("5", "Fine-tune", "Fine-tune and check", "Cells trade household sizes until the households fit the people who live there.",
-             f"{left:,}", f"contradictory cells are left of {short:,}", kit.GREEN, 5.2),
+             f"{squares.pop():,}", f"squares match their cells in the finished grid, checked in {len(tables)} tables", kit.PINK, 5.6),
+        Stop("5", "Fine-tune", "Fine-tune and check", "Cells trade household sizes, so that the households fit the residents better.",
+             f"{left:,}", f"cells are short by more than five residents, instead of {short:,}", kit.GREEN, 5.2),
         Stop("", "CleanCensus 2022", "CleanCensus 2022", "One grid for all of Germany whose tables fit together.",
              f"{release['cells']:,}", "cells of 100 m on census day", kit.GREEN, 4.2),
         Stop("6", "AI model", "An AI model reads the map", "A neural network has learned from the census how many people live in which house.",
@@ -335,8 +335,8 @@ class Journey:
         light = ""
         for n, (u, v) in enumerate(middles):
             d = "".join(f"M{num(u)} {num(v)}L{num(p)} {num(q)}" for p, q in (self.above(i, j, 6) for i, j in gaps[n::len(HIDDEN)]))
-            light += (f'<g class="pop"{late(begin + .5 + .45 * n)}>{path(d, kit.RESTORED, 1.4, chr(39).join(("stroke-opacity=", ".3", "")))}</g>'
-                      + path(d, "#fff", 6, f'class="run motion"{late(begin + .6 + .45 * n)}'))
+            rays = path(d, kit.RESTORED, 1.4, 'stroke-opacity=".3"')
+            light += f'<g class="pop"{late(begin + .5 + .45 * n)}>{rays}</g>' + path(d, "#fff", 6, f'class="run motion"{late(begin + .6 + .45 * n)}')
         return self.during("w", 2, light + words, 0, -.3)
 
     def sums(self, name: str, k: int, words: tuple[str, ...], locked: bool) -> str:
@@ -372,7 +372,8 @@ class Journey:
         edges = ["".join(f"M{num(a)} {num(b)}L{num(c)} {num(d)}" for a, b in left for c, d in right) for left, right in zip(layers, layers[1:])]
         up = "".join(f"M{num(u)} {num(v)}Q{num((u + a) / 2 - 50)} {num(b + 60)} {num(a)} {num(b)}" for (a, b), (u, v) in zip(layers[0], homes))
         down = "".join(f"M{num(out_x)} {num(out_y)}L{num(u)} {num(v)}" for u, v in (self.above(i, j) for i, j, _ in TOLD))
-        out = path(up + "".join(edges), kit.VIOLET, 1.4, 'stroke-opacity=".45"') + f'<g class="pop"{late(begin + 3.5)}>{path(down, kit.RESTORED, 1.5, "stroke-opacity=" + chr(34) + ".4" + chr(34))}</g>'
+        answers = path(down, kit.RESTORED, 1.5, 'stroke-opacity=".4"')
+        out = path(up + "".join(edges), kit.VIOLET, 1.4, 'stroke-opacity=".45"') + f'<g class="pop"{late(begin + 3.5)}>{answers}</g>'
         for wave in range(4):
             for n, d in enumerate((up, *edges)):
                 out += path(d, SPARK, 9, f'class="run motion"{late(begin + 1.2 + wave * .6 + n * .42)}')
@@ -401,7 +402,7 @@ class Journey:
             self.clock.window(f"y{n}", reached - .2, self.start[8] - .1, .3)
             out += text(year, where, y, size, DIM, 500, "middle") + f'<g class="y{n}">{text(year, where, y, size, kit.TEXT, 500, "middle")}</g>'
             out += point(where, y + 28, 8, kit.BACKGROUND, f'stroke="{kit.RESTORED}" stroke-width="3"')
-        small, at = self.place.small, 0.0
+        small = self.place.small
         names = (("students", STUDENT), ("others", FAMILY), ("into new homes", NEWCOMER))
         at = x - sum(30 + kit.text_width(name, small) + 26 for name, _ in names) / 2 + 13
         for name, color in names:

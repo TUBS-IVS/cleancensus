@@ -21,6 +21,9 @@ The grids and their computation do not change.
 - **Moved, not removed:** [How it works](docs/HOW_IT_WORKS.md) holds the details of every step, [Results and checks](docs/RESULTS.md) the comparisons,
   maps and limits, [Build and use the grids](docs/USAGE.md) the runs, files and raw data. The figures on 2025 that left the README are in
   [A regional estimate for 31 December](docs/regional-estimates.md#the-estimate-in-pictures).
+- **Check of 2025:** text and figure now name a second yardstick. For the change of 170 districts, the registers of 2024 carried on unchanged are off by
+  31.5 residents, which is no clear difference to the 34.5 of the estimate. `compare` writes them into the column `carried_on` of `districts.csv`.
+- **Map of Germany:** its title now says that residents are shown per square of 1 km.
 
 ## Annual estimate 2025 — 2027-01-01
 

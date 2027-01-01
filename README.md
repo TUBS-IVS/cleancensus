@@ -27,8 +27,10 @@
 The German census of 2022 tells for every inhabited square of 100 m how many people, households, buildings and dwellings there are.
 To protect single persons, it leaves out small numbers and shifts many others a little. Its tables therefore contradict each other.
 
-**CleanCensus 2022** makes one grid from them, with 3,148,482 cells of 100 m, 212,758 squares of 1 km and 22 topics from age to heating fuel.
-Its sums agree, and only one in sixteen contradictory cells is left. It is made for maps, models and synthetic populations.
+**CleanCensus 2022** makes one grid from them, for maps, models and synthetic populations. It has 3,148,482 cells of 100 m and 212,758 squares of
+1 km with twelve topics from household size to heating fuel, and also single ages, owners and renters, and vacant homes. The software can harmonize
+ten [more topics](docs/HOW_IT_WORKS.md#topics). The sums agree, and the cells whose households need over five people more than live there fall from
+502,543 to 31,258.
 
 If you need a later year, an optional second part carries the grid on to the end of 2025, with an AI model that has learned how many people
 live in which house.
@@ -154,15 +156,17 @@ conditions had been written down before the run, and all of them hold. The resid
 
 ### What it looks like
 
-![Two maps of Germany: residents per cell of 100 m, and the share of households that own their home per square of 1 km](docs/assets/hero_grids.png)
+![Two maps of Germany in squares of 1 km: residents, and the share of households that own their home](docs/assets/hero_grids.png)
 
-<p align="center"><sub>Residents per cell of 100 m, and share of households that own their home per square of 1 km. <a href="docs/RESULTS.md#maps-of-the-output">More maps</a></sub></p>
+<p align="center"><sub>Residents and share of households that own their home, both per square of 1 km. <a href="docs/RESULTS.md#maps-of-the-output">More maps</a></sub></p>
 
 ### What it cannot do
 
 - **Single cells.** Their true numbers are unknown, and several distributions can fit the same published totals.
 - **Every contradiction.** In 88 % of the cells that are left, the households of the whole square kilometer need more residents than it has. No
   shift between its cells can close such a gap.
+- **Small gaps.** Up to 1.4 missing residents can be census noise, so the method accepts them. Cells short by more than one resident even become
+  more, 933,368 instead of 871,793 ([all thresholds](docs/RESULTS.md#can-the-listed-households-fit-in-the-cell)).
 - **Small homes.** Care homes and dormitories with fewer than 6 residents stay invisible in cells that also have households.
 
 [All limits](docs/RESULTS.md#limits)
@@ -204,15 +208,16 @@ same age take their place. How often this happens was learned from the registers
   </picture>
 </p>
 
-**It holds against the registers.** Registers show how many people lived in 170 districts at the end of 2025. The estimate knows them up to 2024 only, so
-this is a test of one year ahead. If every district had kept its share of the census, the change since 2022 would be wrong by 60.6 residents on
-average. The estimate is wrong by 34.5. The check also spoke against two variants, which were dropped: new housing in full, and moves that also
-change the number of residents of a cell.
+**It is held against registers.** Registers show how many people lived in 170 districts at the end of 2025. If every district had kept its share of
+the census, the change since 2022 would be wrong by 60.6 residents on average. The estimate is wrong by 34.5. This gain comes from the registers up to
+2024, which it knows: carried on unchanged, they do as well (31.5). What the estimate adds are the cells, ages and households inside the districts,
+and the 106 municipalities without such registers. The districts are no new blind test, since earlier experiments had used them
+([all results](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)).
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-districts-phone.svg">
-    <img src="docs/assets/readme/annual-districts.svg" width="100%" alt="One dot per district with the change in the register and the estimated change. Without an estimate, all dots lie on the line of no change. With it, they move towards the diagonal of an exact result, and the average error falls from 60.6 to 34.5 residents.">
+    <img src="docs/assets/readme/annual-districts.svg" width="100%" alt="One dot per district with the change in the register and the estimated change. Without an estimate, all dots lie on the line of no change. With it, they move towards the diagonal of an exact result, and the average error falls from 60.6 to 34.5 residents. The registers of 2024 carried on unchanged reach 31.5.">
   </picture>
 </p>
 

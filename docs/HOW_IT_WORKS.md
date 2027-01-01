@@ -325,6 +325,9 @@ totals.
 | Dwellings by rooms and floor area | 41.81 | number of rooms, floor area | – |
 | Dwellings by building type and heating | 43.11 | heating fuel | building type, heating system |
 
+CleanCensus 2022 holds twelve of these 22 topics: the eight base topics, the building type of buildings and of dwellings, households with seniors, and
+households by family type. `config_full.toml` builds all 22, without the national household step.
+
 The column names and categories of all topics are listed in [`docs/DATA.md`](DATA.md#produced-columns). Further columns
 contain the single ages by sex, ten-year age groups, the owners and renters, the vacant dwellings, the residents outside private
 households, the municipality and the RegioStaR classes of each cell.

@@ -117,7 +117,8 @@ partly obtained from [z22data](https://github.com/JsLth/z22data), summed up and 
 
 The annual panels read `annual-homes.json`: totals of the grid with its SHA-256, two quarters with their
 outlines on both maps, the errors of the five test rounds by kind of place in every populated cell outside the gap of the map data, the change per square kilometre,
-the change of 170 districts, the ages at both dates, and the share of residents aged 18 to 24 in six districts of
+the change of 170 districts and its average error beside two simple guesses (`change`, `unchanged` and `carried_on` in the `districts.csv` of
+`cleancensus.estimation.greater_braunschweig.compare`), the ages at both dates, and the share of residents aged 18 to 24 in six districts of
 Braunschweig by census, register and estimate, none of them scaled to another. The curve of the moves comes from `cleancensus/estimation/ages.py`.
 The values are rounded before they enter the table,
 and squares with fewer than four residents of change stay grey. The cell of the houses picture is invented,

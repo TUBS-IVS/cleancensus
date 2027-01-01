@@ -210,12 +210,12 @@ def districts(data, width):
     wide, t, limit = width == kit.WIDE, 10, 420
     size = 560 if wide else 560
     x0, y0 = (100, 100) if wide else (110, 150)
-    h = 730 if wide else 1290
+    h = 730 if wide else 1310
     beyond = sum(max(abs(v) for v in p) > limit for p in data["points"])
     at = lambda v: size / 2 + max(-limit, min(limit, v)) * size / 2 / limit
-    before, after = data["errors"]
+    kept, carried, after = (data["errors"][guess] for guess in ("census", "register", "estimate"))
     css = f"@keyframes settle{{0%,12%{{transform:translateY(var(--d))}}38%,92%{{transform:none}}100%{{transform:translateY(var(--d))}}}}.settle{{animation:settle {t}s ease-in-out infinite both}}"
-    css += kit.loop("bar", f"0%,12%{{transform:scaleX({before / after:.3f})}}38%,92%{{transform:none}}100%{{transform:scaleX({before / after:.3f})}}", f"{t}s ease-in-out", "transform-origin:0 0;")
+    css += kit.loop("bar", f"0%,12%{{transform:scaleX({kept / after:.3f})}}38%,92%{{transform:none}}100%{{transform:scaleX({kept / after:.3f})}}", f"{t}s ease-in-out", "transform-origin:0 0;")
     body = [label("Is the change right?", 36, 58, 36, TEXT, 500)]
     sub = f'{len(data["points"])} districts of five municipalities'
     body.append(kit.end(sub, width - 36, 57, 26, MUTED, 400) if wide else label(sub, 36, 104, 26, MUTED))
@@ -228,13 +228,16 @@ def districts(data, width):
              f'<g transform="translate({x0 - 24} {y0 + size / 2}) rotate(-90)">{kit.mid("Estimated change", 0, 0, 25, MUTED, 400)}</g>']
     x, y, right = (740, 190, width - 40) if wide else (60, y0 + size + 110, width - 60)
     scale = (right - x) / 62
-    body += [label("Average error per district, residents", x, y, 27, TEXT, 500), label("census shares kept", x, y + 74, 26, MUTED), kit.end(f"{before:.1f}", right, y + 84, 54, GOLD), kit.box(x, y + 98, scale * before, 14, GOLD, 7),
-             label("annual estimate", x, y + 184, 26, MUTED), kit.end(f"{after:.1f}", right, y + 194, 54, BLUE), f'<g transform="translate({x} {y + 208})"><rect class="bar" width="{scale * after:.1f}" height="14" rx="7" fill="{BLUE}"/></g>']
-    note = "The registers of 2025 took no part in the calculation. Those of 2024 did, so this is a test of one year ahead."
+    body.append(label("Average error per district, residents", x, y, 27, TEXT, 500))
+    for i, (name, error, color) in enumerate((("census shares kept", kept, GOLD), ("registers of 2024 kept", carried, MUTED), ("annual estimate", after, BLUE))):
+        top, moves = y + 68 + 92 * i, 'class="bar" ' if color == BLUE else ""
+        body += [label(name, x, top, 26, MUTED), kit.end(f"{error:.1f}", right, top + 10, 54, color),
+                 f'<g transform="translate({x} {top + 24})"><rect {moves}width="{scale * error:.1f}" height="14" rx="7" fill="{color}"/></g>']
+    note = "The estimate knows the registers up to 2024, not those of 2025. The last two bars do not differ clearly."
     note += f" {beyond} districts changed by more than {limit} and are drawn at the edge." if beyond else ""
     for i, s in enumerate(kit.wrap(note, 25, right - x)):
-        body.append(label(s, x, y + 290 + 34 * i, 25, MUTED))
-    return kit.document(width, h, "Is the change right?", f"Each dot is a district. Without an update all dots lie on the horizontal line. With the estimate they move towards the dashed line of an exact result. The average error falls from {before:.1f} to {after:.1f} residents.", css, body), dict(errors=[before, after], districts=len(data["points"]))
+        body.append(label(s, x, y + 346 + 34 * i, 25, MUTED))
+    return kit.document(width, h, "Is the change right?", f"Each dot is a district. Without an update all dots lie on the horizontal line. With the estimate they move towards the dashed line of an exact result. The average error falls from {kept:.1f} to {after:.1f} residents. The registers of 2024 kept unchanged reach {carried:.1f}.", css, body), dict(errors=dict(census=kept, register=carried, estimate=after), districts=len(data["points"]))
 
 
 def ages(data, width):

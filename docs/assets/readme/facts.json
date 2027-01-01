@@ -962,10 +962,11 @@
   ]
  },
  "annual-districts": {
-  "errors": [
-   60.6,
-   34.5
-  ],
+  "errors": {
+   "census": 60.6,
+   "register": 31.5,
+   "estimate": 34.5
+  },
   "districts": 170
  },
  "annual-ages": {

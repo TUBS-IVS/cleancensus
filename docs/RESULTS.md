@@ -16,6 +16,8 @@ file digests and the full list of measures, the [README](../README.md) the short
   </picture>
 </p>
 
+The software can harmonize 22 topics. CleanCensus 2022 holds twelve of them ([list](HOW_IT_WORKS.md#topics)), and the other ten are built separately.
+
 ## Contradictions between tables
 
 Three households of four persons need twelve residents. If only six people live in the cell, two published tables contradict each
@@ -216,11 +218,11 @@ single cells.
 
 All maps show CleanCensus 2022.
 
-### Germany in cells of 100 m
+### Germany in squares of 1 km
 
-![Two maps of Germany: residents per cell of 100 m, and the share of households that own their home per square of 1 km](assets/hero_grids.png)
+![Two maps of Germany in squares of 1 km: residents, and the share of households that own their home](assets/hero_grids.png)
 
-<p align="center"><b>Figure 6.</b> Population density and home ownership in Germany.</p>
+<p align="center"><b>Figure 6.</b> Residents and share of households that own their home, per square of 1 km.</p>
 
 44 % of all households own their home.
 

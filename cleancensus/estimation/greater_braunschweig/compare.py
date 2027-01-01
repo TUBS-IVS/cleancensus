@@ -30,9 +30,11 @@ def compare(out, registers, control=None):
 
     registers: ars, city, district, p22 and p25, complete for the districts of OUT/goals.csv. Every town is set to its
     official total first. ``change`` compares the change since the census with the change in the register, so a lasting
-    gap between both does not count.
+    gap between both does not count. Two simple guesses for the same districts stand beside it: ``unchanged`` keeps the
+    shares of the register of 2022, and ``carried_on`` those of 2024, which the estimate knows.
     """
-    registers = _complete(registers, pd.read_csv(out / "goals.csv", dtype={"ars": str}))
+    goals = pd.read_csv(out / "goals.csv", dtype={"ars": str})
+    registers = _complete(registers, goals)
     cells = pd.read_parquet(out / "clean/cells_100m.parquet", columns=[h.CELL, h.ARS, h.POP, h.REF + h.POP])
     links = pd.read_parquet(out / "district_weights.parquet")
     joined = links.merge(cells, left_on=["cell_id", "ars"], right_on=[h.CELL, h.ARS], validate="m:1")
@@ -40,7 +42,7 @@ def compare(out, registers, control=None):
         raise ValueError("A cell of a district is not in the grid")
     found = joined[[h.POP, h.REF + h.POP]].mul(joined.weight, axis=0).groupby([joined.ars, joined.district]).sum()
     exactly(found.index, registers.index, "district_weights.parquet")
-    table = registers.join(found.set_axis(["grid", "census"], axis=1))
+    table = registers.join(found.set_axis(["grid", "census"], axis=1)).join(goals.set_index(KEY).p24)
     towns = cells.groupby(h.ARS)[h.POP].sum()
 
     def scaled(residents):
@@ -55,6 +57,7 @@ def compare(out, registers, control=None):
     part = table[known]
     table.loc[known, "change"] = scaled(part.grid) - scaled(part.census) - scaled(part.p25) + scaled(part.p22)
     table.loc[known, "unchanged"] = scaled(part.p22) - scaled(part.p25)
+    table.loc[known, "carried_on"] = scaled(part.p24) - scaled(part.p25)
     table.to_csv(out / "districts.csv")
     rows = []
     for town, group in [("all", table), *table.groupby("city")]:

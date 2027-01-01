@@ -118,14 +118,16 @@ place. How many of each age move was learned from the registers of three towns u
 **1,133,421 residents · 560,167 estimated private households · 617,926 dwellings.**
 [Results, coverage and limitations](#greater-braunschweig-2025-for-eqasim)
 
-**Is the change right?** The registers of 170 districts at the end of 2025 took no part in the calculation. They served as a check, and twice
-they spoke against a variant: new housing in full, and moves that also change the number of residents of a cell. If every district kept its
-share of the census, the change since 2022 would be wrong by 60.6 residents per district on average. The estimate is wrong by 34.5.
+**Is the change right?** The registers of 170 districts at the end of 2025 took no part in the calculation. If every district kept its share of the
+census, the change since 2022 would be wrong by 60.6 residents per district on average. The estimate is wrong by 34.5. This gain comes from the
+registers up to 2024, which the estimate knows: carried on unchanged, they are wrong by 31.5, which is no clear difference. What the estimate adds are
+the cells, ages and households inside the districts, and the 106 municipalities without such registers. Twice the registers of 2025 spoke against a
+variant: new housing in full, and moves that also change the number of residents of a cell.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="assets/readme/annual-districts-phone.svg">
-    <img src="assets/readme/annual-districts.svg" width="100%" alt="One dot per district with the change in the register and the estimated change. Without an estimate, all dots lie on the line of no change. With it, they move towards the diagonal of an exact result, and the average error falls from 60.6 to 34.5 residents.">
+    <img src="assets/readme/annual-districts.svg" width="100%" alt="One dot per district with the change in the register and the estimated change. Without an estimate, all dots lie on the line of no change. With it, they move towards the diagonal of an exact result, and the average error falls from 60.6 to 34.5 residents. The registers of 2024 carried on unchanged reach 31.5.">
   </picture>
   <br><b>Figure 7.</b> Estimated and registered change of 170 districts in five municipalities.
 </p>
@@ -318,13 +320,15 @@ below 0.000001 residents.
 | One-person share of private households | 115 districts in Braunschweig and Wolfsburg | 3.66 percentage points |
 
 Each district series is scaled separately to the official 2025 municipal population before comparing
-shifts in shares. Keeping the 2022 distribution gives 60.60 residents of change error. The improvement
+shifts in shares. Keeping the 2022 distribution gives 60.60 residents of change error. Carrying the registers of 2024 on
+unchanged gives 31.45 (column `carried_on` of `districts.csv`). That is 3.03 less than the estimate, with a 95% interval from −1.6 to 7.6
+over the districts. In the districts, the gain over 2022 therefore comes from the registers up to 2024. The improvement over the 2022 distribution
 does not extend to Cremlingen, where the 2022 observation is from 31 October. The census itself refers
 to 15 May. The 2025 observations were held out of the fit. These districts have been used for earlier
 experiments and do not form a new blind test.
 
 The selection prioritised change. For absolute 2025 levels, the previous-year district shares alone
-produce smaller discrepancies. Household definitions also differ across sources. In 71 Braunschweig
+produce smaller discrepancies, 29.64 against 74.82 residents in 189 districts. Household definitions also differ across sources. In 71 Braunschweig
 districts the share of residents in households of four or more has a mean absolute difference of
 4.08 points. In 41 Wolfsburg districts the *share of households* of four or more differs by 1.68 points.
 The denominators differ. For the change since 2022, unchanged census shares are closer than the estimate:
