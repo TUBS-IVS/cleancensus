@@ -79,7 +79,9 @@ census found the homes of the 10 km block occupied. [How it was trained and test
    [Destatis](https://www.destatis.de/DE/Presse/Pressemitteilungen/2023/09/PD23_N050_311.html)) or the decline of the municipal stock,
    whichever is larger.
 6. *Empty cells need buildings of their own.* A cell without census residents gets at least half a resident of new housing or stays empty.
-   Where the completions are too few for all new cells, the smallest gives way first. 579 cells were added this way.
+   Where the completions are too few for all new cells, the smallest gives way first. 579 cells were added this way. Five cells of the census
+   stay empty although the map shows new homes there. The census lists them without residents, households and dwellings, so they have no
+   household profile. About 11 residents stay spread over their municipalities instead. The manifest of a run counts them.
 
 **Market adjustment.** Change the age-based distribution within a municipality by mixing it with the
 housing-adjusted distribution. For each age group the blend is `(1 − m) × age + m × housing`.
@@ -97,7 +99,7 @@ in full was tested and rejected: the change in 170 districts would fit worse, by
 none of three forms. In a town they had not seen, their error was 42.1 to 46.9 residents per district, with the formula 41.2.
 
 **Ages.** The residents of a cell do not only grow older. Students move out, and other students take their rooms. If everybody stayed, the
-share of residents aged 18 to 24 in the Altes Hochschulviertel of Braunschweig would fall from 18.7 percent in the census to 10.0, while
+share of residents aged 18 to 24 in the Altes Hochschulviertel of Braunschweig would fall from 19.6 percent in the census to 10.0, while
 the register has 19.2. Of each age, only the part that has stayed is therefore spread like the residents who have grown older. The rest lives
 where people of this age lived in the census ([`ages.py`](../cleancensus/estimation/ages.py)). Three numbers say how many have stayed.
 Between the ages of 18 and 28, every place is taken by others of the same age. At all other ages, 5.5 percent are replaced per
@@ -118,11 +120,15 @@ model is added, in Salzgitter and Wolfsburg as the change since the end of 2022,
 not at hand. Tried first on the year from 2023 to 2024, this lowered the error from 17.9 to 9.7 residents in Braunschweig, from 14.9 to 10.3 in
 Wolfsburg and from 8.5 to 6.6 in Salzgitter. In the other 110 municipalities, the three numbers are all there is, and no register checks them.
 
-| Ages at the end of 2025 against the registers, which are no input | Grown older in place | Estimate |
-| --- | ---: | ---: |
-| Braunschweig, 69 districts and ten age groups, shares in percentage points | 0.81 | 0.33 |
-| Wolfsburg, 41 districts and six age groups, change since 2022 in residents | 23.1 | 13.8 |
-| Salzgitter, 29 districts and five age groups, change since 2022 in residents | 12.5 | 8.5 |
+| Ages at the end of 2025 against the registers, which are no input | Ages of the census kept | Grown older in place | Estimate |
+| --- | ---: | ---: | ---: |
+| Braunschweig, 69 districts and ten age groups, shares in percentage points | 0.85 | 0.83 | 0.36 |
+| Wolfsburg, 41 districts and six age groups, change since 2022 in residents | 29.4 | 23.1 | 13.8 |
+| Salzgitter, 29 districts and five age groups, change since 2022 in residents | 16.1 | 12.5 | 8.5 |
+
+The shares of Braunschweig are those of the grid and of the register as they are. In Wolfsburg and Salzgitter, the residents of an age group
+are first set to the same total of the town in the grids and the registers of both dates. These rows therefore say where people of an age
+live, not how many there are.
 
 Two further ideas did not pass. Letting the moves also change the number of residents per cell made the change of the 170 districts
 worse, by 2.6 residents on average (95% interval 0.2 to 5.0). The registers of 2025 decided this, as they did for new housing in full. And in
@@ -209,12 +215,18 @@ of a municipality. The exception was accepted on 31 December 2026. The municipal
 one-person share is also unproven. The trend reduces the level error from 4.04 to 3.66 points, while
 the change error is 1.41 points against 1.38 at constant rates.
 
-To check a finished run against the accepted one, use `python -m cleancensus.estimation.bs2025 OUT`.
+The accepted grid was computed with commit `f45df1d`. Later commits changed checks, records and texts, not the calculation: computed again with
+the code of today, no cell differs by more than 0.000001 residents. Checksums of files differ all the same, as the last digits depend on
+the solver, and the manifest lists the checksums of the code. Hold a grid of your own against the accepted one by its values: give the folder
+of the accepted run as `CONTROL` to `python -m cleancensus.estimation.greater_braunschweig.compare OUT REGISTERS.csv CONTROL`, and `k7.csv`
+holds the largest differences per cell. The command stops if the registers, the districts or the cells are not complete.
+
+To check the archived files of the accepted run, use `python -m cleancensus.estimation.bs2025 OUT`. It accepts these files only.
 The folder must contain the original `clean/` export, `decisions.csv`,
 `audit/summary.json`, `enumeration.csv`, `scores.csv`, `k7.csv` and `goals.csv`. The command verifies
 the reviewed files and prints a receipt. It never rewrites the manifest. Each
 new fit requires a new review. Before it, run `tests/test_estimation_greater_braunschweig.py` with the folders of the run and of its inputs in
-`BS2025_RUN` and `BS2025_INPUTS`. Three tests then damage a copy of the run, and the audit has to refuse it. The eqasim release record also pins the five
+`BS2025_RUN` and `BS2025_INPUTS`. Six tests then damage a copy of the run, and the audit has to refuse it. The eqasim release record also pins the five
 prepared input tables. The calculation uses Zensus data, LSN controls, municipal
 registers, LGLN cadastral data, LVermGeo Sachsen-Anhalt and © OpenStreetMap contributors.
 
@@ -248,7 +260,7 @@ python -m cleancensus.estimation --study study --year 2025 --region de --control
 | Germany | The 2025 extract has population and housing targets for 10,753 municipalities. | Refresh the population, age, sex, building and dwelling tables. Check municipal identifiers against dated mergers and splits. |
 | Regional annual grid | The procedure for ageing cohorts, splitting off residents outside private households and balancing totals. | Prepare the census extract, a consistent building history, membership rates, household controls and local evidence for changed sites. The bundled grid command currently supports `--region zgb`. |
 | Finer ages | All 113 municipalities received finer age intervals. Seven had counts by single year of age. | Provide age targets for **every** municipality in the regional step. Five of the seven places with single ages also had district data. The two sets differ. |
-| Within municipalities | The earlier study's final fit uses last December's district shares for 189 districts in seven municipalities. The 2025 input for eqasim uses the projected goals E described above. | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
+| Within municipalities | The earlier study's final fit uses last December's district shares for 189 districts in seven municipalities. In the 2025 input for eqasim, five of them follow the change of their registers and two their shares of 2024, each with new housing added (see [District goals](#greater-braunschweig-2025-for-eqasim)). | Match historical districts to boundaries and intersect the grid. Omit a municipality from the district table if the counts are unavailable. Keep its annual spatial allocation. The regional command needs at least one participating municipality. |
 | Housing | The earlier study's final fit also uses the previous dwelling stock for 41 Wolfsburg districts. | Supply a complete stock series and a cell assignment for a participating municipality, or leave this extra constraint out. |
 | Evaluation | Match each comparison to its observation date and geographic level. | Reserve target-year district counts for evaluation. Document differences between registers and official totals. If those counts are unavailable, label local accuracy as unknown. |
 
@@ -260,7 +272,7 @@ additional regional step on that grid. The [building model](#building-model) has
 ## Building model
 
 **What it learns.** The training uses 4,802,192 cells with 31.7 million buildings and 82.0 million residents, almost all of Germany. Greater
-Braunschweig is part of it. A strip in Saxony-Anhalt with about 190,000 residents is missing, because the source of the building tables
+Braunschweig is part of it. A strip in Saxony-Anhalt with about 177,000 residents is missing, because the source of the building tables
 left it out. Cells with buildings and no residents belong to the training. The census publishes cells, so the residents of all buildings
 of a cell are added up, and the sum is compared with the census by the likelihood of counts. Cells in which at least half of the homes
 were drawn after census day are left out, since their map is younger than the census. The network has two hidden layers of 192 and 64
@@ -268,7 +280,7 @@ units and runs through the data 14 times. The estimate averages five networks wi
 eight minutes on 18 threads.
 
 **What it must not see.** A first version also knew the other buildings of the cell. It fitted the cells slightly better (12.5 instead of
-13.0 percent per square kilometre on the first of the five test parts), but it gave the residents of blocks of flats to the
+13.0 percent per square kilometre on the first of the five test parts, in cells with a building), but it gave the residents of blocks of flats to the
 garages beside them: 1.5 % of all residents lived in garages, sheds and halls, and a new row of garages in Salzgitter brought 25 new
 residents. Now a building is judged by itself and its surroundings only. Garages, sheds, halls and footprints below 40 m² get nobody.
 Building sites count as residential land. Otherwise the network leaves finished blocks empty whose land is still marked as a site.
@@ -276,23 +288,29 @@ Building sites count as residential land. Otherwise the network leaves finished 
 **Test in all of Germany.** Blocks of 10 km were shuffled within settlement type and federal state and dealt into five parts. Each part
 was estimated by a network that had not seen it. The estimate of a block is scaled to its census sum, because the annual estimate only
 uses shares within a municipality. One input uses the census of the tested part as well: how densely the homes of a 10 km block are
-occupied. In an earlier round it lowered the error from 14.1 to 13.9 percent. Every block is scaled to its census sum anyway. "Before" is
-the model of the earlier release, a network for whole cells with a residential score for buildings of unknown use.
+occupied. In an earlier round it lowered the error from 14.1 to 13.9 percent in cells with a building. Every block is scaled to its census sum
+anyway. "Before" is the model of the earlier release, a network for whole cells with a residential score for buildings of unknown use.
+
+Every populated cell counts. In 53,842 cells with 579,164 residents, 0.7 percent of Germany, the map shows no building at all. The
+estimate there is zero, and the residents are an error. Only the strip in Saxony-Anhalt is left out, where the map data is missing and not the
+buildings.
 
 | Error per square kilometre, percent of the residents | Before | Now |
 |---|---:|---:|
-| Metropolis | 13.2 | 10.8 |
-| Regional city | 15.4 | 11.5 |
-| Town near a city | 17.2 | 12.3 |
-| Small town near a city | 22.1 | 14.5 |
+| Metropolis | 13.4 | 11.1 |
+| Regional city | 15.5 | 11.6 |
+| Town near a city | 17.2 | 12.5 |
+| Small town near a city | 22.2 | 15.0 |
 | Central city, rural region | 18.3 | 13.0 |
-| Town, rural region | 20.4 | 13.1 |
-| Village, rural region | 25.4 | 15.5 |
-| Germany | 18.9 | 12.9 |
-| Greater Braunschweig | 15.3 | 11.7 |
+| Town, rural region | 20.4 | 13.3 |
+| Village, rural region | 25.5 | 15.9 |
+| Germany | 19.0 | 13.1 |
+| Greater Braunschweig | 15.5 | 12.0 |
 
-Per cell of 100 m, the error falls from 46.3 to 36.8 percent. Residents placed in cells where the census found nobody fall from
-8.7 to 3.7 percent.
+Per cell of 100 m, the error falls from 46.8 to 37.4 percent. Residents placed in cells where the census found nobody fall from
+8.7 to 3.7 percent. In cells with a building alone, the error per square kilometre falls from 18.9 to 12.9 percent in Germany and from 15.3 to
+11.7 in Greater Braunschweig. With the strip in Saxony-Anhalt counted as well, it would be 19.2 and 13.3 percent, and 17.4 and 14.0 in Greater
+Braunschweig, whose border blocks reach into the strip.
 
 **What stays weak.** In cells with mostly new houses the network expects 13.6 percent fewer residents than the census counted. New homes
 are fuller than old ones of the same size, which a map cannot show. The level of new housing therefore comes from official statistics. New
@@ -311,7 +329,8 @@ uv run python -m cleancensus.estimation.buildings old-buildings.parquet old-cell
 
 `compare_maps` and `housing_change` in the same module then apply the rules above. Training again needs
 [`train_building_model.py`](../tools/train_building_model.py). The networks shipped here were trained by the version of this code in the
-study folder. The tool is its tidied form with the same steps. Its gradients are tested, a full run of the tool has not been compared.
+study folder. The tool is its tidied form with the same steps. Its gradients and a small training are tested in CI, a full run of the tool
+has not been compared. Its test prints both errors, in cells with a building and in every populated cell.
 
 ## Optional regional calibration
 

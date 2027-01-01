@@ -881,13 +881,13 @@ to the census goes back to each of them.
 
 **It is tested where it has never been.** Germany is cut into blocks of 10 km. In each of five rounds, a random fifth of the blocks is
 estimated by a network that has not seen them. Every kind of place has its share in every round, and Greater Braunschweig takes part
-like any other region. Per square kilometre, the error falls from 18.9 to 12.9 percent of the residents, in Greater Braunschweig
-from 15.3 to 11.7 percent.
+like any other region. Per square kilometre, the error falls from 19.0 to 13.1 percent of the residents, in Greater Braunschweig
+from 15.5 to 12.0 percent. Residents of cells in which the map shows no building count as errors.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-tested-phone.svg">
-    <img src="docs/assets/readme/annual-tested.svg" width="100%" alt="Map of Germany in blocks of 10 km. In five rounds, a different random fifth lights up as test area. Bars show the error per square kilometre for seven kinds of places. It falls everywhere, in Germany from 18.9 to 12.9 percent of the residents. A small grey area in the Harz has no map data.">
+    <img src="docs/assets/readme/annual-tested.svg" width="100%" alt="Map of Germany in blocks of 10 km. In five rounds, a different random fifth lights up as test area. Bars show the error per square kilometre for seven kinds of places. It falls everywhere, in Germany from 19.0 to 13.1 percent of the residents. A small grey area in the Harz has no map data.">
   </picture>
   <br><b>Figure 21.</b> Five rounds of the test and the error by kind of place. Before: one number per cell.
 </p>
@@ -912,7 +912,7 @@ losses. The map decides where. [Rules, results and weak points](docs/regional-es
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-change-phone.svg">
-    <img src="docs/assets/readme/annual-change.svg" width="100%" alt="Map of Greater Braunschweig in squares of 1 km. First the residents of 2022, then 356 squares that gain and 617 squares that lose four or more residents until the end of 2025. Beside it, the municipalities with the largest official change, from Wolfsburg with +2,668 to Braunlage with −349.">
+    <img src="docs/assets/readme/annual-change.svg" width="100%" alt="Map of Greater Braunschweig in squares of 1 km. First the residents of 2022, then 354 squares that gain and 609 squares that lose four or more residents until the end of 2025. Beside it, the municipalities with the largest official change, from Wolfsburg with +2,668 to Braunlage with −349.">
   </picture>
   <br><b>Figure 23.</b> Change of the residents per square kilometre between the census and the end of 2025.
 </p>
@@ -936,7 +936,7 @@ place. How many of each age move was learned from the registers of three towns u
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-students-phone.svg">
-    <img src="docs/assets/readme/annual-students.svg" width="100%" alt="Share of residents aged 18 to 24 in six districts of Braunschweig. In Altes Hochschulviertel it is 18.7 percent in the census, 10.0 if everybody only grows older, and 18.0 with people who move. The register has 19.2. A curve shows how many of every age were replaced since the census, everybody between 19 and 27 and 18 percent of all others.">
+    <img src="docs/assets/readme/annual-students.svg" width="100%" alt="Share of residents aged 18 to 24 in six districts of Braunschweig. In Altes Hochschulviertel it is 19.6 percent in the census, 10.0 if everybody only grows older, and 17.9 with people who move. The register has 19.2. A curve shows how many of every age were replaced since the census, everybody between 19 and 27 and 18 percent of all others.">
   </picture>
   <br><b>Figure 25.</b> Young residents of six districts, and how much of every age is replaced within three and a half years.
 </p>
@@ -944,8 +944,8 @@ place. How many of each age move was learned from the registers of three towns u
 **1,133,421 residents · 560,167 estimated private households · 617,926 dwellings.**
 [Results, coverage and limitations](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)
 
-**Is the change right?** The registers of 170 districts at the end of 2025 took no part in the calculation. They served as a check, and once
-they spoke against a variant of the rules for new housing. If every district kept its
+**Is the change right?** The registers of 170 districts at the end of 2025 took no part in the calculation. They served as a check, and twice
+they spoke against a variant: new housing in full, and moves that also change the number of residents of a cell. If every district kept its
 share of the census, the change since 2022 would be wrong by 60.6 residents per district on average. The estimate is wrong by 34.5.
 
 <p align="center">
