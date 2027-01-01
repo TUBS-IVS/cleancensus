@@ -55,7 +55,7 @@ census found the homes of the 10 km block occupied. [How it was trained and test
 
 1. *A building stays the same while half of its footprint stands.* It keeps its residents in its old cell. Without this rule, 16,361 houses
    that were only drawn anew would count as partly torn down and partly built, and about 4,500 residents would move with the middle of their
-   house into another cell. A known home on the ground of an older building without residents is new.
+   house into another cell. A known home on the ground of a hall or a shed is new, a home that stood on both maps is not.
 2. *Time starts at census day.* Where the census found nobody, buildings drawn between 15 May 2022 and the first extract are new.
    OpenStreetMap identifiers grow with time and date them.
 3. *Residents counted by the census are not new.* In one cell of Fallersleben the census had 85 residents, while the map of 2023 explains
@@ -65,13 +65,13 @@ census found the homes of the 10 km block occupied. [How it was trained and test
 4. *New housing follows the completions.* Each of the 8,866 dwellings completed since the census stands for 2.12 residents, the average in
    census cells with buildings mostly from 2020 on. The map decides where they live. New homes get at most 1.5 times what the network
    expects. In nine out of ten places in Germany, the census found no more than that. By the completions, new housing would hold
-   18,795 residents, and the estimate places 15,423. The homes of the others are not on the map, so they stay spread over their
+   18,795 residents, and the estimate places 15,384. The homes of the others are not on the map, so they stay spread over their
    municipality.
 5. *Lost housing follows the statistics.* It counts at most at the national rate of 2022 (16,500 dwellings,
    [Destatis](https://www.destatis.de/DE/Presse/Pressemitteilungen/2023/09/PD23_N050_311.html)) or the decline of the municipal stock,
    whichever is larger.
 6. *Empty cells need buildings of their own.* A cell without census residents gets at least half a resident of new housing or stays empty.
-   576 cells were added this way.
+   Where the completions are too few for all new cells, the smallest gives way first. 579 cells were added this way.
 
 **Market adjustment.** Change the age-based distribution within a municipality by mixing it with the
 housing-adjusted distribution. For each age group the blend is `(1 − m) × age + m × housing`.
@@ -130,16 +130,16 @@ decisions. Grid IDs omit the prefix `CRS3035RES100m`.
 | N3246500E4328600 | 031570002002 |
 | N3221300E4333300 | Outside the regional grid |
 
-There are 44,173 cells in 113 municipalities and 2,440 kilometre squares, 14 of which are partial.
-The grid accounts for 1,133,421 residents, 1,114,411.93 in private households and 19,009.07 outside
-them, with 560,166.28 weighted households and 617,926 dwellings. The independent enumeration passed
-all 43,825 household controls. The 12 pooled controls cover 360 cells within a municipality and a kilometre
+There are 44,176 cells in 113 municipalities and 2,440 kilometre squares, 14 of which are partial.
+The grid accounts for 1,133,421 residents, 1,114,411.92 in private households and 19,009.08 outside
+them, with 560,166.26 weighted households and 617,926 dwellings. The independent enumeration passed
+all 43,828 household controls. The 12 pooled controls cover 360 cells within a municipality and a kilometre
 square. The 2,948 soft family warnings remain visible. The largest municipal population discrepancy was
 below 0.000001 residents.
 
 | Check on the final grid | Coverage | Mean absolute difference |
 | --- | --- | ---: |
-| Population change from 2022 to 2025 | 170 districts in five municipalities | 34.21 residents |
+| Population change from 2022 to 2025 | 170 districts in five municipalities | 34.20 residents |
 | Population change without Cremlingen | 160 districts | 35.13 residents |
 | Population at the end of 2025 | 189 districts in seven municipalities | 74.46 residents |
 | One-person share of private households | 115 districts in Braunschweig and Wolfsburg | 3.69 percentage points |
@@ -159,8 +159,8 @@ The denominators differ. For the change since 2022, unchanged census shares are 
 no clear gain for large households. Neither series validates individual addresses.
 
 A separate fixed-rate calculation isolates the household trend. The earlier age projection is identical.
-After the final fit, half the sum of absolute population differences across cells is 106.03 residents,
-with a maximum of 2.127 per cell. Dwelling differences reach 0.932 per cell. The strict cell-level
+After the final fit, half the sum of absolute population differences across cells is 102.16 residents,
+with a maximum of 2.106 per cell. Dwelling differences reach 0.933 per cell. The strict cell-level
 invariance check fails by design: every household needs a dwelling, and the district fit holds the household sizes
 of a municipality. The exception was accepted on 31 December 2026. The municipal controls remain satisfied. An improved fit to changes in the
 one-person share is also unproven. The trend reduces the level error from 4.06 to 3.69 points, while
@@ -229,10 +229,11 @@ garages beside them: 1.5 % of all residents lived in garages, sheds and halls, a
 residents. Now a building is judged by itself and its surroundings only. Garages, sheds, halls and footprints below 40 m² get nobody.
 Building sites count as residential land. Otherwise the network leaves finished blocks empty whose land is still marked as a site.
 
-**Test in all of Germany.** Blocks of 10 km were shuffled within settlement type and federal state and dealt into five parts. Each part was
-estimated by a network that had not seen it. The estimate of a block is scaled to its census sum, because the annual estimate only uses
-shares within a municipality. "Before" is the model of the earlier release, a network for whole cells with a residential score for
-buildings of unknown use.
+**Test in all of Germany.** Blocks of 10 km were shuffled within settlement type and federal state and dealt into five parts. Each part
+was estimated by a network that had not seen it. The estimate of a block is scaled to its census sum, because the annual estimate only
+uses shares within a municipality. One input uses the census of the tested part as well: how densely the homes of a 10 km block are
+occupied. In an earlier round it lowered the error from 14.1 to 13.9 percent. Every block is scaled to its census sum anyway. "Before" is
+the model of the earlier release, a network for whole cells with a residential score for buildings of unknown use.
 
 | Error per square kilometre, percent of the residents | Before | Now |
 |---|---:|---:|
@@ -255,7 +256,8 @@ houses that nobody has drawn yet are missing. A quarter drawn before people move
 on the map a few weeks before the target date. Across Germany, freshly drawn homes were not emptier on census day than homes drawn two
 years earlier, so there is no general discount for them.
 
-**Use it elsewhere.** The trained networks are in the repository and work for any place in Germany. Two map extracts are enough:
+**Use it elsewhere.** The trained networks are in the repository. They work wherever the census density of a 10 km block is known, which
+is everywhere in Germany except for the gap in Saxony-Anhalt. Two map extracts are enough:
 
 ```bash
 uv run --with osmium python tools/read_osm_buildings.py niedersachsen-230101.osm.pbf old
@@ -264,7 +266,8 @@ uv run python -m cleancensus.estimation.buildings old-buildings.parquet old-cell
 ```
 
 `compare_maps` and `housing_change` in the same module then apply the rules above. Training again needs
-[`train_building_model.py`](../tools/train_building_model.py).
+[`train_building_model.py`](../tools/train_building_model.py). The networks shipped here were trained by the version of this code in the
+study folder. The tool is its tidied form with the same steps. Its gradients are tested, a full run of the tool has not been compared.
 
 ## Optional regional calibration
 

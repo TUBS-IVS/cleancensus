@@ -13,6 +13,8 @@ CELL = [
     ("M12 78h32v8h-32Z", 0, "garages"), ("M89 34h7v8h-7Z", 0, "shed"),
 ]
 COUNTED = 36  # what the census of the invented cell says
+GAP = "#a9b1c8"  # blocks without building data
+
 
 
 def centre(outline):
@@ -116,6 +118,7 @@ def tested(data, width):
     shape = lambda k: "".join(f"M{x - west} {north - y}h.86v.86h-.86Z" for x, y, f in blocks if k is None or f == k)
     layer = lambda d, fill, attr="": f'<g transform="translate({dx} {dy}) scale({step})"><path d="{d}" fill="{fill}" {attr}/></g>'
     body.append(layer(shape(None), BLUE, 'opacity=".5"'))
+    body.append(layer("".join(f"M{x - west} {north - y}h.86v.86h-.86Z" for x, y in data["gaps"]), GAP))
     for k in range(5):
         a, b = 2 + 13 * k, 15 + 13 * k
         css += kit.loop(f"r{k}", f"0%,{a}%{{opacity:0}}{a + 1.5}%,{b - 1}%{{opacity:1}}{b}%,100%{{opacity:0}}", f"{t}s linear")
@@ -129,7 +132,8 @@ def tested(data, width):
         body += [kit.point(cx, y, 24, PANEL, f'stroke="{LINE}" stroke-width="2"'), f'<g class="r{k}{"" if k == 0 else " motion"}">{kit.point(cx, y, 24, GOLD)}</g>', kit.mid(str(k + 1), cx, y + 9, 26, TEXT)]
     body += [kit.box(x + 332, y - 24, right - x - 332, 48, PANEL, 24, f'stroke="{LINE}" stroke-width="2"'),
              f'<g class="all motion">{kit.box(x + 332, y - 24, right - x - 332, 48, "#1f5c38", 24)}</g>', kit.mid("then: all of Germany", (x + 332 + right) / 2, y + 9, 25, TEXT),
-             kit.box(x, y + 52, 20, 20, BLUE, 3, 'opacity=".6"'), label("learns", x + 30, y + 70, 25), kit.box(x + 128, y + 52, 20, 20, GOLD, 3), label("is tested", x + 158, y + 70, 25)]
+             kit.box(x, y + 52, 20, 20, BLUE, 3, 'opacity=".6"'), label("learns", x + 30, y + 70, 25), kit.box(x + 128, y + 52, 20, 20, GOLD, 3), label("is tested", x + 158, y + 70, 25),
+             kit.box(x + 318, y + 52, 20, 20, GAP, 3), label("no map data", x + 348, y + 70, 25)]
     top = y + 140
     largest = max(row[3] for row in data["types"])
     gap = 56 if wide else 84
@@ -150,7 +154,7 @@ def tested(data, width):
                [kit.box(x, foot + 20, 20, 20, BLUE, 3), label("one number per house", x + 30, foot + 38, 24, MUTED)])]
     germany = data["types"][-1]
     return kit.document(width, h, "Tested where it has never been", f"Five rounds over random blocks of 10 km. The error per square kilometre falls from {germany[3]} to {germany[4]} percent of the residents, "
-                        "in every kind of place. Afterwards the final networks learn from all of Germany.", css, body), dict(types=data["types"], cells=data["cells"])
+                        "in every kind of place. Afterwards the final networks learn from all of them. A small area in the Harz is grey, because its buildings are missing in the data.", css, body), dict(types=data["types"], cells=data["cells"])
 
 
 def change(data, width):

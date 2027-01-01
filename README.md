@@ -887,7 +887,7 @@ from 15.3 to 11.7 percent.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-tested-phone.svg">
-    <img src="docs/assets/readme/annual-tested.svg" width="100%" alt="Map of Germany in blocks of 10 km. In five rounds, a different random fifth lights up as test area. Bars show the error per square kilometre for seven kinds of places. It falls everywhere, in Germany from 18.9 to 12.9 percent of the residents.">
+    <img src="docs/assets/readme/annual-tested.svg" width="100%" alt="Map of Germany in blocks of 10 km. In five rounds, a different random fifth lights up as test area. Bars show the error per square kilometre for seven kinds of places. It falls everywhere, in Germany from 18.9 to 12.9 percent of the residents. A small grey area in the Harz has no map data.">
   </picture>
   <br><b>Figure 21.</b> Five rounds of the test and the error by kind of place. Before: one number per cell.
 </p>
@@ -912,7 +912,7 @@ losses. The map decides where. [Rules, results and weak points](docs/regional-es
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/annual-change-phone.svg">
-    <img src="docs/assets/readme/annual-change.svg" width="100%" alt="Map of Greater Braunschweig in squares of 1 km. First the residents of 2022, then 355 squares that gain and 611 squares that lose four or more residents until the end of 2025. Beside it, the municipalities with the largest official change, from Wolfsburg with +2,668 to Braunlage with −349.">
+    <img src="docs/assets/readme/annual-change.svg" width="100%" alt="Map of Greater Braunschweig in squares of 1 km. First the residents of 2022, then 357 squares that gain and 614 squares that lose four or more residents until the end of 2025. Beside it, the municipalities with the largest official change, from Wolfsburg with +2,668 to Braunlage with −349.">
   </picture>
   <br><b>Figure 23.</b> Change of the residents per square kilometre between the census and the end of 2025.
 </p>
@@ -932,7 +932,8 @@ counts of every municipality.
 **1,133,421 residents · 560,166 estimated private households · 617,926 dwellings.**
 [Results, coverage and limitations](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)
 
-**Is the change right?** The registers of 170 districts were kept out of the calculation for the end of 2025. If every district kept its
+**Is the change right?** The registers of 170 districts at the end of 2025 took no part in the calculation. They served as a check, and once
+they spoke against a variant of the rules for new housing. If every district kept its
 share of the census, the change since 2022 would be wrong by 60.6 residents per district on average. The estimate is wrong by 34.2.
 
 <p align="center">
@@ -949,7 +950,7 @@ share of the census, the change since 2022 would be wrong by 60.6 residents per 
 | --- | --- |
 | Municipal totals | Dated boundaries and key changes, year-end residents by age and sex, dwelling stock and completions |
 | Household sizes | Harmonized census households, residents outside private households and comparable membership rates for both years |
-| Changes within a municipality | Two dated map extracts. [`read_osm_buildings.py`](tools/read_osm_buildings.py) reads them, and the trained network works everywhere in Germany |
+| Changes within a municipality | Two dated map extracts. [`read_osm_buildings.py`](tools/read_osm_buildings.py) reads them, and the trained networks work almost everywhere in Germany |
 | Finer local patterns, if available | Earlier district counts and matching boundaries, more detailed ages or local dwelling records |
 | An external check | Separate target-year records with compatible dates, boundaries and definitions |
 
