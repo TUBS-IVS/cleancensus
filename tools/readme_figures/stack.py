@@ -62,10 +62,10 @@ def states(i: int, j: int) -> list[tuple[tuple[str, int], ...]]:
     if kind == "H":
         return [(("b", height),)] * 2 + [(("w", height),)] * 3
     own, true = ("v", height + (-1 if (i + j) % 2 and height > 2 else 1)) if kind == "n" else ("b", height)
-    estimate = 1 if true > 1 and (i + 2 * j) % 3 == 0 else 0
+    estimate = 1 if (i + 2 * j) % 3 == 0 else 0  # what the fit adds
     shift = (1 if i > j else -1) if estimate and (i + j) % 3 else 0  # in the last part, inside a column of the same height
     return [(("b", height),), *[((own, true),)] * 2] + [
-        tuple(part for part in ((own, true - orange), ("o", orange)) if part[1]) for orange in (estimate, min(estimate + shift, true - 1))]
+        tuple(part for part in ((own, true + estimate - orange), ("o", orange)) if part[1]) for orange in (estimate, estimate + shift)]
 
 
 class Grid:
@@ -134,7 +134,7 @@ class Grid:
                 out += self.stand(after, u, v)
             elif k == FITTED:  # the missing part comes from the sums above
                 cap = self.stand(after[1:], u, v - after[0][1] * self.unit)
-                out += f'<g class="old motion"{start}>{self.stand(before, u, v)}</g>{self.stand(after[:1], u, v)}<g class="drop"{start}>{cap}</g>'
+                out += f'{self.stand(before, u, v)}<g class="drop"{start}>{cap}</g>'
             else:
                 old = shaky if k == DENOISED and shaky else self.stand(before, u, v)
                 out += f'<g class="old motion"{start}>{old}</g><g class="new"{start}>{self.stand(after, u, v)}</g>'

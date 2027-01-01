@@ -29,7 +29,7 @@ from the complete base grids (v8) in one step ([build](docs/CONFIG.md#national-b
   other figures of the documentation from the finished files, and `tools/verify_raw_data.py` also looks for the 100 m table of the ages.
 - **README:** New animated figures show the contradictions on a map, the second count of the ages, the household step, the results by
   federal state and the test with a synthetic population. All maps are drawn from the finished file. Figure 5 shows the whole method
-  with every rule around the fit, and each rule group has a card that leads to its section.
+  with the main rules around the fit, and 16 cards lead to their sections.
 - **Profiles:** `superseded/config_v10.toml` holds the former standard. The number 11 was used for rejected variants.
 - **Not included:** The [annual command](docs/RELEASES.md#running-the-regional-estimator) still reads extracts of v9 and v10 only.
 

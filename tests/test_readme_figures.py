@@ -276,16 +276,35 @@ def test_the_method_figure_names_what_the_code_does():
     from cleancensus.config import load_config
     from cleancensus.residual_grid import independent_specs
 
-    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
     balance = next(rule for part in method.PARTS for rule in part.rules if rule.title == "Category balance")
     assert f"In {len(independent_specs(load_config(FIGURES.parents[2] / 'config_cleancensus_2022.toml')))} tables" in balance.sentence
     assert len(method.PARTS) == len(stack.COLORS) == len(stack.ARRIVAL)
-    for name in CARDS:  # every card leads to its section
-        assert readme.count(f"readme/card-{name}.svg") == readme.count(f"readme/card-{name}-phone.svg") == 1
+
+
+SECTIONS = {"noise": "#regression-against-the-census-noise", "missing": "docs/METHOD.md#inhabited-cells-without-published-households",
+            "buildings": "docs/METHOD.md#buildings-by-type", "owners": "docs/METHOD.md#expected-owners",
+            "vacancy": "docs/DATA.md#vacancy-columns-when-derived_vacancy--true", "homes": "docs/METHOD.md#residents-outside-private-households",
+            "fit": "#fit-of-a-table", "weight": "docs/METHOD.md#weight-of-the-published-numbers", "ages": "docs/METHOD.md#single-ages-ages-stage",
+            "sexes": "docs/METHOD.md#age-by-sex-gender-stage", "origin": "docs/METHOD.md#two-level-topics",
+            "linked": "docs/METHOD.md#shared-household-groups", "second": "#a-second-count-of-the-ages",
+            "local": "#fitting-household-sizes-to-the-population", "totals": "#balancing-categories-within-a-cell", "checks": "#checks"}
+
+
+def test_every_card_is_current_and_leads_to_its_section():
+    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
+    found = re.findall(r'<a href="([^"]+)"><picture><source [^>]*srcset="docs/assets/readme/card-(\w+)-phone\.svg">'
+                       r'<img src="docs/assets/readme/card-(\w+)\.svg"', readme)
+    assert all(phone == wide for _, phone, wide in found)
+    assert {name: link for link, name, _ in found} == SECTIONS and len(found) == len(CARDS)
+    for name in CARDS:
+        for suffix, width in (("", kit.WIDE), ("-phone", kit.PHONE)):
+            assert (FIGURES / f"card-{name}{suffix}.svg").read_text(encoding="utf-8") == card(name, width), name
 
 
 def test_the_drawn_cells_keep_what_the_figure_calls_fixed():
     heights = [[sum(height for _, height in state) for state in stack.states(i, j)] for i, j in stack.CELLS]
+    assert sum(cell[stack.FITTED] for cell in heights) > sum(cell[stack.FILLED] for cell in heights)  # the fit adds what is missing
+    assert all(cell[stack.FITTED] >= cell[stack.FILLED] for cell in heights)
     assert all(cell[stack.FITTED] == cell[stack.FINAL] for cell in heights)  # locks: a step moves parts inside a column
     assert all(all(cell[stack.FILLED:]) for cell in heights), "a gap is left after the estimate"
     changed = sum(stack.states(i, j)[stack.FITTED] != stack.states(i, j)[stack.FINAL] for i, j in stack.CELLS)

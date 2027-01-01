@@ -33,7 +33,7 @@ class Part:
 PARTS = (
     Part("Published tables", "census of 15 May 2022", (
         Rule("Squares of 10 and 1 km", "The most complete tables. They set the sums for all cells."),
-        Rule("Cells of 100 m", "Small numbers are left out, all others are shifted a little."))),
+        Rule("Cells of 100 m", "Small numbers are left out, many others are shifted a little."))),
     Part("Correct the census noise", "by regression", (
         Rule(f"{INPUTS} numbers per cell", "All tables of a cell describe the same people."),
         Rule("Neighborhood", "The squares around a cell show what to expect."),
@@ -48,16 +48,16 @@ PARTS = (
         Rule("Homes and dormitories", "Residents beyond the households of a cell live there.", color=WHITE))),
     Part("Fit from coarse to fine", "10 km, then 1 km, then 100 m", (
         Rule("Iterative fitting (IPF)", "Cells and sums are scaled in turn until both agree."),
-        Rule("Weight by size", "The larger a cell, the more its own numbers count."),
+        Rule("Weight by size", "In most tables, the numbers of larger cells count more."),
         Rule("Single ages", "The age groups of the census become the ages 0 to 100."),
         Rule("Men and women", "Every age is divided as in the municipality."),
         Rule("Country of birth", "Germany and abroad first, then the groups abroad."),
-        Rule("Shared groups", "All household tables share one number of singles and couples."))),
+        Rule("Shared groups", "Tables that count singles or couples share one number."))),
     Part("Fine-tune and check", "in this order", (
         Rule("Second count", f"Another table with {len(GROUP_STARTS)} age groups corrects the ages.", "Residents of a cell"),
         Rule("Household mix", "Cells trade household sizes to fit their residents better.", "Residents and households"),
         Rule("Category balance", f"In {BALANCED} tables, surplus moves between categories of a cell.", "Total of each cell"),
-        Rule("Checks", "Sums, gaps and the mean age, which no step has used."))))
+        Rule("Checks", "Sums and gaps. The mean age, used in no step, judges the result."))))
 
 
 @dataclass(frozen=True)

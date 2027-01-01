@@ -145,7 +145,7 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/method-phone.svg">
-    <img src="docs/assets/readme/method.svg" width="100%" alt="Animated stack of five grids. A plane of light takes one square kilometer from a square of 10 km and carries it through five parts. 1: the published cells have gaps and shifted numbers. 2: a circle of 132 census numbers surrounds the cells, and light from it corrects the shifted ones by regression. 3: hidden households, buildings, owners and vacancies are estimated, and homes are told apart. 4: the sums of the square fall onto the cells until both agree. 5: two cells with locked totals trade households. All rules of the method stand next to the grids.">
+    <img src="docs/assets/readme/method.svg" width="100%" alt="Animated stack of five grids. A plane of light takes one square kilometer from a square of 10 km and carries it through five parts. 1: the published cells have gaps and shifted numbers. 2: a circle of 132 census numbers surrounds the cells, and light from it corrects the shifted ones by regression. 3: hidden households, buildings, owners and vacancies are estimated, and homes are told apart. 4: the sums of the square fall onto the cells until both agree. 5: two cells with locked totals trade households. The main rules of the method stand next to the grids.">
   </picture>
   <br><b>Figure 5.</b> One square kilometer on its way through the method. Green locks mark what a step leaves unchanged.
 </p>
@@ -153,7 +153,7 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 Iterative proportional fitting makes the tables add up, but it cannot tell which published numbers are wrong or missing. The other
 parts of the method take care of that. Figure 5 shows all of them for one square kilometer, whose cells are invented:
 
-1. **Published tables:** The census leaves out small numbers and shifts the others, so that the cells have gaps and noise.
+1. **Published tables:** The census leaves out small numbers and shifts many of the others, so that the cells have gaps and noise.
 2. **Correct the census noise:** A [regression](#regression-against-the-census-noise) uses the other numbers of a cell to correct its
    ages and households. The circle consists of the 132 numbers from Figure 6.
 3. **Estimate what is hidden:** What one table leaves out can often be derived from another table of the same cell.
@@ -162,6 +162,7 @@ parts of the method take care of that. Figure 5 shows all of them for one square
    [trade household sizes](#fitting-household-sizes-to-the-population), and the categories of a cell are
    [balanced](#balancing-categories-within-a-cell). A check ends the run.
 
+Special cases, such as the 45 cells without a square, are in the [method description](docs/METHOD.md).
 Select a card to explore the corresponding method.
 
 <p align="center">

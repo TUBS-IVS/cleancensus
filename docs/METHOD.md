@@ -1183,7 +1183,7 @@ files without and with denoising (`v7_midctrl` and `v8_midctrl_dn`) were compare
 
 The error decreases by 32 % in both parts. It also decreases in each of the other 15 federal states and in all of their 355 districts.
 The comparison refers to the ages of the cells and not to a finished synthetic population. Its limits and the script are documented
-in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 8 of
+in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 7 of
 the [README](../README.md#regression-against-the-census-noise) shows the distribution of the error over Germany. It originates from a
 [separate calculation](../tools/readme_figures/README.md#origin-of-the-numbers) for Germany as a whole.
 
