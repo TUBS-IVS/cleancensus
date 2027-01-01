@@ -1,3 +1,0 @@
-# Additional local packages on top of requirements-gh.txt.
-numba==0.62.1
-llvmlite==0.45.1

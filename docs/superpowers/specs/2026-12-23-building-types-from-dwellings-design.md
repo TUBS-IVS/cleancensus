@@ -4,7 +4,7 @@ Datum: 2026-12-23.
 
 ## Anlass
 
-`Geb_Gebaeudetyp` ist seit dem [22.12.](2026-12-22-harmonize-building-types-design.md) im Rezept. Der Abgleich zieht dort noch jede
+`Geb_Gebaeudetyp` ist seit dem [22.12.](https://github.com/TUBS-IVS/cleancensus/blob/aebbd31/docs/superpowers/specs/2026-12-22-harmonize-building-types-design.md) im Rezept. Der Abgleich zieht dort noch jede
 Zelle unter 50 Gebäuden zum Durchschnitt ihres Quadrats, was bei den [Wohnungen](2026-12-23-own-dwelling-types-design.md) schon
 behoben ist. Dazu kommt: Keine andere Tabelle verliert auf 100 m so viel.
 

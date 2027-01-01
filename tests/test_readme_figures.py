@@ -15,7 +15,7 @@ from cleancensus.ab90_grid import RULE_2022
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
-from tools.readme_figures import charts, extract, fit, svgkit as kit
+from tools.readme_figures import charts, extract, fit, method, stack, svgkit as kit
 from tools.readme_figures.build import RESULTS, figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
@@ -196,7 +196,7 @@ def test_the_household_illustration_matches_the_solver():
     start[:, 20] = total  # all members under 65
     assert not {1, 2} & set(start[:, :4].ravel())  # the census never publishes these numbers
     full = ab90.solve_square("illustration", start, np.column_stack((people, total, people, np.zeros(2))), start[:, :6].copy(),
-                             noise_anchors=RULE_2022.noise_anchors, gap_tolerance=RULE_2022.gap_tolerance)
+                             gap_tolerance=RULE_2022.gap_tolerance)
     np.testing.assert_allclose(full[:, :4], [cell["solution"] for cell in cells], atol=1e-4)
     result = start + RULE_2022.strength * (full - start)
     np.testing.assert_allclose(result[:, :4], [cell["estimate"] for cell in cells], atol=1e-4)
@@ -264,12 +264,51 @@ def test_the_national_diagram_covers_the_configured_topics():
     assert len(households._TOPICS) == 4 and households._COUNT == 21
     readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
     assert not re.search(r"\bv(?:[6-9]|1\d)(?:\.\d)?\b|_v(?:[6-9]|1\d)|previous version|this version", readme, re.I)
-    for name in ("pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer", "contradictions",
+    for name in ("method", "pipeline", "corrections", "small-cells", "household-mix", "household-gain", "fuel-transfer", "contradictions",
                  "second-count", "strength", "states", "population"):
         for suffix, width in [("", kit.WIDE), ("-phone", kit.PHONE)]:
             file = FIGURES / f"{name}{suffix}.svg"
             assert file.name in readme
             assert file.read_text(encoding="utf-8") == figures()[name](width)[0]
+
+
+def test_the_method_figure_names_what_the_code_does():
+    from cleancensus.config import load_config
+    from cleancensus.residual_grid import independent_specs
+
+    balance = next(rule for part in method.PARTS for rule in part.rules if rule.title == "Category balance")
+    assert f"In {len(independent_specs(load_config(FIGURES.parents[2] / 'config_cleancensus_2022.toml')))} tables" in balance.sentence
+    assert len(method.PARTS) == len(stack.COLORS) == len(stack.ARRIVAL)
+
+
+SECTIONS = {"noise": "#regression-against-the-census-noise", "missing": "docs/METHOD.md#inhabited-cells-without-published-households",
+            "buildings": "docs/METHOD.md#buildings-by-type", "owners": "docs/METHOD.md#expected-owners",
+            "vacancy": "docs/DATA.md#vacancy-columns-when-derived_vacancy--true", "homes": "docs/METHOD.md#residents-outside-private-households",
+            "fit": "#fit-of-a-table", "weight": "docs/METHOD.md#weight-of-the-published-numbers", "ages": "docs/METHOD.md#single-ages-ages-stage",
+            "sexes": "docs/METHOD.md#age-by-sex-gender-stage", "origin": "docs/METHOD.md#two-level-topics",
+            "linked": "docs/METHOD.md#shared-household-groups", "second": "#a-second-count-of-the-ages",
+            "local": "#fitting-household-sizes-to-the-population", "totals": "#balancing-categories-within-a-cell", "checks": "#checks"}
+
+
+def test_every_card_is_current_and_leads_to_its_section():
+    readme = (FIGURES.parents[2] / "README.md").read_text(encoding="utf-8")
+    found = re.findall(r'<a href="([^"]+)"><picture><source [^>]*srcset="docs/assets/readme/card-(\w+)-phone\.svg">'
+                       r'<img src="docs/assets/readme/card-(\w+)\.svg"', readme)
+    assert all(phone == wide for _, phone, wide in found)
+    assert {name: link for link, name, _ in found} == SECTIONS and len(found) == len(CARDS)
+    for name in CARDS:
+        for suffix, width in (("", kit.WIDE), ("-phone", kit.PHONE)):
+            assert (FIGURES / f"card-{name}{suffix}.svg").read_text(encoding="utf-8") == card(name, width), name
+
+
+def test_the_drawn_cells_keep_what_the_figure_calls_fixed():
+    heights = [[sum(height for _, height in state) for state in stack.states(i, j)] for i, j in stack.CELLS]
+    assert sum(cell[stack.FITTED] for cell in heights) > sum(cell[stack.FILLED] for cell in heights)  # the fit adds what is missing
+    assert all(cell[stack.FITTED] >= cell[stack.FILLED] for cell in heights)
+    assert all(cell[stack.FITTED] == cell[stack.FINAL] for cell in heights)  # locks: a step moves parts inside a column
+    assert all(all(cell[stack.FILLED:]) for cell in heights), "a gap is left after the estimate"
+    changed = sum(stack.states(i, j)[stack.FITTED] != stack.states(i, j)[stack.FINAL] for i, j in stack.CELLS)
+    assert changed >= 5 and all(stack.states(i, j)[stack.FITTED] != stack.states(i, j)[stack.FINAL] for i, j in stack.TRADE)
 
 
 @pytest.mark.parametrize("name", ["small-cells", "corrections"])

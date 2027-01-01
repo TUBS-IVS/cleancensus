@@ -1,4 +1,6 @@
 """Definitions of the household release summary on three hand-computed cells."""
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from cleancensus import households as h
 from cleancensus.ab90_grid import OUTSIDE, RAW_POP
 from cleancensus.plausibility import HH_RAW
+from tests.test_ab90_inputs import FAMILY, LIVING, SENIOR, write_archive, write_table
 from tools import household_release as tool
 
 AVG = "DurchschnHHGroesse_Durchschn_Haushaltsgroesse_100m-Gitter"
@@ -117,3 +120,20 @@ def test_a_missing_household_count_is_refused():
     cand.loc[0, h._CATEGORIES[7]] = np.nan              # would otherwise not count as emptied
     with pytest.raises(ValueError, match="finite"):
         tool.summarize(ref, cand, *rest)
+
+
+def test_the_command_reads_the_files_and_the_published_tables(tmp_path, capsys):
+    ref, cand, sizes, published, _ = frames()
+    for frame, name, age in ((ref, "base", 43), (cand, "new", 41)):
+        ages = np.zeros((3, 101))
+        ages[:, age] = [4., 20., 0.]
+        pd.concat([frame, pd.DataFrame(ages, columns=h._AGES)], axis=1).to_parquet(tmp_path / f"{name}.parquet", index=False)
+    write_archive(tmp_path, "a;3;–;3;–;–;–;3", "b;3;3;3;–;–;–;–")
+    write_table(tmp_path, LIVING, "a;3;–;3;–;–;–;–;–")
+    write_table(tmp_path, FAMILY)
+    write_table(tmp_path, SENIOR)
+    paths = ["--reference", str(tmp_path / "base.parquet"), "--candidate", str(tmp_path / "new.parquet"), "--raw", str(tmp_path)]
+    assert tool.main([*paths, "--out", str(tmp_path / "summary.json")]) == 1
+    expected = tool.summarize(ref, cand, sizes, published, [np.array([43., 43., np.nan]), np.array([41., 41., np.nan])])
+    assert (tmp_path / "summary.json").read_text(encoding="utf-8") == json.dumps(expected, indent=2) + "\n"
+    assert capsys.readouterr().out.splitlines() == tool.accept(expected)

@@ -1,7 +1,7 @@
 """Totals stage: collapse population total columns and proportionally adjust
 to parent levels.
 
-Ported faithfully from notebooks_archive/ages.ipynb cells [2] and [4].
+Ported faithfully from the notebook ages.ipynb (docs/EARLIER_ATTEMPTS.md), cells [2] and [4].
 
 Cell [2]: add_parent_ids_for_level — derive GITTER_ID_1km / GITTER_ID_10km from
     finer resolution IDs (1km->10km, 100m->1km and 10km).

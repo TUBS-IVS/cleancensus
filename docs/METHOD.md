@@ -552,9 +552,6 @@ The figure uses the finished grids. The full solution is the base grid plus the 
 regression of the published mean age of a cell on the shares of the household sizes, both relative to their square, weighted by
 residents and tested five times on squares that were left out. Right: residents missing beyond 1.41 per cell, relative to the base grid.
 
-The superseded versions v8.1 to v10 went the full way without a tolerance. Their anchors were only the rows whose sizes add to
-the household total and fit the population, and a dash gave no anchor.
-
 The implementation allows a numerical reserve of `1e-7` where needed and checks the solution at `1e-6`.
 A conflict with the residents of an age group may grow by 0.0001 persons in the last step, since the tables of the base grids differ by rounding
 residues. These tolerances concern the optimizer. The spatial report uses its own absolute and relative tolerances.
@@ -1183,7 +1180,7 @@ files without and with denoising (`v7_midctrl` and `v8_midctrl_dn`) were compare
 
 The error decreases by 32 % in both parts. It also decreases in each of the other 15 federal states and in all of their 355 districts.
 The comparison refers to the ages of the cells and not to a finished synthetic population. Its limits and the script are documented
-in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 8 of
+in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 7 of
 the [README](../README.md#regression-against-the-census-noise) shows the distribution of the error over Germany. It originates from a
 [separate calculation](../tools/readme_figures/README.md#origin-of-the-numbers) for Germany as a whole.
 

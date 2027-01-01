@@ -1,4 +1,4 @@
-"""AB90 uses numeric entries of the original household size table."""
+"""The household step reads the numbers of the original census tables."""
 
 from zipfile import ZipFile
 
@@ -20,43 +20,13 @@ def write_archive(destatis, *rows):
 
 
 def cells(*rows):
-    return pd.DataFrame(rows, columns=[CELL, residents_column("100m"), HH_RAW])
-
-
-def test_numeric_zero_is_an_anchor_and_missing_entries_stay_unknown(tmp_path):
-    write_archive(tmp_path, "A;3;0;–;2;;–;1", "outside;1;1;0;0;0;0;0", "B;3;3;0;0;0;0;0")
-    frame = cells(("B", 3, 3), ("missing", 5, 0), ("A", 15, 3))
-    frame.index = [4, 4, 1]
-    result = ab90_inputs.load_anchors(frame, tmp_path)
-    expected = np.array([
-        [3, 0, 0, 0, 0, 0],
-        [np.nan] * 6,
-        [0, np.nan, 2, np.nan, np.nan, 1],
-    ])
-    np.testing.assert_array_equal(result, expected, strict=True)
-
-
-def test_raw_totals_and_minimum_residents_gate_the_whole_row(tmp_path):
-    write_archive(tmp_path, "short;4;3;–;–;–;–;–", "excess;3;4;0;0;0;0;0",
-                  "six;3;0;0;0;0;0;3", "empty;0;0;0;0;0;0;0", "no_pop;3;3;0;0;0;0;0",
-                  "boundary;3;0;0;0;0;0;3")
-    frame = cells(("short", 4, 4), ("excess", 4, 3), ("six", 17, 3),
-                  ("empty", 1, 0), ("no_pop", 0, 3), ("boundary", 18 - 0.00005, 3))
-    result = ab90_inputs.load_anchors(frame, tmp_path)
-    assert np.isnan(result[:-1]).all()
-    np.testing.assert_array_equal(result[-1], [0, 0, 0, 0, 0, 3])
-
-
-def test_missing_raw_values_do_not_qualify(tmp_path):
-    write_archive(tmp_path, "A;3;3;0;0;0;0;0", "B;3;3;0;0;0;0;0")
-    frame = cells(("A", None, 3), ("B", 3, None)).convert_dtypes()
-    assert np.isnan(ab90_inputs.load_anchors(frame, tmp_path)).all()
+    return pd.DataFrame(rows, columns=[CELL, HH_RAW])
 
 
 @pytest.mark.parametrize("key", [None, "A"])
 def test_missing_or_duplicate_input_id(tmp_path, key):
     with pytest.raises(ValueError, match=CELL):
-        ab90_inputs.load_anchors(cells(("A", 3, 3), (key, 3, 3)), tmp_path)
+        ab90_inputs.load_sizes(cells(("A", 3), (key, 3)), tmp_path)
 
 
 @pytest.mark.parametrize("batch_size", [1, 2])
@@ -64,21 +34,21 @@ def test_duplicate_publication_within_or_across_batches(tmp_path, monkeypatch, b
     monkeypatch.setattr(ab90_inputs, "_BATCH_SIZE", batch_size)
     write_archive(tmp_path, "A;3;3;–;–;–;–;–", "A;3;–;3;–;–;–;–")
     with pytest.raises(ValueError, match=CELL):
-        ab90_inputs.load_anchors(cells(("A", 7, 3)), tmp_path)
+        ab90_inputs.load_sizes(cells(("A", 3)), tmp_path)
 
 
 @pytest.mark.parametrize("row", ["A;4;3;–;–;–;–;–", "B;3;3;–;–;–;–;–"])
 def test_archive_must_agree_with_raw_household_total(tmp_path, row):
     write_archive(tmp_path, row)
     with pytest.raises(ValueError, match="totals"):
-        ab90_inputs.load_anchors(cells(("A", 3, 3)), tmp_path)
+        ab90_inputs.load_sizes(cells(("A", 3)), tmp_path)
 
 
 @pytest.mark.parametrize("invalid", ["-1", "inf", "unknown"])
 def test_invalid_class_count_is_not_missing(tmp_path, invalid):
     write_archive(tmp_path, f"A;3;3;{invalid};–;–;–;–")
     with pytest.raises(ValueError):
-        ab90_inputs.load_anchors(cells(("A", 5, 3)), tmp_path)
+        ab90_inputs.load_sizes(cells(("A", 3)), tmp_path)
 
 
 LIVING = "Typ_des_privaren_Haushalts_Lebensform.zip"
@@ -102,10 +72,12 @@ def write_table(destatis, archive, *rows):
         archive_file.writestr(member, "\r\n".join(lines).encode("utf-8-sig"))
 
 
-def test_sizes_return_every_numeric_entry_without_the_plausibility_gate(tmp_path):
-    write_archive(tmp_path, "A;3;0;–;2;;–;1", "short;4;3;–;–;–;–;–")
-    frame = pd.DataFrame({CELL: ["short", "none", "A"]})
-    expected = np.array([[3, np.nan, np.nan, np.nan, np.nan, np.nan], [np.nan] * 6, [0, np.nan, 2, np.nan, np.nan, 1]])
+def test_sizes_return_every_numeric_entry_in_the_order_of_the_cells(tmp_path):
+    write_archive(tmp_path, "A;3;0;–;2;;–;1", "outside;1;1;0;0;0;0;0", "short;4;3;–;–;–;–;–", "unknown;3;3;0;0;0;0;0", "B;–;–;–;–;–;–;–")
+    frame = cells(("short", 4), ("none", 0), ("A", 3), ("no number", None), ("unknown", None), ("B", 0)).convert_dtypes()
+    frame.index = [4, 4, 1, 1, 2, 2]
+    blank = [np.nan] * 6
+    expected = np.array([[3, *blank[1:]], blank, [0, np.nan, 2, np.nan, np.nan, 1], blank, [3, 0, 0, 0, 0, 0], blank])
     np.testing.assert_array_equal(ab90_inputs.load_sizes(frame, tmp_path), expected, strict=True)
 
 
@@ -147,9 +119,9 @@ def write_ages(destatis, *rows):
 
 def test_fine_ages_follow_the_cells_and_must_name_the_same_residents(tmp_path):
     write_ages(tmp_path, "A;8;–;3;–;–;–;–;–;4;–;–;–", "B;5;–;–;–;–;–;–;5;–;–;–;–")
-    frame = cells(("B", 5, 3), ("no residents", np.nan, np.nan), ("A", 8, 3))
+    frame = pd.DataFrame({CELL: ["B", "no residents", "A"], residents_column("100m"): [5, np.nan, 8]})
     expected = np.full((3, 11), np.nan)
     expected[0, 6], expected[2, [1, 7]] = 5, (3, 4)
     np.testing.assert_array_equal(ab90_inputs.load_fine_ages(frame, tmp_path), expected, strict=True)
     with pytest.raises(ValueError, match="Residents differ in 1 cells .* first in A"):
-        ab90_inputs.load_fine_ages(cells(("B", 5, 3), ("A", 7, 3)), tmp_path)
+        ab90_inputs.load_fine_ages(frame.fillna(0).replace({8: 7}), tmp_path)

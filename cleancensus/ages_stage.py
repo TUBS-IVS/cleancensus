@@ -1,6 +1,6 @@
 """Ages stage: single-year age decomposition AGE_0..AGE_100.
 
-Ported faithfully from notebooks_archive/ages.ipynb cells [6] and [7].
+Ported faithfully from the notebook ages.ipynb (docs/EARLIER_ATTEMPTS.md), cells [6] and [7].
 
 Cell [6]: fit_single_years_10km — multiplicative trust-mixed bin fitting with
     IPF raking to produce per-cell single-year age distributions for the 10km

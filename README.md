@@ -144,35 +144,43 @@ totals of all topics. The 1 km squares are fitted to them first, and the 100 m c
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
-    <img src="docs/assets/readme/pipeline.svg" width="100%" alt="The two grids are fitted together. Three final steps follow: a second census table corrects the ages, the household mix adjusts to the residents within local boundaries, and independent categories are balanced within each cell. A check ends the run.">
+    <source media="(max-width: 600px)" srcset="docs/assets/readme/method-phone.svg">
+    <img src="docs/assets/readme/method.svg" width="100%" alt="Animated stack of five grids. A plane of light takes one square kilometer from a square of 10 km and carries it through five parts. 1: the published cells have gaps and shifted numbers. 2: a circle of 132 census numbers surrounds the cells, and light from it corrects the shifted ones by regression. 3: hidden households, buildings, owners and vacancies are estimated, and homes are told apart. 4: the sums of the square fall onto the cells until both agree. 5: two cells with locked totals trade households. The main rules of the method stand next to the grids.">
   </picture>
-  <br><b>Figure 5.</b> From the published tables to the final grids. Green locks mark the totals that stay fixed in each step.
+  <br><b>Figure 5.</b> One square kilometer on its way through the method. Green locks mark what a step leaves unchanged.
 </p>
 
-Follow the lines in Figure 5 to see which calculations depend on one another. One lane contains the calculations for the 1 km
-squares and the other one those for the 100 m cells. Stages that do not depend on each other run at the same time. The violet
-rings mark the stages that use the numbers corrected by the [regression](#regression-against-the-census-noise).
+Iterative proportional fitting makes the tables add up, but it cannot tell which published numbers are wrong or missing. The other
+parts of the method take care of that. Figure 5 shows the main ones for one square kilometer, whose cells are invented:
 
-The upper part is the first run, which builds the base grids. The lower part is the second run with its three final steps. A
-[second count](#a-second-count-of-the-ages) corrects the ages of the cells. The [household mix](#fitting-household-sizes-to-the-population)
-adjusts to the residents across the cells of a municipality in one square. The [category balance](#balancing-categories-within-a-cell)
-moves counts inside each cell only. A check ends the run.
+1. **Published tables:** The census leaves out small numbers and shifts many of the others, so that the cells have gaps and noise.
+2. **Correct the census noise:** A [regression](#regression-against-the-census-noise) uses the other numbers of a cell to correct its
+   ages and households. The circle consists of the 132 numbers from Figure 6.
+3. **Estimate what is hidden:** What one table leaves out can often be derived from another table of the same cell.
+4. **Fit from coarse to fine:** The [fit](#fit-of-a-table) brings every table into agreement with the sums of the square.
+5. **Fine-tune and check:** A [second count](#a-second-count-of-the-ages) corrects the ages, cells
+   [trade household sizes](#fitting-household-sizes-to-the-population), and the categories of a cell are
+   [balanced](#balancing-categories-within-a-cell). A check ends the run.
 
+Special cases, such as the 45 cells without a square, are in the [method description](docs/METHOD.md).
 Select a card to explore the corresponding method.
 
 <p align="center">
+  <a href="#regression-against-the-census-noise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: ages and households corrected by regression."></picture></a>
+  <a href="docs/METHOD.md#inhabited-cells-without-published-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-missing-phone.svg"><img src="docs/assets/readme/card-missing.svg" alt="Small cells with residents and no published household count."></picture></a>
+  <a href="docs/METHOD.md#buildings-by-type"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-buildings-phone.svg"><img src="docs/assets/readme/card-buildings.svg" alt="Buildings by type: hidden buildings estimated from their dwellings."></picture></a>
+  <a href="docs/METHOD.md#expected-owners"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
+  <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
+  <a href="docs/METHOD.md#residents-outside-private-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-homes-phone.svg"><img src="docs/assets/readme/card-homes.svg" alt="Residents of homes: people in homes and dormitories of each cell."></picture></a>
+  <a href="#fit-of-a-table"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-fit-phone.svg"><img src="docs/assets/readme/card-fit.svg" alt="Iterative fitting: rows and columns scaled until all sums agree."></picture></a>
+  <a href="docs/METHOD.md#weight-of-the-published-numbers"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-weight-phone.svg"><img src="docs/assets/readme/card-weight.svg" alt="Weight by size: in most tables, larger cells count more."></picture></a>
   <a href="docs/METHOD.md#single-ages-ages-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-ages-phone.svg"><img src="docs/assets/readme/card-ages.svg" alt="Single ages: two age tables give the ages 0 to 100."></picture></a>
   <a href="docs/METHOD.md#age-by-sex-gender-stage"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-sexes-phone.svg"><img src="docs/assets/readme/card-sexes.svg" alt="Men and women: male share of each age in the municipality."></picture></a>
   <a href="docs/METHOD.md#two-level-topics"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-origin-phone.svg"><img src="docs/assets/readme/card-origin.svg" alt="Country of birth: Germany and abroad first, then the groups abroad."></picture></a>
-  <a href="docs/METHOD.md#3-trust-blended-downscaling-downscale_topic"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-buildings-phone.svg"><img src="docs/assets/readme/card-buildings.svg" alt="Buildings by type: hidden buildings estimated from their dwellings."></picture></a>
-  <a href="docs/METHOD.md#5-tenure-derivation"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-owners-phone.svg"><img src="docs/assets/readme/card-owners.svg" alt="Owners and renters: households divided with the owner-occupancy rate."></picture></a>
-  <a href="docs/DATA.md#vacancy-columns-when-derived_vacancy--true"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-vacancy-phone.svg"><img src="docs/assets/readme/card-vacancy.svg" alt="Vacant dwellings: vacancy rates compared with the households."></picture></a>
-  <a href="#regression-against-the-census-noise"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-noise-phone.svg"><img src="docs/assets/readme/card-noise.svg" alt="Census noise: ages and households corrected by regression."></picture></a>
-  <a href="docs/METHOD.md#inhabited-cells-without-published-households"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-missing-phone.svg"><img src="docs/assets/readme/card-missing.svg" alt="Small cells with residents and no published household count."></picture></a>
   <a href="docs/METHOD.md#shared-household-groups"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-linked-phone.svg"><img src="docs/assets/readme/card-linked.svg" alt="Shared household groups have consistent counts across tables."></picture></a>
+  <a href="#a-second-count-of-the-ages"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-second-phone.svg"><img src="docs/assets/readme/card-second.svg" alt="Second count: ages corrected with a second age table."></picture></a>
   <a href="#fitting-household-sizes-to-the-population"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-local-phone.svg"><img src="docs/assets/readme/card-local.svg" alt="Fit household sizes while keeping population and household totals fixed."></picture></a>
-  <a href="#balancing-categories-within-a-cell"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-totals-phone.svg"><img src="docs/assets/readme/card-totals.svg" alt="Balance independent categories within a cell."></picture></a>
+  <a href="#balancing-categories-within-a-cell"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-totals-phone.svg"><img src="docs/assets/readme/card-totals.svg" alt="Category balance: balance categories within each cell."></picture></a>
   <a href="#checks"><picture><source media="(max-width: 600px)" srcset="docs/assets/readme/card-checks-phone.svg"><img src="docs/assets/readme/card-checks.svg" alt="Checks: sums, shares and gaps of the finished tables."></picture></a>
 </p>
 
@@ -394,6 +402,16 @@ households, the municipality and the RegioStaR classes of each cell.
 <summary><b>Stages in detail</b></summary>
 <br>
 
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/readme/pipeline-phone.svg">
+  <img src="docs/assets/readme/pipeline.svg" width="100%" alt="The stages of both runs as dots, connected by their dependencies. The first run has one lane for the 1 km squares and one for the 100 m cells. The second run has three final steps: second count, household mix and category balance. A check ends each run.">
+</picture>
+
+The upper part is the first run, which builds the base grids. One lane contains the stages for the 1 km squares and the other one
+those for the 100 m cells. The lines show which stages depend on one another. Stages that do not depend on each other run at the
+same time. The violet rings mark the stages that use the numbers corrected by the regression. The lower part is the second run with
+its three final steps.
+
 | Stage | Task |
 |---|---|
 | `merge` | Downloads the grid tables and joins them to one table each for 10 km, 1 km and 100 m |
@@ -410,7 +428,7 @@ households, the municipality and the RegioStaR classes of each cell.
 | `sanity` | Checks the finished files and writes the reports |
 | `denoise` | Estimates the ages and households of the 100 m cells from all published tables of the cell |
 
-The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in the 16 stages of the first run in Figure 5. The second run makes the three final steps in one pass over the 100 m file and ends with a check of both grids.
+The stages `ages`, `topics8` and `extend` consist of one part for 1 km and one for 100 m. Together with `denoise`, this results in the 16 stages of the first run. The second run makes the three final steps in one pass over the 100 m file and ends with a check of both grids.
 
 </details>
 
@@ -677,11 +695,8 @@ second run ([details](docs/CONFIG.md#national-build)).
 | [`config_base_grids.toml`](config_base_grids.toml) | Base grids, the first of the two national runs |
 | `config_mid_controls.toml` | National fit without the [regression against census noise](#regression-against-the-census-noise) |
 | `config_full.toml` | All 22 topics with independent category balancing, without the national household adjustment |
-| `config_tier1_2.toml` | Nine additional topics on buildings, dwellings, households and citizenship |
 | `config_demo.toml` | Braunschweig subset using national intermediates from e.g. `config_full.toml` |
-| `config_e2e.toml` | National test of all stages |
 | `config.example.toml` | Template for [prepared input files](#prepared-input-files) |
-| [`superseded/`](superseded) | Profiles of former national grids, only to compute them again |
 
 ### Run time and memory
 
@@ -809,16 +824,11 @@ municipalities are suppressed. With `--fill harmonize`, only these gaps are esti
 workbooks with the regional tables are downloaded by hand. Their sources, the categories and the comparison with the travel survey
 MiD are described in [`docs/GEMEINDE_CONTROLS.md`](docs/GEMEINDE_CONTROLS.md).
 
-### Braunschweig pilot
+### Earlier attempts
 
-The [pilot overview](docs/CLEANCENSUS_2026-12-21.md) compares several methods that assign whole households and their travel days to
-the 100 m cells. The [summary](docs/CLEANCENSUS_IPF_POPSIM.md) and the [detailed handover](docs/UEBERGABE_CLEANCENSUS_IPF_POPSIM.md)
-explain the trials on rounding the controls, their limits and the reproduction of the
-[aggregated comparison](docs/results/braunschweig/replay_metrics.csv). These reports are in German. The comparison covers 2,210
-cells in eight districts, 193 of them in the city of Braunschweig. The experiments do not change the national pipeline.
-
-The [pilot instructions](docs/JOINT_PILOT_REPORT.md) describe the additional input data. In the commands, `project-server` stands
-for the SSH name of the server used. Survey records, intermediate files and local environments are not part of this repository.
+Former versions of the grids and the methods that were tried and not adopted, for example to place whole survey households in the
+cells, are listed in [`docs/EARLIER_ATTEMPTS.md`](docs/EARLIER_ATTEMPTS.md) with their results and the place of their files in the
+history.
 
 ## Annual estimates
 
@@ -953,22 +963,19 @@ from new housing. A missing residential code alone leaves the estimate unchanged
 | `cleancensus/sanity.py`, `consistency.py`, `plausibility.py` | Checks and reports |
 | `cleancensus/gemeinde_controls.py` | Municipal tables |
 | `cleancensus/parallel.py`, `atomic.py`, `logsetup.py`, `progress.py`, `report.py`, `theme.py` | Worker processes, writing of files, terminal output |
-| `cleancensus/households.py`, `buildings.py` | Functions of the Braunschweig pilot |
+| `cleancensus/households.py` | Linked household tables, their shared groups and limits |
 | `tools/download_raw_data.sh`, `verify_raw_data.py`, `download_zensus_grid.py` | Download and check of the raw data |
 | `tools/denoise_check.py` | Acceptance test of the regression |
 | `tools/household_release.py`, `release_evidence.py` | Acceptance test of the finished grids and the [figures](docs/results/cleancensus_2022) quoted here |
 | `tools/equivalence_zgb.py`, `golden_manifest.py`, `compare_golden.py`, `verify_root.py`, `run_branch.py` | Comparison of the output files of two runs |
 | `tools/make_hero_figure.py`, `make_attribute_gallery.py`, [`readme_figures/`](tools/readme_figures/README.md) | Maps and animated figures of this page |
-| `tools/joint_pilot.py`, `bs_extract.py`, `bs_replay.py`, `mid_exchange.py`, `synpop_pilot.py`, `variant_*.py` | Experiments of the Braunschweig pilot |
-| `docs/` | [Method](docs/METHOD.md), [data](docs/DATA.md), [configuration](docs/CONFIG.md), [raw data](docs/RAW_DOWNLOAD.md), [municipal tables](docs/GEMEINDE_CONTROLS.md), [design notes](docs/superpowers/specs) and reports |
+| `docs/` | [Method](docs/METHOD.md), [data](docs/DATA.md), [configuration](docs/CONFIG.md), [raw data](docs/RAW_DOWNLOAD.md), [municipal tables](docs/GEMEINDE_CONTROLS.md), [earlier attempts](docs/EARLIER_ATTEMPTS.md) and [design notes](docs/superpowers/specs) |
 | `tests/` | Tests with synthetic data and optional reference data |
-| `notebooks_archive/` | Original notebooks |
 | `data/` | Not in Git: raw data (`raw/`), intermediate files (`work/`, `work_denoise/`), prepared input files (`inputs/`) and results (`outputs/`) |
 
 </details>
 
-The tests are started with `uv run python -m pytest -q -rs tests`, which also lists the skipped ones and their reasons. The
-learning and optimization experiments of the pilot require [additional packages](docs/VARIANT_HPLUS_BRAUNSCHWEIG.md). On Windows,
+The tests are started with `uv run python -m pytest -q -rs tests`, which also lists the skipped ones and their reasons. On Windows,
 the download tests need the folder `usr/bin` of Git for Windows at the beginning of the PATH, and the tests of
 `tools/verify_root.py` need the permission to create symbolic links.
 

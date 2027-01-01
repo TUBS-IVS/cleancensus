@@ -1,2 +1,2 @@
-# The optional pilot dependencies and their upstream test suites live here.
+# Intermediate files. Packages installed there for earlier attempts bring test suites of their own.
 collect_ignore = ["data/work"]

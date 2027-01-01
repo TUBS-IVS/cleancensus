@@ -1,4 +1,4 @@
-"""Apply the final IPF correction to a completed national AB90 grid."""
+"""Balance the independent categories of a completed national grid within each cell."""
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -8,7 +8,6 @@ from cleancensus.harmonization import (
     CONSISTENCY_ATOL, CONSISTENCY_RTOL, _balance_residuals, build_topic_specs_for_level,
 )
 from cleancensus.logsetup import get_logger
-from cleancensus.stages import fit_metadata, read_fit
 from cleancensus.topics import build_new_topic_specs
 
 log = get_logger("residuals")
@@ -35,8 +34,7 @@ def corrections(spec, groups, values, targets):
     for pid, pos in pd.Series(groups[rows]).groupby(groups[rows], sort=False).indices.items():
         block = changed[pos]
         reference = targets.loc[pid].to_numpy(dtype=float)
-        # v8.1 stored the fitted vectors at float32 precision. Absorb only
-        # storage roundoff in the target mix, preserving each stored row sum.
+        # Absorb only storage roundoff in the target mix, preserving each stored row sum.
         total, expected = block.sum(), reference.sum()
         if total <= 0 or expected <= 0 or not np.isclose(total, expected, **TOLERANCE):
             raise ValueError(f"Incompatible totals for {spec.name} in {pid}")
@@ -77,19 +75,3 @@ def apply_edits(arrays, schema, edits, offset):
             data = arrays[i].to_numpy().copy()
             data[rows[a:b] - offset] = changed[a:b, j]
             arrays[i] = pa.array(data, type=schema.field(i).type)
-
-
-def write_balanced_grid(base, target):
-    """Stream the output with sparse replacements."""
-    src, edits = pq.ParquetFile(base.out_100), residual_edits(base)
-    meta = fit_metadata({**read_fit(base.out_100), "residual_reference": base.version_tag})
-    schema = src.schema_arrow.with_metadata({**(src.schema_arrow.metadata or {}), **meta})
-    offset = 0
-    with pq.ParquetWriter(target, schema, compression="snappy") as writer:
-        for batch in src.iter_batches(batch_size=131072):
-            arrays = list(batch.columns)
-            apply_edits(arrays, schema, edits, offset)
-            writer.write_batch(pa.RecordBatch.from_arrays(arrays, schema=schema))
-            offset += len(batch)
-    if offset != src.metadata.num_rows:
-        raise ValueError("Incomplete residual output")

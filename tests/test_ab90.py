@@ -153,7 +153,7 @@ def test_final_counts_are_checked_against_the_floors(monkeypatch):
         solve_square("square", x, fixed, targets, floors)
 
 
-# --- noise_anchors and gap_tolerance (CleanCensus 2022)
+# --- published numbers and the accepted gap
 
 NAN = np.nan
 
@@ -183,9 +183,9 @@ def test_a_published_number_bounds_the_move():
     # Ten households of six and room for 20 persons. The other cell could take them all.
     x, fixed = square([[0, 0, 0, 0, 0, 10], [0, 20, 0, 0, 0, 0]], [20, 500])
     targets = np.array([[0, 0, 0, 0, 0, 10], [NAN] * 6])
-    assert solve_square("free", x, fixed, targets)[0, 5] < 5
+    assert solve_square("free", x, fixed, np.full((2, 6), NAN))[0, 5] < 5
     # 90 % of the four households within reach leave.
-    np.testing.assert_allclose(solve_square("bound", x, fixed, targets, noise_anchors=True)[0, 5], 6.4, atol=1e-6)
+    np.testing.assert_allclose(solve_square("bound", x, fixed, targets)[0, 5], 6.4, atol=1e-6)
 
 
 @pytest.mark.parametrize("tolerance", [0., 1.41])
@@ -199,7 +199,7 @@ def test_random_squares_keep_every_total_and_every_reach(tolerance):
         noisy = np.round(np.maximum(0, x[:, :6] + rng.choice([-6, -2, -1, 0, 1, 2, 6], (n, 6))))
         targets = np.where(noisy >= 3, noisy, 0.)
         targets[rng.random(n) < .15] = NAN
-        y = solve_square(f"random {i}", x, fixed, targets, noise_anchors=True, gap_tolerance=tolerance)
+        y = solve_square(f"random {i}", x, fixed, targets, gap_tolerance=tolerance)
         check(x, y, fixed, np.array([0]))
         published = targets > 0
         over = (np.abs(y[:, :6] - targets) - np.maximum(ab90.MAX_SHIFT, np.abs(x[:, :6] - targets)))[published]
@@ -212,23 +212,23 @@ def test_random_squares_keep_every_total_and_every_reach(tolerance):
 def test_a_blank_class_carries_loss_but_has_no_bound():
     # Cell 0 needs 60 persons and has room for 32. Cell 1 has two published numbers, each may lose four households.
     x, fixed = square([[0, 0, 0, 0, 0, 10], [0, 10, 10, 0, 0, 0]], [32, 500])
-    y = solve_square("blank", x, fixed, np.array([[NAN] * 6, [0, 10, 10, 0, 0, 0.]]), noise_anchors=True)
+    y = solve_square("blank", x, fixed, np.array([[NAN] * 6, [0, 10, 10, 0, 0, 0.]]))
     np.testing.assert_allclose(short(y, fixed).sum(), 2.8, atol=1e-6)
     assert y[1, 5] > 5 and np.abs(y[1, 1:3] - 10).max() <= 4 + 1e-6
     # Through cell 2 it takes more changes, but the households of six stay out of the blank class of cell 1.
     x, fixed = square([[0, 0, 0, 0, 0, 5], [0, 10, 0, 0, 0, 0], [0, 0, 20, 0, 0, 0]], [15, 500, 500])
     blank = np.array([[NAN] * 6, [NAN] * 5 + [0.], [NAN] * 6])
-    assert solve_square("loss", x, fixed, blank, noise_anchors=True)[1, 5] < 1e-6
-    assert solve_square("no loss", x, fixed, np.full((3, 6), NAN), noise_anchors=True)[1, 5] > 3
+    assert solve_square("loss", x, fixed, blank)[1, 5] < 1e-6
+    assert solve_square("no loss", x, fixed, np.full((3, 6), NAN))[1, 5] > 3
 
 
 def test_a_value_beyond_the_reach_neither_drifts_nor_is_forced_back():
     x, fixed = square([[0, 0, 0, 0, 0, 5], [0, 10, 0, 0, 0, 10]], [15, 500])
     targets = np.array([[NAN] * 6, [0, 10, 0, 0, 0, 3]])           # ten households of six, published 3
-    np.testing.assert_allclose(solve_square("drift", x, fixed, targets, noise_anchors=True), x, atol=1e-7)
-    assert solve_square("drift", x, fixed, targets)[1, 5] > 11
+    np.testing.assert_allclose(solve_square("drift", x, fixed, targets), x, atol=1e-7)
+    assert solve_square("free", x, fixed, np.full((2, 6), NAN))[1, 5] > 11
     x, fixed = square([[0, 0, 0, 0, 0, 5], [0, 10, 0, 0, 0, 10], [0, 20, 0, 0, 0, 0]], [15, 500, 500])
-    y = solve_square("kept", x, fixed, np.vstack([targets, [NAN] * 6]), noise_anchors=True)
+    y = solve_square("kept", x, fixed, np.vstack([targets, [NAN] * 6]))
     np.testing.assert_allclose(y[1], x[1], atol=1e-7)
     np.testing.assert_allclose(short(y, fixed).sum(), 1.5, atol=1e-6)
 
@@ -237,9 +237,9 @@ def test_the_anchor_loss_stays_at_the_v8_level_if_another_way_exists():
     x, fixed = square([[0, 0, 0, 0, 0, 5], [0, 11, 0, 0, 0, 0], [0, 0, 20, 0, 0, 0]], [15, 500, 500])
     targets = np.array([[NAN] * 6, [0, 10, 0, 0, 0, 0], [NAN] * 6])
     level = loss(x[:, :6], targets)
-    y = solve_square("level", x, fixed, targets, noise_anchors=True)
+    y = solve_square("level", x, fixed, targets)
     np.testing.assert_allclose([short(y, fixed).sum(), loss(y[:, :6], targets)], [1.5, level], atol=1e-6)
-    free = solve_square("free", x, fixed, np.full((3, 6), NAN), noise_anchors=True)
+    free = solve_square("free", x, fixed, np.full((3, 6), NAN))
     assert loss(free[:, :6], targets) > level + 1
 
 

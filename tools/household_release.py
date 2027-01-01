@@ -159,7 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     reference, candidate = (pq.read_table(path, columns=COLUMNS).to_pandas()
                             for path in (args.reference, args.candidate))
-    cells = candidate[[h._CELL]]
+    cells = candidate[[h._CELL, HH_RAW]]
     summary = summarize(reference, candidate, load_sizes(cells, args.raw), load_published(cells, args.raw),
                         [mean_ages(args.reference), mean_ages(args.candidate)])
     args.out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

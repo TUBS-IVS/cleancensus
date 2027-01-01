@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Based on notebooks_archive/other_binned_data.ipynb cell 1 (machinery only).
+Based on the notebook other_binned_data.ipynb (docs/EARLIER_ATTEMPTS.md), cell 1 (machinery only).
 Generic hierarchical downscaling for NON-AGE categorical vectors.
 
 Core idea (per topic):

@@ -1,4 +1,4 @@
-"""Apply AB90 to the complete v8 grid without crossing municipal boundaries."""
+"""Apply the household step (AB90) to the complete base grid (v8) without crossing municipal boundaries."""
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from hashlib import sha256
@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from cleancensus import ab90, households as h, parallel, residents_outside
-from cleancensus.ab90_inputs import load_anchors, load_published, load_sizes
+from cleancensus.ab90_inputs import load_published, load_sizes
 from cleancensus.atomic import replacing
 from cleancensus.hidden_cells import residents_column
 from cleancensus.logsetup import get_logger
@@ -25,14 +25,12 @@ _MIXED_CONFLICT_TOL = 1e-4  # persons. The tables of v8 differ by rounding resid
 
 @dataclass(frozen=True)
 class Rule:
-    """How far the household step goes. The default is the rule of the versions up to v10.
+    """How far the household step goes. The default goes the whole way and accepts no missing person.
 
-    With ``noise_anchors``, every published size count holds the result near itself, not only those of cells whose
-    table agrees with its totals. ``gap_tolerance`` is the number of persons per cell that may be missing before the
-    step acts. ``strength`` is the share of the way from v8 to the solution.
+    ``gap_tolerance`` is the number of persons per cell that may be missing before the step acts. ``strength`` is the
+    share of the way from v8 to the solution.
     """
 
-    noise_anchors: bool = False
     gap_tolerance: float = 0.0
     strength: float = 1.0
 
@@ -41,10 +39,9 @@ class Rule:
             raise ValueError(f"Invalid household rule {self}")
 
 
-V10_RULE = Rule()
 # 1.41 persons are the standard deviation of the census noise of one published number. For the strength see
 # "Household reconciliation" in docs/METHOD.md.
-RULE_2022 = Rule(noise_anchors=True, gap_tolerance=1.41, strength=0.75)
+RULE_2022 = Rule(gap_tolerance=1.41, strength=0.75)
 
 
 def private_residents(population: np.ndarray, outside: np.ndarray) -> np.ndarray:
@@ -92,7 +89,7 @@ def _mixed(x, y, fixed, starts, floors, rule):
     return z
 
 
-def _block(values, starts, keys, cache, rule=V10_RULE):
+def _block(values, starts, keys, cache, rule=RULE_2022):
     x, fixed, targets = values[:, :21], values[:, 21:25], values[:, 25:31]
     # Floors come as 21 more columns, so the digest below covers them and is unchanged without them.
     floors = values[:, 31:] if values.shape[1] > 31 else None
@@ -101,8 +98,7 @@ def _block(values, starts, keys, cache, rule=V10_RULE):
         digest = sha256(Path(ab90.__file__).read_bytes())
         digest.update(values.tobytes())
         digest.update(starts.tobytes())
-        if rule.noise_anchors or rule.gap_tolerance:  # the stored solution is the one before the mix
-            digest.update(repr((rule.noise_anchors, rule.gap_tolerance)).encode())
+        digest.update(repr(rule.gap_tolerance).encode())  # the stored solution is the one before the mix
         path = cache / (digest.hexdigest() + ".npy")
         if path.exists():
             y = np.load(path, allow_pickle=False)
@@ -113,8 +109,7 @@ def _block(values, starts, keys, cache, rule=V10_RULE):
     for name, lo, hi in zip(keys, starts, [*starts[1:], len(x)]):
         if hi - lo > 1:
             y[lo:hi] = ab90.solve_square(name, x[lo:hi], fixed[lo:hi], targets[lo:hi],
-                                         None if floors is None else floors[lo:hi],
-                                         noise_anchors=rule.noise_anchors, gap_tolerance=rule.gap_tolerance)
+                                         None if floors is None else floors[lo:hi], gap_tolerance=rule.gap_tolerance)
     check(x, y, fixed, starts, floors)
     if path is not None:
         with replacing(path) as tmp:
@@ -122,7 +117,7 @@ def _block(values, starts, keys, cache, rule=V10_RULE):
     return _mixed(x, y, fixed, starts, floors, rule)
 
 
-def reconcile(cells, fixed, anchors, *, workers, cache=None, floors=None, rule=V10_RULE):
+def reconcile(cells, fixed, anchors, *, workers, cache=None, floors=None, rule=RULE_2022):
     """Sort within each ARS/square by cell ID, return the original file order.
 
     Floors are in file order like all other inputs, one per cell and category. No count falls below its floor.
@@ -168,27 +163,23 @@ def reconcile(cells, fixed, anchors, *, workers, cache=None, floors=None, rule=V
     return out
 
 
-def _noise_anchors(cells, destatis_dir):
+def _anchors(cells, destatis_dir):
     """Every published size count, 0 for the blank classes of a published row, NaN in cells without households."""
-    load_anchors(cells[[h._CELL, RAW_POP, HH_RAW]], destatis_dir)  # its checks: the table belongs to these cells
+    sizes = load_sizes(cells[[h._CELL, HH_RAW]], destatis_dir)
     households = cells[HH_RAW].to_numpy(dtype=float, na_value=np.nan) > 0
-    return np.where(households[:, None], np.nan_to_num(load_sizes(cells[[h._CELL]], destatis_dir)), np.nan)
+    return np.where(households[:, None], np.nan_to_num(sizes), np.nan)
 
 
-def solve_grid(source, destatis_dir, workers, cache=None, *, protect=False, rule=V10_RULE, ages=None):
+def solve_grid(source, destatis_dir, workers, cache=None, *, rule=RULE_2022, ages=None):
     """Read only the required fields, keeping the 101 ages in memory one batch at a time.
 
-    With protect, residents outside private households are no room for households, and a
-    count the 100 m tables publish above zero keeps up to one household. ``ages`` (cells, 101) replace the
-    ages of the file.
+    Residents outside private households are no room for households, and a count the 100 m tables publish above
+    zero keeps up to one household. ``ages`` (cells, 101) replace the ages of the file.
     """
-    cols = [*_KEYS, RAW_POP, HH_RAW, h._POP, h.HH_ADJ_100, *h._CATEGORIES]
     grid = pq.ParquetFile(source)
-    if protect:
-        if OUTSIDE not in grid.schema_arrow.names:
-            raise ValueError(f"{source}: missing column {OUTSIDE!r}")
-        cols.append(OUTSIDE)
-    cells = grid.read(columns=cols).to_pandas()
+    if OUTSIDE not in grid.schema_arrow.names:
+        raise ValueError(f"{source}: missing column {OUTSIDE!r}")
+    cells = grid.read(columns=[*_KEYS, HH_RAW, h._POP, h.HH_ADJ_100, *h._CATEGORIES, OUTSIDE]).to_pandas()
     fixed = np.empty((len(cells), 4))
     fixed[:, :2] = cells[[h._POP, h.HH_ADJ_100]]
     pos = 0
@@ -200,14 +191,8 @@ def solve_grid(source, destatis_dir, workers, cache=None, *, protect=False, rule
         pos += len(batch)
     if pos != len(cells) or (ages is not None and len(ages) != pos):
         raise ValueError("Incomplete v8 age data")
-    if rule.noise_anchors:
-        anchors = _noise_anchors(cells, destatis_dir)
-        log.info("Every published size is an anchor: %d numbers, %d blank classes", (anchors > 0).sum(), (anchors == 0).sum())
-    else:
-        anchors = load_anchors(cells[[h._CELL, RAW_POP, HH_RAW]], destatis_dir)
-    if not protect:
-        log.info("%d cells, %d anchors", len(cells), np.isfinite(anchors).sum())
-        return reconcile(cells, fixed, anchors, workers=workers, cache=cache, rule=rule)
+    anchors = _anchors(cells, destatis_dir)
+    log.info("Every published size is an anchor: %d numbers, %d blank classes", (anchors > 0).sum(), (anchors == 0).sum())
     # Only the room for persons changes. The two age limits still count every resident.
     outside = cells[OUTSIDE].to_numpy(dtype=float)
     fixed[:, 0] = private_residents(fixed[:, 0], outside)
