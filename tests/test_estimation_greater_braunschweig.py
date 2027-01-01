@@ -299,6 +299,29 @@ def test_a_lost_table_of_2022_does_not_turn_change_into_level(monkeypatch):
         residents.who_lives_where(inputs, table, source, cohort)
 
 
+def test_a_district_with_a_suppressed_age_group_has_no_goal(monkeypatch):
+    inputs, table, source, cohort = city(monkeypatch)
+    seen = inputs.tables["registers_by_age"] = inputs.tables["registers_by_age"].astype({"residents": float})
+    seen.loc[seen.city.eq("East") & seen.date.eq("2024-12-31") & seen.district.eq("b") & seen.age.eq(25), "residents"] = np.nan
+    _, notes = residents.who_lives_where(inputs, table, source, cohort)
+    assert notes["East"]["districts"] == 1 and notes["East"]["without_goal"] == 1 and notes["West"]["districts"] == 2
+
+
+def test_care_homes_on_both_maps_keep_the_ages_of_the_census():
+    """One care home that stays, one that closes, and shared housing with and without old people."""
+    cells = pd.DataFrame({h.CELL: list("ABCD"), h.ARS: WEST, h.POP: 20.0, h.OUTSIDE: 10.0})
+    before = np.zeros((4, 2, 101))
+    before[:3, :, 85], before[3, :, 30] = 10.0, 10.0
+    cells = pd.concat([cells, pd.DataFrame(before.reshape(4, 202), columns=h.AGES)], axis=1)
+    values = residents.ages.grown(before, 3)
+    site = lambda ids, uses: pd.DataFrame({"id": ids, "key": [f"k{i}" for i in ids], "use": uses, "ars": WEST})
+    inputs = Tables(sites_2022=site(list("ABCD"), ["care", "care", "group", "group"]), sites_2025=site(list("ACD"), ["care", "group", "group"]))
+    after, share = residents.keep_care_homes(inputs, cells, values)
+    np.testing.assert_allclose(share, [0.5, 0, 0.5, 0])
+    assert after[0, 0, 85] > after[1, 0, 85]
+    np.testing.assert_allclose(after.sum((1, 2)).sum(), values.sum())
+
+
 def test_census_cells_change_by_at_most_five_percent():
     cells = pd.DataFrame({h.POP: [100.0, 50.0], h.HH_ADJ_100: [50.0, 20.0]})
     new = pd.Series([False, True])
@@ -327,8 +350,8 @@ def test_goals_are_computed_again_from_the_census():
 
 
 @pytest.mark.skipif("BS2025_RUN" not in os.environ, reason="needs the finished run and its inputs: BS2025_RUN, BS2025_INPUTS")
-@pytest.mark.parametrize("damage", ["ages", "goal", "private"])
-def test_the_audit_refuses_a_damaged_grid(tmp_path, damage):
+@pytest.mark.parametrize("damage, complaint", [("ages", "fails its audit"), ("goal", "max_goal_error"), ("private", "More residents of an age")])
+def test_the_audit_refuses_a_damaged_grid(tmp_path, damage, complaint):
     run, inputs = Path(os.environ["BS2025_RUN"]), Inputs(os.environ["BS2025_INPUTS"])
     shutil.copytree(run / "clean", tmp_path / "clean")
     for name in ("goals.csv", "district_weights.parquet", "decisions.csv"):
@@ -340,9 +363,11 @@ def test_the_audit_refuses_a_damaged_grid(tmp_path, damage):
         row = cells[h.POP].idxmax()
         cells.loc[row, "M_AGE_30"] -= 5
         cells.loc[row, "M_AGE_40"] += 5
-    elif damage == "private":
-        row = cells.outside_estimate.idxmax()
-        cells.loc[row, "private_M_AGE_90"] = cells.loc[row, "M_AGE_90"] + 1
+    elif damage == "private":                                             # the sum of the cell still holds
+        row = cells.private_estimate.idxmax()
+        moved = cells.loc[row, "M_AGE_40"] - cells.loc[row, "private_M_AGE_40"] + 0.5
+        cells.loc[row, "private_M_AGE_40"] += moved
+        cells.loc[row, "private_M_AGE_41"] -= moved
     else:
         goals = pd.read_csv(tmp_path / "goals.csv", dtype={"ars": str})
         goals.loc[[0, 1], "target"] += [5, -5]
@@ -351,7 +376,7 @@ def test_the_audit_refuses_a_damaged_grid(tmp_path, damage):
     manifest = json.loads((tmp_path / "clean/manifest.json").read_bytes())
     manifest["outputs_sha256"][path.name] = h.sha256(path)
     (tmp_path / "clean/manifest.json").write_text(json.dumps(manifest))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=complaint):
         checks.audit(inputs, tmp_path)
 
 

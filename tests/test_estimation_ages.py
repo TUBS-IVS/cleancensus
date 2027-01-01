@@ -101,6 +101,15 @@ def test_rearranging_keeps_the_residents_of_every_cell_and_all_ages():
         np.testing.assert_allclose(new[groups == g].sum(0), values[groups == g].sum(0), atol=1e-6)
 
 
+def test_an_age_only_the_estimate_has_is_not_lost():
+    x, aged, values, groups = rearranged()
+    x[groups == 0, :, 33] = aged[groups == 0, :, 33] = values[groups == 0, :, 33] = 0
+    values[1, :, 33] = 3.0
+    new = ages.rearrange(x, aged, values, groups, years=3)
+    np.testing.assert_allclose(new[groups == 0].sum(0), values[groups == 0].sum(0), atol=1e-6)
+    assert new[1, 0, 33] == pytest.approx(3.0, abs=1e-6)
+
+
 def test_cells_whose_census_ages_are_no_guide_only_grow_older():
     x, aged, values, groups = rearranged()
     unclear = np.zeros(len(x), bool)
@@ -202,3 +211,26 @@ def test_invalid_register_values_are_refused(bad):
     table[1, 1] = bad
     with pytest.raises(ValueError, match="register"):
         ages.register_goal(x, values, links, ["a", "b", "c"], register(table), years=2)
+
+
+@pytest.mark.parametrize("date", ["2025-12-31", "2024-06-30"])
+def test_the_moves_are_not_learned_from_the_estimated_year_or_the_middle_of_a_year(date):
+    from tools import learn_moves
+
+    registers = pd.DataFrame({"city": "x", "district": ["a", "b"], "date": ["2023-12-31", date], "age": 0, "residents": 10})
+    census = pd.DataFrame({"city": "x", "district": ["a", "b"], "sex": 0, "age": 30, "residents": 10.0})
+    with pytest.raises(ValueError, match="end of a year before 2025"):
+        learn_moves.cases(registers, census)
+
+
+def test_the_tool_finds_the_numbers_behind_a_register():
+    """Registers made with known numbers. Ten districts with their own mixture of ages give them back."""
+    from tools import learn_moves
+
+    rng = np.random.default_rng(2)
+    census = rng.gamma(0.4, 30.0, (10, 2, 101))
+    truth, starts = dict(rate=0.08, leave=19.0, settle=27.0), [0, 10, 18, 25, 35, 50, 65]
+    table = lambda years: np.add.reduceat(ages.renewed(census, ages.grown(census, years), np.zeros(10, int), years=years, moves=truth).sum(1), starts, axis=1)
+    found = learn_moves.learn([(census, 2, starts, table(2), table(0)), (census, 1, starts, table(1), table(0))])
+    assert found["rate"] == pytest.approx(0.08, abs=0.02)
+    assert found["leave"] == pytest.approx(19.0, abs=0.6) and found["settle"] == pytest.approx(27.0, abs=0.6)

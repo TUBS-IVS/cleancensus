@@ -103,9 +103,11 @@ year, so 82 percent have stayed at the end of 2025. The number of residents of e
 every municipality.
 
 The three numbers come from the registers of Braunschweig, Salzgitter and Wolfsburg up to the end of 2024
-([`learn_moves.py`](../tools/learn_moves.py)). Of five forms, this one had the smallest error in a town it had not seen. Compared with residents who
+([`learn_moves.py`](../tools/learn_moves.py)). One rate for everybody, separate rates for three or seven age groups and a peak for young adults in
+three variants were tried as well. This form had the smallest error in a town it had not seen. Compared with residents who
 only grow older, the error per district and age group falls from 21.4 to 17.6 residents in Braunschweig and from 13.3 to 12.6 in
-Wolfsburg. In Salzgitter it stays at 8.0. Two kinds of census cells only grow older: 204 cells with 915 residents whose census ages are
+Wolfsburg. In Salzgitter it stays at 8.0. The form was added last, when the peak turned out to be a box, and was judged by the same three
+towns. Its gain is therefore somewhat optimistic. Two kinds of census cells only grow older: 204 cells with 915 residents whose census ages are
 noise, with more minors than adults and fewer adults than households, and 65 cells with 508 residents that are not part of the building
 weights.
 
@@ -209,7 +211,8 @@ To check a finished run against the accepted one, use `python -m cleancensus.est
 The folder must contain the original `clean/` export, `decisions.csv`,
 `audit/summary.json`, `enumeration.csv`, `scores.csv`, `k7.csv` and `goals.csv`. The command verifies
 the reviewed files and prints a receipt. It never rewrites the manifest. Each
-new fit requires a new review. The eqasim release record also pins the five
+new fit requires a new review. Before it, run `tests/test_estimation_greater_braunschweig.py` with the folders of the run and of its inputs in
+`BS2025_RUN` and `BS2025_INPUTS`. Three tests then damage a copy of the run, and the audit has to refuse it. The eqasim release record also pins the five
 prepared input tables. The calculation uses Zensus data, LSN controls, municipal
 registers, LGLN cadastral data, LVermGeo Sachsen-Anhalt and © OpenStreetMap contributors.
 
