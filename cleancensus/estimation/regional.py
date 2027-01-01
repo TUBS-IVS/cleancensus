@@ -2,8 +2,8 @@
 
 import argparse
 from collections import Counter
-import logging
 import json
+import logging
 from pathlib import Path
 import tempfile
 
@@ -12,6 +12,7 @@ import pandas as pd
 
 from . import calibration as cal, households as h, seniors, sites
 
+logger = logging.getLogger(__name__)
 METHOD = "district_calibration"
 
 
@@ -194,6 +195,45 @@ def aggregate(cells, keys):
     return controls.join(grouped), a[a.resolution != "100m"].copy()
 
 
+def senior_need(cells):
+    """Persons of 65 and over that the senior households of a cell need at least (rule minimum_65plus)."""
+    only, mixed, _ = (cells[c].to_numpy(dtype=float) for c in h.SENIOR)
+    left, need = only.copy(), mixed.copy()
+    for size, column in enumerate(h.SIZE, start=1):
+        placed = np.minimum(cells[column].to_numpy(dtype=float), left)
+        need += size * placed
+        left -= placed
+    return pd.Series(need, cells.index)
+
+
+def settle_pool(cells, idx):
+    """Swap senior households between the cells of a pool until no cell needs more seniors than it has.
+
+    The pool as a whole is feasible, but its proportional split does not know the seniors of a cell.
+    What cannot be swapped stays as it is, and the audit of the export decides.
+    """
+    only, mixed, without = h.SENIOR
+    seniors = cells.loc[idx, [k for k in cal.PRIV if int(k.rsplit("_", 1)[1]) >= 65]].sum(axis=1)
+    for i in idx:
+        excess = senior_need(cells.loc[[i]]).iat[0] - seniors[i]
+        if excess <= 1e-9:
+            continue
+        # A household of seniors holds at least one and here at most six of them.
+        room = ((seniors - senior_need(cells.loc[idx])).clip(lower=0) / 6).drop(i)
+        for j in room.sort_values(ascending=False).index:
+            for kind in (only, mixed):
+                moved = min(excess, cells.at[i, kind], room[j], cells.at[j, without])
+                if moved > 0:
+                    cells.loc[i, [kind, without]] += [-moved, moved]
+                    cells.loc[j, [kind, without]] += [moved, -moved]
+                    room[j] -= moved
+                    excess -= moved
+            if excess <= 1e-9:
+                break
+        if excess > 1e-9:
+            logger.warning("No other cell of the pool can take %.6f senior households of %s", excess, cells.at[i, h.CELL])
+
+
 def apply_seniors(cells, keys, controls, pooled, senior):
     """For a pool, spread losses proportionally, then fill gains in the same rows."""
     codes = keys.control_id
@@ -203,6 +243,7 @@ def apply_seniors(cells, keys, controls, pooled, senior):
         cells.loc[idx, h.SENIOR] = cal.revise(
             cells.loc[idx, h.SENIOR].to_numpy(), senior.loc[code].to_numpy()
         )
+        settle_pool(cells, idx)
     controls[h.SENIOR] = senior
     pooled[h.SENIOR] = senior.loc[pooled.index]
     actual = cells[h.SENIOR].groupby(codes).sum().loc[senior.index]

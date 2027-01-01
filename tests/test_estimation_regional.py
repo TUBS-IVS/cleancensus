@@ -534,3 +534,21 @@ def test_district_fit_keeps_the_children_target_total():
     assert factor[2] > 1.01
     np.testing.assert_allclose(factor[:2], 1.0, atol=1e-6)
     assert out[h.POP].sum() == pytest.approx(60)
+
+
+def test_a_pooled_cell_never_gets_more_senior_households_than_seniors():
+    """Splitting the seniors of a pool by households alone put 0.00008 more into one cell than live there."""
+    cells = pd.DataFrame(0., index=range(3), columns=[h.CELL, *regional.cal.PRIV, *h.SIZE, *h.SENIOR])
+    cells[h.CELL] = ["a", "b", "c"]
+    cells[h.SIZE[0]], cells[h.SIZE[1]] = [1., 2., 1.], [1., 3., 0.]
+    cells["private_M_AGE_70"], cells["private_F_AGE_40"] = [.5, 6., 1.], [2.5, 2., 0.]
+    only, mixed, without = h.SENIOR
+    cells[only], cells[mixed], cells[without] = [.5, 2., 1.], 0., [1.5, 3., 0.]
+    keys = pd.DataFrame(dict(control_id=["pool", "pool", "single"], resolution=["1km_within_ars"] * 2 + ["100m"]))
+    wanted = pd.DataFrame([[3.5, 0., 3.5], [1., 0., 0.]], index=["pool", "single"], columns=h.SENIOR)
+    controls = pd.DataFrame(index=wanted.index)
+    regional.apply_seniors(cells, keys, controls, pd.DataFrame(index=["pool"]), wanted)
+    assert regional.senior_need(cells).le(cells["private_M_AGE_70"] + 1e-9).all()
+    np.testing.assert_allclose(cells.loc[:1, h.SENIOR].sum(), wanted.loc["pool"], atol=1e-9)
+    np.testing.assert_allclose(cells[h.SENIOR].sum(axis=1), cells[h.SIZE].sum(axis=1), atol=1e-9)
+    assert cells[h.SENIOR].min().min() >= 0
