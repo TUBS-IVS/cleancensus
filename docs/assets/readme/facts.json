@@ -1,9 +1,28 @@
 {
  "hero": {
-  "squares": 3819,
-  "dwellings_10km_table": 41806885,
-  "dwellings_published_in_100m_cells": 33885219,
-  "dwellings_restored": 7921666
+  "squares": 3823,
+  "tables": {
+   "residents": {
+    "in_10km_table": 82711150,
+    "published_in_100m_cells": 79857617,
+    "restored": 2853533
+   },
+   "households": {
+    "in_10km_table": 40235928,
+    "published_in_100m_cells": 37550807,
+    "restored": 2685121
+   },
+   "buildings": {
+    "in_10km_table": 19957238,
+    "published_in_100m_cells": 17524320,
+    "restored": 2432918
+   },
+   "dwellings": {
+    "in_10km_table": 41806885,
+    "published_in_100m_cells": 33885219,
+    "restored": 7921666
+   }
+  }
  },
  "numbers": {
   "cells of 100 m": 3148482,

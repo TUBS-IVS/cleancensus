@@ -16,6 +16,13 @@ Dates are the date the run was validated or the version was released.
 - **What a model makes of it:** a new section shows the way from both grids to the synthetic population of the transport model
   [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs), and the four repositories that share the work. Its figure and the cards are drawn in eqasim-bs
   and shown from there, so both pages always show the same version.
+## Title figure — 2027-01-02
+
+The grids and their computation do not change.
+
+- **Four tables instead of one:** the title figure of the README now runs through residents by age, households by size, buildings by type and
+  dwellings by floor area. Our transport model reads all four from the cells. Before, it only showed the dwellings.
+- **One scale:** the height of a column now grows with the square root of its share in Germany, so that the tables can be compared.
 
 ## README — 2027-01-01
 
