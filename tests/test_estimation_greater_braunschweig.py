@@ -227,7 +227,7 @@ def finished_run(folder):
         cells.to_parquet(folder / stage / "cells_100m.parquet")
     links.to_parquet(folder / "district_weights.parquet")
     registers = pd.DataFrame({"ars": cells[h.ARS], "city": list("xxyy"), "district": list("abcd"), "p22": [70.0, 30.0, np.nan, np.nan], "p25": [70.0, 30.0, 6.0, 4.0]})
-    registers[["ars", "district"]].assign(goal_type=["change", "change", "E", "E"]).to_csv(folder / "goals.csv", index=False)
+    registers[["ars", "district"]].assign(goal_type=["change", "change", "E", "E"], p24=[78.0, 22.0, 6.0, 4.0]).to_csv(folder / "goals.csv", index=False)
     return registers
 
 
@@ -235,6 +235,18 @@ def test_the_comparison_takes_out_a_lasting_gap(tmp_path):
     scores = compare.compare(tmp_path, finished_run(tmp_path)).set_index(["scope", "metric"])
     assert scores.mae["x", "change"] == pytest.approx(0) and scores.mae["x", "level"] == pytest.approx(11)
     assert scores.n["all", "change"] == 2 and scores.mae["y", "level"] == pytest.approx(1)
+    # Who carries the registers of 2024 on misses 78 and 22 of 100 residents by 8 each, in a town of 110.
+    carried_on = pd.read_csv(tmp_path / "districts.csv").carried_on
+    assert carried_on.to_numpy() == pytest.approx([8.8, -8.8, np.nan, np.nan], nan_ok=True)
+
+
+def test_the_registers_of_2024_come_from_the_goals(tmp_path):
+    """A table of registers that holds them as well changes nothing."""
+    registers = finished_run(tmp_path)
+    compare.compare(tmp_path, registers)
+    expected = (tmp_path / "districts.csv").read_bytes()
+    compare.compare(tmp_path, registers.assign(p24=1.0))
+    assert (tmp_path / "districts.csv").read_bytes() == expected
 
 
 @pytest.mark.parametrize("damage", ["lost", "double", "unknown", "no 2025", "no 2022", "2022 where none belongs"])

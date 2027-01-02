@@ -1,8 +1,8 @@
 """Generate the hero figure for the cleancensus README.
 
 Two-panel matplotlib figure from the harmonized 100 m output:
-  Panel 1 — Population density (log scale), dark background, magma colormap
-  Panel 2 — Home-ownership rate (owner / all households from the tenure stage), viridis colormap
+  Panel 1 — Residents per square of 1 km (log scale), dark background, magma colormap
+  Panel 2 — Home-ownership rate per square of 1 km (owner / all households from the tenure stage), viridis colormap
 
 The published Eigentuemerquote is missing in many cells, so it cannot be averaged directly.
 
@@ -35,6 +35,10 @@ BG = "#0d1117"
 TITLE_COLOR = "#c9d1d9"
 ATTR_COLOR = "#8b949e"
 ATTR_TEXT = "© Statistische Ämter des Bundes und der Länder, Zensus 2022"
+
+# Both panels show sums or shares in squares of 1 km, see bin_to_grid.
+POP_TITLE = "Residents per square of 1 km (log scale)"
+OWNER_TITLE = "Households that own their home (%), squares of 1 km"
 
 POP_COL = "Einwohner_Bevoelkerungszahl_100m-Gitter"
 OWNER_COL = "EigentuemerHH_Tenure_100m-Gitter"
@@ -147,8 +151,7 @@ def main(parquet=PARQUET):
         aspect="equal",
         interpolation="nearest",
     )
-    ax1.set_title("Population — Germany at 100 m (log scale)",
-                  color=TITLE_COLOR, fontsize=13, pad=8)
+    ax1.set_title(POP_TITLE, color=TITLE_COLOR, fontsize=13, pad=8)
     ax1.axis("off")
     cb1 = fig.colorbar(im1, ax=ax1, fraction=0.03, pad=0.01, shrink=0.7)
     cb1.ax.yaxis.set_tick_params(color=ATTR_COLOR, labelcolor=ATTR_COLOR)
@@ -170,8 +173,7 @@ def main(parquet=PARQUET):
         aspect="equal",
         interpolation="nearest",
     )
-    ax2.set_title("Home-ownership rate (%) — household-weighted, 1 km bins",
-                  color=TITLE_COLOR, fontsize=13, pad=8)
+    ax2.set_title(OWNER_TITLE, color=TITLE_COLOR, fontsize=13, pad=8)
     ax1.text(0.99, 0.01, ATTR_TEXT, transform=ax1.transAxes,
             ha="right", va="bottom", color=ATTR_COLOR, fontsize=5.5)
     ax2.text(0.99, 0.01, ATTR_TEXT, transform=ax2.transAxes,
@@ -195,8 +197,7 @@ def main(parquet=PARQUET):
         ax1b = axes2[0]; ax1b.set_facecolor(BG)
         ax1b.imshow(pop_grid, origin="lower", extent=extent, norm=lnorm,
                     cmap="magma", aspect="equal", interpolation="nearest")
-        ax1b.set_title("Population — Germany at 100 m (log scale)",
-                       color=TITLE_COLOR, fontsize=11, pad=6)
+        ax1b.set_title(POP_TITLE, color=TITLE_COLOR, fontsize=11, pad=6)
         ax1b.axis("off")
         ax1b.text(0.99, 0.01, ATTR_TEXT, transform=ax1b.transAxes,
                   ha="right", va="bottom", color=ATTR_COLOR, fontsize=5)
@@ -206,7 +207,7 @@ def main(parquet=PARQUET):
                     interpolation="nearest")
         ax2b.text(0.99, 0.01, ATTR_TEXT, transform=ax2b.transAxes,
                   ha="right", va="bottom", color=ATTR_COLOR, fontsize=5)
-        ax2b.set_title("Home-ownership rate (%)", color=TITLE_COLOR, fontsize=11, pad=6)
+        ax2b.set_title(OWNER_TITLE, color=TITLE_COLOR, fontsize=11, pad=6)
         ax2b.axis("off")
         fig2.savefig(OUT, dpi=100, facecolor=BG, bbox_inches="tight")
         plt.close(fig2)

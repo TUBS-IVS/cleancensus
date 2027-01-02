@@ -1,7 +1,7 @@
 # Data
 
 This page describes the files that cleancensus reads and writes, the columns it adds and the limits of the data. The sources of the
-raw data are listed in the [README](../README.md#getting-the-data).
+raw data are listed in [Build and use the grids](USAGE.md#getting-the-data).
 
 | Section | Content |
 |---|---|
@@ -82,7 +82,7 @@ Columns that z22data contains as well are read from z22data.
 
 If the stages from the raw data to the prepared table are switched off, the pipeline reads three prepared files from `data/inputs/`
 (or `inputs_dir`). They can be computed with these stages or obtained from the authors
-([README](../README.md#prepared-input-files)).
+([details](USAGE.md#prepared-input-files)).
 
 | File | Computed by |
 |---|---|

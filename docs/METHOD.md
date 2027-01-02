@@ -796,7 +796,7 @@ switched off. The settings are described in [CONFIG.md](CONFIG.md#denoise).
 
 The estimate consists of two parts. First, each target is predicted from the surroundings of the cell and from its other tables.
 Subsequently, the prediction is combined with the published count, and the more reliable of the two receives the higher weight.
-Figure 6 of the [README](../README.md#regression-against-the-census-noise) shows both parts for one cell.
+Figure 5 of [How it works](HOW_IT_WORKS.md#regression-against-the-census-noise) shows both parts for one cell.
 
 ### Noise model
 
@@ -1180,8 +1180,8 @@ files without and with denoising (`v7_midctrl` and `v8_midctrl_dn`) were compare
 
 The error decreases by 32 % in both parts. It also decreases in each of the other 15 federal states and in all of their 355 districts.
 The comparison refers to the ages of the cells and not to a finished synthetic population. Its limits and the script are documented
-in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 7 of
-the [README](../README.md#regression-against-the-census-noise) shows the distribution of the error over Germany. It originates from a
+in the [design note](superpowers/specs/2026-12-22-census-denoising-and-household-swap-design.md) (section 2.5, in German). Figure 6 of
+[How it works](HOW_IT_WORKS.md#regression-against-the-census-noise) shows the distribution of the error over Germany. It originates from a
 [separate calculation](../tools/readme_figures/README.md#origin-of-the-numbers) for Germany as a whole.
 
 ### Known limits

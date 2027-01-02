@@ -39,7 +39,7 @@ check fails, or if a Destatis ZIP is missing.
   stage needs it too, so only `merge` and `totals` can run before the export.
 - **National age vector:** optional. If `data/raw/national_age_vector.csv` is absent, the
   `ages` stage derives the vector from the "Deutschland" column of table 1000A-2027. See
-  `README.md` (*Getting the data*, #6) for manual CSV format requirements and label rules.
+  [Getting the data](USAGE.md#getting-the-data), no. 6, for manual CSV format requirements and label rules.
 
 ---
 

@@ -11,6 +11,20 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
+## README — 2027-01-01
+
+The grids and their computation do not change.
+
+- **Order:** the README now tells the problem, the method, the result and, as an option, the way to the end of 2025. Its text has about 1,600 words
+  instead of 8,800.
+- **New animation:** one square kilometer passes all steps, from the published tables to CleanCensus 2022 and on to the end of 2025.
+- **Moved, not removed:** [How it works](docs/HOW_IT_WORKS.md) holds the details of every step, [Results and checks](docs/RESULTS.md) the comparisons,
+  maps and limits, [Build and use the grids](docs/USAGE.md) the runs, files and raw data. The figures on 2025 that left the README are in
+  [A regional estimate for 31 December](docs/regional-estimates.md#the-estimate-in-pictures).
+- **Check of 2025:** text and figure now name a second yardstick. For the change of 170 districts, the registers of 2024 carried on unchanged are off by
+  31.5 residents, which is no clear difference to the 34.5 of the estimate. `compare` writes them into the column `carried_on` of `districts.csv`.
+- **Map of Germany:** its title now says that residents are shown per square of 1 km.
+
 ## Annual estimate 2025 — 2027-01-01
 
 The census grids do not change. The [estimate for Greater Braunschweig at the end of 2025](docs/regional-estimates.md#greater-braunschweig-2025-for-eqasim)

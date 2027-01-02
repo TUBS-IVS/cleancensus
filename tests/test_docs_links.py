@@ -6,7 +6,8 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 PAGES = ["README.md", "CHANGELOG.md", "tools/readme_figures/README.md", "docs/METHOD.md", "docs/DATA.md", "docs/CONFIG.md",
-         "docs/RAW_DOWNLOAD.md", "docs/GEMEINDE_CONTROLS.md", "docs/RELEASES.md", "docs/EARLIER_ATTEMPTS.md"]
+         "docs/RAW_DOWNLOAD.md", "docs/GEMEINDE_CONTROLS.md", "docs/RELEASES.md", "docs/EARLIER_ATTEMPTS.md",
+         "docs/HOW_IT_WORKS.md", "docs/RESULTS.md", "docs/USAGE.md", "docs/regional-estimates.md"]
 
 
 def _prose(page: Path) -> str:

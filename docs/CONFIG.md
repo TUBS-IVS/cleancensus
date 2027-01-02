@@ -8,7 +8,7 @@ uv run cleancensus --config config_cleancensus_2022.toml --dry-run    # shows th
 uv run cleancensus --config config_cleancensus_2022.toml              # CleanCensus 2022
 ```
 
-The files that are part of the repository are listed in the [README](../README.md#quick-start), and `config.example.toml` can be used
+The files that are part of the repository are listed in [Build and use the grids](USAGE.md#build-the-grids), and `config.example.toml` can be used
 as a template. Relative paths refer to the folder of the configuration file. An unknown section or key stops the run with a list of
 the valid ones, so that typing errors are noticed. Switches must be `true` or `false` without quotes.
 
@@ -167,7 +167,7 @@ configuration, the run is refused. Either another `version_tag` is chosen, or th
 
 | Key | Default | Effect |
 |---|---|---|
-| `sanity` | `"fail"` | Final check of the results ([README](../README.md#checks)). With `"fail"`, a violated rule leads to exit code 1. With `"warn"`, it is only reported, and with `"skip"`, the check is left out |
+| `sanity` | `"fail"` | Final check of the results ([rules](RESULTS.md#checks)). With `"fail"`, a violated rule leads to exit code 1. With `"warn"`, it is only reported, and with `"skip"`, the check is left out |
 | `consistency_report` | `true` | Writes the [consistency report](DATA.md#consistency-report) at the end of the check |
 | `write_manifest` | `true` | Writes the [run manifest](DATA.md#run-manifest) |
 
@@ -250,7 +250,7 @@ changed, since all other stages follow after `merge` and count as outdated. If t
 unchanged.
 
 **Memory.** A national run with denoising needs as much main memory as a run without it
-([README](../README.md#run-time-and-memory)).
+([run time](USAGE.md#run-time-and-memory)).
 
 `uv run python -m tools.denoise_check` tests the procedure on the raw data.
 

@@ -120,9 +120,13 @@ class Grid:
 
     def scene(self, k: int, x: float, y: float) -> str:
         """The square as part ``k`` leaves it, with the change from the state before."""
-        out = self.plate(x, y, COLORS[k])
+        return self.plate(x, y, COLORS[k]) + self.cells(k, x, y, ARRIVAL[k])
+
+    def cells(self, k: int, x: float, y: float, second: float, wave: float = .05) -> str:
+        """The columns of part ``k``. They change from ``second`` on, row after row from the back to the front."""
+        out = ""
         for i, j in CELLS:
-            (u, v), stages, kind, start = self.at(i, j, x, y), states(i, j), KINDS[j][i], late(ARRIVAL[k] + (i + j) * .05)
+            (u, v), stages, kind, start = self.at(i, j, x, y), states(i, j), KINDS[j][i], late(second + (i + j) * wave)
             before, after, here = stages[k - 1] if k else (), stages[k], f'<g transform="translate({num(u)} {num(v)})">'
             shaky = f'{here}{self.column(*stages[0][0])} class="shake"{late(-((i * 7 + j * 3) % 17) / 10)}/></g>' if kind == "n" else ""
             if kind == "h" and k <= FILLED:
@@ -152,7 +156,7 @@ class Grid:
             out += path(curve, kit.GREEN, 2.8) + path(head, kit.GREEN, 2.8) + path(curve, "#fff", 3.6, 'pathLength="100" class="trade motion"')
         return out
 
-    def regression(self, x: float, y: float, deviations: list[float]) -> tuple[str, str]:
+    def regression(self, x: float, y: float, deviations: list[float], second: float = ARRIVAL[DENOISED]) -> tuple[str, str]:
         """The census numbers of a cell around the grid, and the light that runs from them to one point and on to the noisy cells."""
         s, wide, top = self.scale, self.half + 14 * self.scale, y - 128 * self.scale
         bars, threads, beams = {True: "", False: ""}, "", ""
@@ -167,10 +171,9 @@ class Grid:
             if KINDS[j][i] == "n":
                 u, v = self.top(i, j, DENOISED, x, y)
                 beams += f"M{num(x)} {num(top)}L{num(u)} {num(v)}"
-        start = ARRIVAL[DENOISED]
         return ("".join(path(d, kit.PUBLISHED, num(3 * s), f'stroke-opacity="{.95 if strong else .5}"') for strong, d in bars.items()),
-                path(threads, kit.VIOLET, 1.3, 'stroke-opacity=".38"') + path(threads, SPARK, 2, f'class="flow motion"{late(start)}')
-                + path(beams, kit.VIOLET, 1.6, 'stroke-opacity=".6"') + path(beams, SPARK, 3, f'class="flow motion"{late(start + .5)}')
+                path(threads, kit.VIOLET, 1.3, 'stroke-opacity=".38"') + path(threads, SPARK, 2, f'class="flow motion"{late(second)}')
+                + path(beams, kit.VIOLET, 1.6, 'stroke-opacity=".6"') + path(beams, SPARK, 3, f'class="flow motion"{late(second + .5)}')
                 + point(x, top, num(24 * s), kit.VIOLET, 'fill-opacity=".3"') + point(x, top, 9, kit.VIOLET) + point(x, top, 4, "#fff"))
 
     def sums(self, x: float, y: float, down: float, words: list[str]) -> str:
@@ -193,7 +196,7 @@ class Grid:
                 + text("100 m", x + 24 * s + 6, y + a / 2 + 16 * s + 16, 22, kit.TEXT))
 
 
-def _coarse(x: float, y: float, a: float) -> str:
+def coarse_square(x: float, y: float, a: float) -> str:
     """The square of 10 km, every square of 1 km with a number."""
     grid, levels = Grid(a), {}
     for j in range(10):
@@ -225,7 +228,7 @@ def stack(a: float, x: float, coarse: tuple[float, float], centers: list[float],
     above = 206 * grid.scale
     before = {DENOISED: numbers, FITTED: grid.sums(x, centers[FITTED] - above, above, words)}
     behind = {PUBLISHED: grid.lengths(x, centers[PUBLISHED], coarse), DENOISED: threads, FINAL: grid.trade(x, centers[FINAL])}
-    body = shaft + _coarse(x, high, small) + (f'<path fill="#fff" fill-opacity=".3" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"'
+    body = shaft + coarse_square(x, high, small) + (f'<path fill="#fff" fill-opacity=".3" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"'
                                               f' d="{grid.diamond(x, chosen, small)}"/>')
     body += "".join(before.get(k, "") + grid.scene(k, x, y) + behind.get(k, "") for k, y in enumerate(centers))
     shape = grid.diamond(0, 0, grid.half)
