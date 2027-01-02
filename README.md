@@ -244,8 +244,8 @@ a travel survey that fit its residents.
   <br><sub>The center and the east of Braunschweig, from the published census to the synthetic population. Figure of eqasim-bs.</sub>
 </p>
 
-Every person then gets a home and a plan for the day, workers and pupils also a place to work or learn, and one weekday of all of them is simulated.
-For the end of 2025, the households and their homes are finished. Workplaces, schools, cars, daily plans and the weekday are still to come
+Every person then gets a home and a plan for the day, and whoever goes to work or to class that day also a place for it. One weekday of all of them
+is simulated. For the end of 2025, the households and their homes are finished. Workplaces, schools, cars, daily plans and the weekday are still to come
 ([how it continues](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/HOW_IT_WORKS.md#the-year-2025)).
 Four repositories share the work:
 
