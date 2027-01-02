@@ -30,7 +30,9 @@ from cleancensus.topics import RAW_TOPICS, build_new_topic_specs
 
 LEVELS = {"10km": 10_000, "1km": 1_000, "100m": 100}
 TABLES = Path(__file__).parent / "tables"
-HERO_TOPIC = "Wohnflaeche"
+# Tables of the title figure, in the order in which it shows them. The transport model of Greater Braunschweig reads each of
+# them from the cells: ages, household sizes and building types as targets of its population, floor areas for its homes.
+HERO_TABLES = {"residents": "age_long", "households": "Haushaltsgroesse", "buildings": "Geb_Gebaeudetyp", "dwellings": "Wohnflaeche"}
 EXAMPLE_TOPIC, EXAMPLE_KIND = "Geb_Gebaeudetyp", "MFH_3bis6Wohnungen"
 EXAMPLE_KREIS = "03101"  # Braunschweig
 DIAGONAL_TOPIC, DIAGONAL_KIND = "Wohnflaeche", "120bis129"
@@ -132,16 +134,26 @@ def visible_counts(census: Census) -> dict[str, dict[str, float]]:
             for topic, cats in topic_columns().items()}
 
 
-def squares(census: Census, topic: str = HERO_TOPIC) -> list[tuple[int, int, int, int]]:
-    """Per 10 km square: position in units of 10 km, count in the 10 km table, count that its 100 m cells publish."""
+def hero_columns() -> dict[str, list[str]]:
+    """Categories of the tables of the title figure (10 km names). The ages are the ten-year groups of z22data."""
+    topics = topic_columns()
+    return {name: topics.get(table) or [f"{base}_10km-Gitter" for (feature, _), base in z22.FEATURE_MAP.items() if feature == table]
+            for name, table in HERO_TABLES.items()}
+
+
+def squares(census: Census) -> list[tuple[int, ...]]:
+    """Per 10 km square: position in units of 10 km, then for every table of the title figure the count in the 10 km table
+    and the count that its 100 m cells publish."""
+    tables = hero_columns()
     count: dict[tuple[int, int], list[float]] = {}
-    for column in topic_columns()[topic]:
-        for k, level in enumerate(("10km", "100m")):
-            x, y, value = census.column(at(level, column))
-            codes, place = np.unique((y // 10_000 << 32) | (x // 10_000), return_inverse=True)
-            for code, v in zip(codes, np.bincount(place, value)):
-                count.setdefault((int(code & 0xFFFFFFFF), int(code >> 32)), [0.0, 0.0])[k] += v
-    return [(x, y, round(a), round(b)) for (x, y), (a, b) in sorted(count.items())]
+    for k, columns in enumerate(tables.values()):
+        for column in columns:
+            for m, level in enumerate(("10km", "100m")):
+                x, y, value = census.column(at(level, column))
+                codes, place = np.unique((y // 10_000 << 32) | (x // 10_000), return_inverse=True)
+                for code, v in zip(codes, np.bincount(place, value)):
+                    count.setdefault((int(code & 0xFFFFFFFF), int(code >> 32)), [0.0] * 2 * len(tables))[2 * k + m] += v
+    return [(x, y, *map(round, values)) for (x, y), values in sorted(count.items())]
 
 
 def grid_size(census: Census) -> dict[str, dict[str, int]]:
@@ -292,6 +304,6 @@ def write(raw: Path, output: Path = TABLES) -> None:
     print(f"wrote {output / 'diagonal.csv'}")
     with open(output / "squares.csv", "w", encoding="utf-8", newline="") as f:
         table = csv.writer(f, lineterminator="\n")
-        table.writerow(["x_10km", "y_10km", "in_10km_table", "in_100m_cells"])
+        table.writerow(["x_10km", "y_10km", *(f"{name}_in_{place}" for name in HERO_TABLES for place in ("10km_table", "100m_cells"))])
         table.writerows(squares(census))
     print(f"wrote {output / 'squares.csv'}")

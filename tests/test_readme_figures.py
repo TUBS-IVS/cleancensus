@@ -17,7 +17,7 @@ from cleancensus.estimation.buildings import DOUBT
 from cleancensus.harmonization import BLEND_OWN
 from cleancensus.tenure import SPEC_EXPECTED
 from cleancensus.topics import build_new_topic_specs
-from tools.readme_figures import charts, extract, fit, journey, method, stack, svgkit as kit
+from tools.readme_figures import charts, extract, fit, hero, journey, method, stack, svgkit as kit
 from tools.readme_figures.build import RESULTS, figures, load
 from tools.readme_figures.cards import CARDS, card
 from tools.readme_figures.extract import Census, fill_columns
@@ -378,6 +378,54 @@ def test_every_card_is_current_and_leads_to_its_section():
     for name in CARDS:
         for suffix, width in (("", kit.WIDE), ("-phone", kit.PHONE)):
             assert (FIGURES / f"card-{name}{suffix}.svg").read_text(encoding="utf-8") == card(name, width), name
+
+
+def rolled(svg: str, wheels: str, second: float | None) -> str:
+    """The digits that a number of the title figure shows at a second of its loop, or without motion."""
+    out = ""
+    for wheel in re.findall(rf'<g class="({wheels}\d)">', svg):
+        high = int(re.search(rf'<g class="{wheel}"><use href="#n0" y="0"/><use href="#n1" y="(\d+)"/>', svg)[1])
+        if second is None:
+            shift = re.search(rf"\.{wheel}{{transform:translateY\((-?\d+)px\)", svg)[1]
+        else:
+            frames = re.search(rf"@keyframes {wheel}{{((?:[\d.]+%{{[^}}]*}})+)}}", svg)[1]
+            steps = [(float(at), shift) for at, shift in re.findall(r"([\d.]+)%{transform:translateY\((-?\d+)px\)", frames)]
+            shift = [shift for at, shift in steps if at <= 100 * second / hero.LOOP][-1]
+        out += str(-int(shift) // high)
+    return out
+
+
+def test_the_title_figure_runs_through_four_tables_of_the_transport_model():
+    draw = figures()["hero"]
+    (wide, facts), (phone, same) = draw(kit.WIDE), draw(kit.PHONE)
+    tables = facts["tables"]
+    assert facts == same and list(tables) == list(hero.TABLES) == list(extract.HERO_TABLES)
+    header = (extract.TABLES / "squares.csv").read_text(encoding="utf-8").splitlines()[0].split(",")
+    assert header[2:] == [f"{table}_in_{place}" for table in hero.TABLES for place in ("10km_table", "100m_cells")]
+    # Restored means that the finished cells hold the whole number again. The sums of the ages are not recorded.
+    topics, finished = load("topics.json"), {entry["topic"]: entry["harmonized"] for entry in load("corrections.json")}
+    for table, topic in list(extract.HERO_TABLES.items())[1:]:
+        assert tables[table]["in_10km_table"] == topics[topic]["10km"] == pytest.approx(finished[topic], rel=1e-3)
+    page = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    for k, (table, label) in enumerate(hero.TABLES.items()):
+        restored = f"{tables[table]['restored'] / 1e6:.1f}"
+        assert f"{restored} million {label.lower()}" in page
+        for svg in (wide, phone):  # while a table is shown, its own numbers stand below its name
+            assert rolled(svg, "p", k * hero.EACH + 3.5) == f"{tables[table]['published_in_100m_cells'] / 1e6:.1f}".replace(".", "")
+            assert rolled(svg, "r", k * hero.EACH + 3.5) == restored.replace(".", "")
+    still = tables[list(hero.TABLES)[hero.STILL]]
+    for svg in (wide, phone):  # without motion, one table is left with its numbers
+        assert re.findall(r'class="[tq] c(\d)"', svg) == [str(hero.STILL)] * 2
+        assert rolled(svg, "p", None) + rolled(svg, "r", None) == f"{still['published_in_100m_cells'] / 1e6:.1f}{still['restored'] / 1e6:.1f}".replace(".", "")
+        assert len(re.findall(r'class="', svg)) < 500, "too many moving elements for a phone"
+
+
+def test_the_squares_of_the_title_figure_hold_all_tables_of_both_grids():
+    sizes, ages = (extract.hero_columns()[table] for table in ("households", "residents"))
+    census = Invented({sizes[0]: {(4_350_000, 3_250_000): 40}, sizes[1]: {(4_350_000, 3_250_000): 20}, extract.at("100m", sizes[1]): {(4_351_200, 3_259_900): 7, (4_358_000, 3_250_000): 9},
+                       ages[8]: {(4_360_000, 3_250_000): 5}})
+    assert len(ages) == 9 and len(sizes) == 6
+    assert extract.squares(census) == [(435, 325, 0, 0, 60, 16, 0, 0, 0, 0), (436, 325, 5, 0, 0, 0, 0, 0, 0, 0)]
 
 
 def test_the_drawn_cells_keep_what_the_figure_calls_fixed():
