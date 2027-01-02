@@ -12,6 +12,7 @@
   <a href="#method"><kbd>&nbsp;Method&nbsp;</kbd></a>&nbsp;
   <a href="#result"><kbd>&nbsp;Result&nbsp;</kbd></a>&nbsp;
   <a href="#annual-estimates"><kbd>&nbsp;On to 2025 · optional&nbsp;</kbd></a>&nbsp;
+  <a href="#in-use"><kbd>&nbsp;In a model&nbsp;</kbd></a>&nbsp;
   <a href="#use-it"><kbd>&nbsp;Use it&nbsp;</kbd></a>&nbsp;
   <a href="#learn-more"><kbd>&nbsp;Learn more&nbsp;</kbd></a>&nbsp;
   <a href="#citation"><kbd>&nbsp;Cite&nbsp;</kbd></a>
@@ -22,6 +23,7 @@
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.13%2B-blue" alt="Python 3.13 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
   <a href="docs/USAGE.md#licenses-of-the-data"><img src="https://img.shields.io/badge/data%20license-dl--de%2Fby--2--0-blue" alt="License of the census data: dl-de/by-2-0"></a>
+  <a href="https://github.com/TUBS-IVS/eqasim-bs"><img src="https://img.shields.io/badge/used%20by-eqasim--bs-ffab3d" alt="Used by the transport model eqasim-bs"></a>
 </p>
 
 The German census of 2022 tells for every inhabited square of 100 m how many people, households, buildings and dwellings there are.
@@ -224,9 +226,35 @@ and the 106 municipalities without such registers. The districts are no new blin
   </picture>
 </p>
 
-**1,133,421 residents · 560,167 estimated private households · 617,926 dwellings.** The transport model
-[eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs) uses this grid for its model year 2025. Another region needs its own inputs.
+**1,133,421 residents · 560,167 estimated private households · 617,926 dwellings.** Another region needs its own inputs.
 [How new homes are told from old ones, all results and the weak points](docs/regional-estimates.md)
+
+<a id="in-use"></a>
+
+## What a model makes of it
+
+The transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs) turns both grids into people. For every cell, PopulationSim picks households of
+a travel survey that fit its residents.
+
+<p align="center">
+  <a href="https://github.com/TUBS-IVS/eqasim-bs#how-it-works"><picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/census-phone.svg">
+    <img src="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/census.svg" width="100%" alt="Four maps of Braunschweig above each other, connected by rising light: the published census, the grid harmonized with cleancensus, the estimate for the end of 2025 with the neural network below it, and the residents of the synthetic population as columns. New quarters such as Rautheim stand out on the third map and again in the population.">
+  </picture></a>
+  <br><sub>The center and the east of Braunschweig, from the published census to the synthetic population. Figure of eqasim-bs.</sub>
+</p>
+
+Every person then gets a home and a plan for the day, and whoever goes to work or to class that day also a place for it. One weekday of all of them
+is simulated. For the end of 2025, the households and their homes are finished. Workplaces, schools, cars, daily plans and the weekday are still to come
+([how it continues](https://github.com/TUBS-IVS/eqasim-bs/blob/main/docs/HOW_IT_WORKS.md#the-year-2025)).
+Four repositories share the work:
+
+<p align="center">
+  <a href="https://github.com/TUBS-IVS/cleancensus"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-cleancensus-phone.svg"><img src="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-cleancensus.svg" alt="cleancensus: census cells that agree, and where people live in 2025."></picture></a>
+  <a href="https://github.com/TUBS-IVS/populationsim"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-populationsim-phone.svg"><img src="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-populationsim.svg" alt="PopulationSim: survey households that fit the residents of a cell."></picture></a>
+  <a href="https://github.com/TUBS-IVS/eqasim-bs"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-eqasim-bs-phone.svg"><img src="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-eqasim-bs.svg" alt="eqasim-bs: homes, workplaces, cars and plans of all residents."></picture></a>
+  <a href="https://github.com/TUBS-IVS/eqasim-java-bs"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-eqasim-java-bs-phone.svg"><img src="https://raw.githubusercontent.com/TUBS-IVS/eqasim-bs/main/docs/assets/readme/card-repo-eqasim-java-bs.svg" alt="eqasim-java-bs: weekday of the region, simulated with MATSim."></picture></a>
+</p>
 
 <a id="use-it"></a>
 <a id="quick-start"></a>

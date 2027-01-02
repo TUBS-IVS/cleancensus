@@ -11,6 +11,12 @@ Dates are the date the run was validated or the version was released.
 
 ---
 
+## README — 2027-01-02
+
+- **What a model makes of it:** a new section shows the way from both grids to the synthetic population of the transport model
+  [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs), and the four repositories that share the work. Its figure and the cards are drawn in eqasim-bs
+  and shown from there, so both pages always show the same version.
+
 ## Title figure — 2027-01-02
 
 The grids and their computation do not change.

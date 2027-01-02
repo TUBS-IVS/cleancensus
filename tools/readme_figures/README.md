@@ -1,7 +1,8 @@
 # Figures of the README and the documentation
 
 This folder draws the animated figures in [`docs/assets/readme`](../../docs/assets/readme). The [README](../../README.md) shows a selection,
-[How it works](../../docs/HOW_IT_WORKS.md), [Results and checks](../../docs/RESULTS.md) and [Annual estimates](../../docs/regional-estimates.md) show the rest. GitHub shows SVG files with inline
+[How it works](../../docs/HOW_IT_WORKS.md), [Results and checks](../../docs/RESULTS.md) and [Annual estimates](../../docs/regional-estimates.md) show the rest. The maps and the four cards in the section
+[What a model makes of it](../../README.md#in-use) are [drawn in eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs/blob/main/braunschweig/analysis/readme_showcase/README.md) and shown from there. GitHub shows SVG files with inline
 styles only. Therefore, all texts are stored as outlines of the typeface [Barlow](fonts/OFL-Barlow.txt), and the motion consists
 of CSS keyframes. Each figure exists for a wide column and for a phone, and it is complete without motion if the reader has
 switched off animations.
