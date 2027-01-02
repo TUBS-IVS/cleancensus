@@ -21,9 +21,10 @@ total, and the sum of the cells deviates from the number of their square. In add
 grid tables, and categories with few cases are missing altogether. The smaller the cells and the more detailed the categories,
 the larger this loss becomes.
 
-The title figure of the [README](../README.md) illustrates the effect for the dwellings by floor area. The table of the 10 km squares contains 41.8 million
+The title figure of the [README](../README.md) illustrates the effect for four tables that our transport model uses: residents by age, households by
+size, buildings by type and dwellings by floor area. The last one loses the most. The table of the 10 km squares contains 41.8 million
 dwellings, but only 33.9 million of them appear in the 100 m cells. The height of each column grows with the square root of its
-dwellings, so that rural squares remain visible next to Berlin.
+share in Germany, so that rural squares remain visible next to Berlin and all four tables have the same scale.
 
 <p align="center">
   <picture>

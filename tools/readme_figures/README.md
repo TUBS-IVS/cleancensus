@@ -23,7 +23,7 @@ run again if the estimate of the stage `denoise` or the fit of the ages changes.
 
 | Figure | Content | Source |
 |---|---|---|
-| `hero` | Dwellings by floor area per square of 10 km: sum of the published 100 m cells and the remainder up to the 10 km table | `tables/squares.csv` |
+| `hero` | Residents by ten-year age group, households by size, buildings by type and dwellings by floor area per square of 10 km: sum of the published 100 m cells and the remainder up to the 10 km table | `tables/squares.csv` |
 | `numbers` | Cells that at least one of the 160 tables of z22data lists | `tables/grid.json` |
 | `visible` | Sum of all categories of a table over Germany, 100 m relative to 10 km | `tables/topics.json` |
 | `square` | Buildings with 3 to 6 dwellings in the square kilometer of Braunschweig with the most residents | `tables/example.json` |
@@ -67,9 +67,13 @@ are derived from their two age tables and the age profile of Germany, so that th
 error is defined as in [METHOD.md](../../docs/METHOD.md#measurement-and-acceptance) (M1). For the lights, the residents are
 rounded to whole lights in such a way that the sums of all classes are kept.
 
-In the title figure, the height of a column grows with the square root of its dwellings, so that rural squares remain visible
-next to Berlin. The two colors divide each column in proportion to the numbers. The axes of `diagonal` also grow with the square
-root.
+The title figure shows four tables that the transport model [eqasim-bs](https://github.com/TUBS-IVS/eqasim-bs) reads from the cells:
+ages, household sizes and building types as targets of its population, building types and floor areas to find a home for each
+household. It also reads owners and renters. They are not in the figure, because a dash in their table means
+[no owner](../../docs/METHOD.md#quote-semantics) and not a gap. The height of a column grows with the square root of its share in
+Germany, so that rural squares remain visible next to Berlin and all four tables have the same scale. The two colors divide each
+column in proportion to the numbers. The axes of `diagonal` also grow with the square root.
+
 For the two tables with subgroups, country of birth and groups of citizenships, `visible` only counts Germany and abroad, because
 the subgroups would count the same persons again.
 

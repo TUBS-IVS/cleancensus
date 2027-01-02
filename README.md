@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/assets/readme/hero-phone.svg">
-    <img src="docs/assets/readme/hero.svg" width="100%" alt="CleanCensus 2022, harmonized census grids for Germany. Animated view of Germany from the south with one column per square of 10 km. The blue part of a column shows the dwellings published in the 100 m cells, 33.9 million in total, and the orange part shows the 7.9 million dwellings restored by the harmonization.">
+    <img src="docs/assets/readme/hero.svg" width="100%" alt="CleanCensus 2022, harmonized census grids for Germany. Animated view of Germany from the south with one column per square of 10 km. It runs through four tables that our transport model uses. The blue part of a column shows what the 100 m cells publish, and the orange part shows what the harmonization restores: 2.9 million residents by age, 2.7 million households by size, 2.4 million buildings by type and 7.9 million dwellings by floor area.">
   </picture>
 </p>
 
